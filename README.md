@@ -1,0 +1,88 @@
+# NYC Taxi Lakehouse
+
+A **Spark Declarative Pipelines (SDP)** project on Databricks that turns five monthly NYC Yellow Taxi files into a queryable Delta Lake dataset. It covers **16,186,282 trips** with pickups from January through May 2023.
+
+The engineering problem is how to accept a corrected source file without counting a trip twice, assigning it to the wrong month or publishing a partial result.
+
+[Pipeline](src/sdp/pipeline.py) · [Data exploration](analysis/exploration.md) · [Results](analysis/answers.md) · [Run locally](#reproduce-the-results-locally) · [Operations](docs/operations.md) · [Experiments](docs/experiments.md)
+
+## Architecture
+
+[![A Databricks job verifies NYC TLC files in a Unity Catalog volume. Auto Loader appends to Bronze. Silver selects approved versions and filters pickup time. Gold reconciles the results before publication.](docs/architecture.svg)](docs/architecture.svg)
+
+[Full-size diagram](docs/architecture.svg) · [Editable source](docs/architecture.drawio) · [Databricks bundle](databricks.yml)
+
+The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet metadata. Only successful staging starts the [declarative pipeline](src/sdp/pipeline.py).
+
+| Layer | Responsibility | Failure or replay behavior |
+| --- | --- | --- |
+| Landing | Store each approved file under its name and content hash. | A mismatch stops staging. Verified files can be reused on retry. |
+| Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
+| Silver | Select the [approved versions](config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
+| Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/transformations.py) before releasing the result. |
+
+### Why these decisions?
+
+**File identity and trip identity are different.** The five Gold columns contain 137 pairs of identical rows that differ in other source fields. A `DISTINCT` would discard $2,388.01 in reported charges. The pipeline handles replay at the file-version level and preserves the [original multiplicity](analysis/exploration.md#6-trip-identity-and-duplicates).
+
+**Pickup time determines the business period.** The April file includes 41 March pickups. Across the dataset, 333 in-range trips belong to a different month than the file label. The pipeline keeps the source file for traceability and uses `TIMESTAMP_NTZ` for the New York wall clock.
+
+**Gold checks its own inputs.** A failed refresh can leave an earlier validation result visible. The [publication check](src/sdp/transformations.py) also runs inside Gold, including when Silver is empty. This adds work. In an earlier replay, Silver skipped processing while validation and Gold recomputed. [Tests](tests/test_sdp.py) cover missing versions, duplicate loads and mismatched sums.
+
+**Why SDP here?** The main workflow uses managed checkpoints, a declared dependency graph and an event log to trace failures. One flow per version is manageable for this snapshot but grows with the file count. A separate [batch implementation](src/batch/pipeline.py) provides versioned snapshots for [row-level comparisons](validation/compare_pipelines.py). The SDP workflow, checks and report run independently of the batch job.
+
+## What the data shows
+
+[![Average monthly charges and passengers per eligible trip by pickup hour. Open the reference report for all values.](docs/trip-metrics.svg)](analysis/answers.md)
+
+- **Charges** averaged **$90,120,269.65 per month**, weighting the five monthly totals equally. The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines `total_amount` as the amount charged to passengers. Cash tips are excluded.
+- **Passenger volume** peaked at **18:00** in May, with **10,722.35 recorded passengers per day** in that hour. The denominator is all 31 calendar days.
+- **Occupancy** peaked at **02:00**, with **1.4541 passengers per eligible trip**. Counts were positive on 95.40% of May trips. Dropping trips with zero reported passengers from Gold would remove **$1,534,041.40** in May charges.
+
+[SQL](analysis/answers.sql) · [PySpark](analysis/answers.py) · [All 24 hours and monthly totals](analysis/answers.md)
+
+## Reproduce the results locally
+
+From the project root, use a Python 3.12 virtual environment. The report requires only DuckDB.
+
+```bash
+python -m pip install duckdb==1.5.5
+python -m analysis.reproduce
+```
+
+The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares all three tables against the [reference results](analysis/answers.md) at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.
+
+## Run on Databricks
+
+Review the [workspace requirements and cost boundaries](docs/operations.md#environment) before deploying. Replace `<profile>` with your Databricks CLI profile. Run each step after the previous one succeeds.
+
+```bash
+databricks bundle validate --strict --profile <profile>
+databricks bundle deploy --profile <profile>
+databricks bundle run sdp_workflow --profile <profile>
+databricks bundle run sdp_checks --profile <profile>
+databricks bundle run analysis --profile <profile>
+```
+
+The [analysis job](analysis/run_analysis.py) compares SQL with PySpark and prints the report in the `analyze_trips` task log. It checks the latest visible SDP update before and after the queries. For a failed run, start with the [diagnostic query](validation/diagnose_sdp.sql) and [recovery steps](docs/operations.md#diagnose-a-failed-refresh).
+
+## Verification and next experiments
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q -m "not spark"
+```
+
+To run the [SDP transformations on the five cached files](tests/test_sdp_snapshot.py), use Linux or WSL with Java 21 and the [Spark test setup](docs/operations.md#local-tests).
+
+```bash
+python -m pytest -q tests/test_sdp_snapshot.py tests/test_monitoring.py
+```
+
+This check uses file reads and a synthetic event log. Auto Loader and managed refreshes require Databricks.
+
+The [test suite](tests/) exercises file integrity, schema compatibility, replay, correction and publication failures. [Validation history](docs/operations.md#validation-history) separates local checks from prior managed runs. The [experiment plan](docs/experiments.md) starts with measuring Gold recomputation and reducing the number of Auto Loader flows. No cost savings have been measured.
+
+### Development notes
+
+AI assistants contributed to implementation, test design, analysis and documentation. The repository includes the input manifest, executable checks and known limitations so reviewers can verify the results.

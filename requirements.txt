@@ -1,0 +1,7 @@
+# Local tests with Python 3.12. The bundle sets the Databricks dependencies.
+# The no-JVM group imports PySpark types but does not create a session.
+pyspark==4.2.0
+delta-spark==4.5.0
+pyarrow==21.0.0
+numpy>=1.26,<3
+pytest==8.3.5

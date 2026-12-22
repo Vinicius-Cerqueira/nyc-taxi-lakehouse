@@ -1,0 +1,264 @@
+# Databricks deployment for NYC Taxi Lakehouse. The batch baseline is optional.
+
+bundle:
+  name: nyc-taxi-lakehouse
+  engine: direct
+
+targets:
+  dev:
+    default: true
+    workspace:
+      root_path: ~/.bundle/${bundle.name}/${bundle.target}
+
+resources:
+  schemas:
+    tests:
+      catalog_name: workspace
+      name: nyc_taxi_tests
+      comment: Temporary tables and files for scenario tests.
+    schema_sdp:
+      catalog_name: workspace
+      name: nyc_taxi
+      comment: Yellow Taxi trips processed with Auto Loader and Spark Declarative Pipelines.
+
+  volumes:
+    test_files:
+      catalog_name: workspace
+      schema_name: ${resources.schemas.tests.name}
+      name: files
+      volume_type: MANAGED
+    landing_sdp:
+      catalog_name: workspace
+      schema_name: ${resources.schemas.schema_sdp.name}
+      name: landing
+      volume_type: MANAGED
+      comment: Verified TLC files for Auto Loader, organized by file name and SHA-256.
+    sdp_results:
+      catalog_name: workspace
+      schema_name: ${resources.schemas.schema_sdp.name}
+      name: results
+      volume_type: MANAGED
+      comment: Acceptance checks and comparison results for batch and SDP.
+
+  pipelines:
+    sdp_pipeline:
+      name: nyc-taxi-lakehouse-bronze-to-gold
+      catalog: workspace
+      schema: ${resources.schemas.schema_sdp.name}
+      serverless: true
+      development: false
+      continuous: false
+      channel: CURRENT
+      libraries:
+        - file:
+            path: ./src/sdp/pipeline.py
+      configuration:
+        taxi.root: ${workspace.file_path}
+        taxi.config: ${workspace.file_path}/config/sdp.json
+      event_log:
+        catalog: workspace
+        schema: ${resources.schemas.schema_sdp.name}
+        name: pipeline_events
+
+    # Same code, another schema and another configuration, written by the tests before each
+    # update; every test uses its own table names (Bronze cannot be reset).
+    sdp_test_pipeline:
+      name: nyc-taxi-lakehouse-bronze-to-gold-test
+      catalog: workspace
+      schema: ${resources.schemas.tests.name}
+      serverless: true
+      development: true
+      continuous: false
+      channel: CURRENT
+      libraries:
+        - file:
+            path: ./src/sdp/pipeline.py
+      configuration:
+        taxi.root: ${workspace.file_path}
+        taxi.config: /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/sdp_e2e/config.json
+      event_log:
+        catalog: workspace
+        schema: ${resources.schemas.tests.name}
+        name: sdp_pipeline_events
+
+  jobs:
+    # The first task downloads the TLC files and checks them against the manifest.
+    # If that task fails, the job does not start the pipeline update.
+    sdp_workflow:
+      name: nyc-taxi-lakehouse-sdp
+      max_concurrent_runs: 1
+      timeout_seconds: 7200
+      tasks:
+        - task_key: download_and_verify_tlc_files
+          environment_key: staging
+          max_retries: 0
+          spark_python_task:
+            python_file: ./src/stage_sdp_files.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+        - task_key: refresh_trip_tables
+          max_retries: 0
+          depends_on:
+            - task_key: download_and_verify_tlc_files
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.sdp_pipeline.id}
+            full_refresh: false
+      environments:
+        - environment_key: staging
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyarrow==21.0.0
+
+    # Report from SDP Gold by default. Choose engine=batch for the optional baseline.
+    analysis:
+      name: nyc-taxi-lakehouse-analysis
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      parameters:
+        - name: engine
+          default: "sdp"
+      tasks:
+        - task_key: analyze_trips
+          environment_key: analysis
+          max_retries: 0
+          spark_python_task:
+            python_file: ./analysis/run_analysis.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --engine
+              - "{{job.parameters.engine}}"
+              - --run-id
+              - "{{job.run_id}}"
+      environments:
+        - environment_key: analysis
+          spec:
+            environment_version: "5"
+
+    sdp_checks:
+      name: nyc-taxi-lakehouse-sdp-checks
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tasks:
+        - task_key: check_sdp_results
+          environment_key: sdp_checks
+          max_retries: 0
+          spark_python_task:
+            python_file: ./validation/check_acceptance.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --engine
+              - sdp
+              - --output
+              - /Volumes/workspace/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_sdp_{{job.run_id}}.json
+      environments:
+        - environment_key: sdp_checks
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyarrow==21.0.0
+
+    scenario_tests:
+      name: nyc-taxi-lakehouse-scenario-tests
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      parameters:
+        - name: filter
+          default: ""
+      tasks:
+        - task_key: run_scenario_tests
+          environment_key: tests
+          max_retries: 0  # Without this, serverless retried tasks that failed in the tests on its own.
+          spark_python_task:
+            python_file: ./tests/run_on_databricks.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --base
+              - /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/runs
+              - --schema
+              - workspace.${resources.schemas.tests.name}
+              - --junit
+              - /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/results/pytest_{{job.run_id}}.xml
+              - --filter-expr
+              - "{{job.parameters.filter}}"
+              - --test-pipeline
+              - ${resources.pipelines.sdp_test_pipeline.id}
+      environments:
+        - environment_key: tests
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pytest==8.3.5
+              - pyarrow==21.0.0
+
+    # Optional baseline in a separate schema and Volume. See docs/operations.md.
+    batch_workflow:
+      name: nyc-taxi-lakehouse-batch-workflow
+      # Scheduler lock: checking and inserting into Bronze is not atomic.
+      max_concurrent_runs: 1
+      timeout_seconds: 7200
+      tasks:
+        - task_key: run_batch_pipeline
+          environment_key: batch
+          max_retries: 0
+          spark_python_task:
+            python_file: ./src/run_batch.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+      environments:
+        - environment_key: batch
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyarrow==21.0.0
+
+    batch_checks:
+      name: nyc-taxi-lakehouse-batch-checks
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tasks:
+        - task_key: check_batch_results
+          environment_key: batch_checks
+          max_retries: 0
+          spark_python_task:
+            python_file: ./validation/check_acceptance.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --engine
+              - batch
+              - --output
+              - /Volumes/workspace/nyc_taxi_batch/landing/_checks/acceptance_{{job.run_id}}.json
+      environments:
+        - environment_key: batch_checks
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyarrow==21.0.0
+
+    compare_pipelines:
+      name: nyc-taxi-lakehouse-compare
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tasks:
+        - task_key: compare_pipelines
+          environment_key: comparison
+          max_retries: 0
+          spark_python_task:
+            python_file: ./validation/compare_pipelines.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --output
+              - /Volumes/workspace/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/comparison_{{job.run_id}}.json
+      environments:
+        - environment_key: comparison
+          spec:
+            environment_version: "5"
+            dependencies:
+              - pyarrow==21.0.0

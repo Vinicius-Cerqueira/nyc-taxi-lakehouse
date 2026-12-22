@@ -1,0 +1,37 @@
+# Data: never commit data files or run outputs
+*.parquet
+*.csv
+*.json.gz
+*.zip
+data/
+results/
+artifacts/
+.ruff_cache/
+.venv-*/
+spark-warehouse/
+metastore_db/
+derby.log
+*.crc
+
+# Secrets and credentials
+.databrickscfg
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*token*
+*secret*
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Tools
+.databricks/
+.idea/
+.vscode/

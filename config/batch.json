@@ -1,0 +1,13 @@
+{
+  "manifest": "config/manifest.json",
+  "landing": "/Volumes/workspace/nyc_taxi_batch/landing",
+  "window": {"start": "2023-01-01", "end": "2023-06-01"},
+  "file_prefix": "yellow_tripdata_",
+  "tables": {
+    "bronze": "workspace.nyc_taxi_batch.bronze_trips",
+    "silver": "workspace.nyc_taxi_batch.silver_trips",
+    "gold": "workspace.nyc_taxi_batch.gold_trips",
+    "publications": "workspace.nyc_taxi_batch.publication_log",
+    "rejections": "workspace.nyc_taxi_batch.rejection_log"
+  }
+}
