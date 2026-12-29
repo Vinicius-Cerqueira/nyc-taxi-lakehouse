@@ -1,1 +1,1 @@
-"""Comparative implementation with Auto Loader and Spark Declarative Pipelines."""
+"""Auto Loader and Spark Declarative Pipelines workflow, with one module per responsibility."""

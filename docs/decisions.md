@@ -1,0 +1,29 @@
+# Design decisions
+
+[Overview](../README.md) · [Demonstration](demo.md) · [Operations](operations.md) · [Experiments](experiments.md)
+
+Each decision names the requirement behind it, its cost and the observation that would reopen it.
+
+## Would DuckDB be enough?
+
+For the published report, yes. The [local runner](../analysis/reproduce.py) computes the same three tables from the five files in about two seconds once they are cached, with no cluster. If the only consumer were a static report on a closed period, that would be the right design.
+
+SDP earns its cost when several of these hold: consumers query a governed table continuously, corrections arrive after publication, a bad version must not replace a good result, and someone other than the author must trace which file version is being served. If corrections stop and the report stays the only consumer, the pipeline should be retired in favor of the local runner.
+
+## Decision log
+
+| Requirement | Choice | Rejected alternative | Evidence | Cost | Reopen when |
+| --- | --- | --- | --- | --- | --- |
+| Correct a file without losing legitimate repeats | Identity is file name plus SHA-256 | `DISTINCT` or a trip key | 137 repeated pairs worth US$ 2,388.01 differ in [other source fields](../analysis/exploration.md#6-trip-identity-and-duplicates) | Replaces a whole file even for one changed row | TLC publishes a trip identifier |
+| Charge the right month | Group by local pickup time | Month in the file name | 333 trips sit in another month's file. [The demonstration](demo.md) shows a correct total with two wrong months | A correction can change neighboring months | A consumer needs the reporting month as delivered |
+| Notice a source change, and still be able to go back | Download on every run, with an explicit `use_retained_copy` for rollback | Always reuse the landing copy | [Rollback tests](../tests/test_landing.py) cover both paths | About 264 MB per replay | Transfer cost or source outages matter more than early detection |
+| Never publish a failed reconciliation | Gold repeats the validation inside its own query | Read the `batch_validation` view | [Gate tests](../tests/test_sdp.py), including an empty Silver | Validation runs twice per refresh | [Experiment 2](experiments.md#2-incremental-processing--planned) shows a cheaper gate that still blocks |
+| Detect a lost trip hidden by a duplicate | Compare Gold with the source files in the acceptance job | Compare on every refresh | Counts and sums miss it. The [row comparison](../validation/acceptance.py) finds it | A full read of source and Gold. 13 to 16 s locally for 16.2 million rows on each side | A defect reaches consumers between refresh and acceptance |
+| Do not report a stale Gold as current | Require a completed Gold flow and the approved versions | Trust the state of the latest update | [Guard tests](../tests/test_monitoring.py) with a selective refresh after a failure | Blocks a valid report after a dry run, or when an event is lost | False blocks become frequent |
+| Keep a checkpoint for each staged version | One Auto Loader flow per version | One flow per folder | Restoring a version finds its existing flow | Flow count grows with files and corrections | See below |
+
+## What changes with 500 files
+
+Five files produce five flows, and every correction adds one permanently. With 500 files, each update would plan at least 500 streams to discover that almost all have nothing new. No limit has been measured here. [Experiment 3](experiments.md#3-auto-loader-scalability--planned) compares 5, 50 and 500 files against a single flow per schema.
+
+Three other costs grow with the file count: the download on every replay, the footer read of every approved file while the pipeline graph is built, and the length of the approved-version filter in Silver.

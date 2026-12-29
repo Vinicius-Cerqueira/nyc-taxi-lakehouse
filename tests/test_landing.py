@@ -1,18 +1,20 @@
 """Exercise local Parquet files and the preflight check without a JVM or cloud access."""
 
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from conftest import TestEnvironment as Environment
 from conftest import trip
 from pyspark.sql import types as T
 
-import batch.pipeline as batch
 import landing
-from batch.bronze import plan_bronze_casts
-from batch.config import PublicationBlocked
-from sdp.transformations import RESCUED_COLUMN, staged_versions
+from sdp.bronze import RESCUED_COLUMN, plan_bronze_casts
+from sdp.config import PublicationBlocked
+from sdp.versions import staged_versions
 
 
 @pytest.fixture
@@ -40,12 +42,11 @@ def test_replay_and_changed_bytes(april, monkeypatch):
     assert [file.sha256 for file in staged_versions(cfg)] == [first.sha256]
 
 
-def test_missing_month_stops_batch_before_bronze(april, monkeypatch):
+def test_missing_month_fails_staging(april):
     env, _ = april
     cfg = env.config("2023-03-01", "2023-05-01")
-    monkeypatch.setattr(batch, "ingest_bronze", lambda *args: pytest.fail("unexpected Bronze write"))
     with pytest.raises(PublicationBlocked, match="2023-03.parquet: missing batch"):
-        batch.run_pipeline(None, cfg)
+        landing.stage_approved_files(None, cfg)
     assert len(staged_versions(cfg)) == 1  # A March pickup in April cannot replace the March file.
 
 
@@ -59,6 +60,38 @@ def test_incomplete_download_leaves_no_version(april, truncate_download):
     assert not list((Path(cfg.landing) / "_tmp").iterdir())
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.HTTPError("url", 404, "Not Found", None, None),
+        urllib.error.URLError("connection refused"),
+    ],
+    ids=["http", "network"],
+)
+def test_unavailable_source_fails_staging(april, monkeypatch, error):
+    env, _ = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+
+    def unavailable(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(urllib.request, "urlopen", unavailable)
+    with pytest.raises(PublicationBlocked, match="2023-04.parquet: missing batch: unavailable at the source"):
+        landing.stage_approved_files(None, cfg)
+    assert not staged_versions(cfg)
+
+
+def test_corrupted_landing_file_is_not_overwritten(april):
+    env, _ = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    [staged] = landing.stage_approved_files(None, cfg)
+    Path(staged.path).write_bytes(b"corrupted content")
+    with pytest.raises(OSError, match="Corrupted file in landing"):
+        landing.stage_approved_files(None, cfg)
+    assert Path(staged.path).read_bytes() == b"corrupted content"
+    assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+
 def test_matching_hash_does_not_make_an_invalid_parquet_readable(april):
     env, path = april
     cfg = env.config("2023-04-01", "2023-05-01")
@@ -68,6 +101,78 @@ def test_matching_hash_does_not_make_an_invalid_parquet_readable(april):
         landing.stage_approved_files(None, cfg)
     assert not staged_versions(cfg)
     assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+
+def test_restoring_the_manifest_recovers_from_an_incompatible_version(april):
+    """Every staged version gets a pipeline flow, so an unreadable one must never be staged."""
+    env, path = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    [good] = landing.stage_approved_files(None, cfg)
+    good_bytes = path.read_bytes()
+
+    table = pq.read_table(path)
+    pq.write_table(table.append_column("vehicle_color", pa.array(["yellow"] * table.num_rows)), path)
+    env.write_manifest({"2023-04": path})  # Approve the incompatible file by mistake.
+    with pytest.raises(PublicationBlocked, match="2023-04.parquet: unexpected column: vehicle_color"):
+        landing.stage_approved_files(None, cfg)
+    assert [version.sha256 for version in staged_versions(cfg)] == [good.sha256]
+    assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+    path.write_bytes(good_bytes)
+    env.write_manifest({"2023-04": path})
+    assert landing.stage_approved_files(None, cfg) == [good]
+
+
+@pytest.fixture
+def corrected_april(april):
+    """Stage version A, then approve and stage B. The source keeps serving B."""
+    env, _ = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    [first] = landing.stage_approved_files(None, cfg)
+    first_manifest = env.manifest.read_text(encoding="utf-8")
+    path = env.source("2023-04", [trip("2023-03-31 23:59:00", 12.0)])
+    env.write_manifest({"2023-04": path})
+    [second] = landing.stage_approved_files(None, cfg)
+    assert first.sha256 != second.sha256
+    return env, cfg, first, first_manifest
+
+
+def test_rollback_uses_the_retained_version_after_the_source_moved_on(corrected_april, monkeypatch):
+    env, cfg, first, first_manifest = corrected_april
+    staged = staged_versions(cfg)
+    env.restore_manifest(first_manifest, retained=("2023-04",))
+    monkeypatch.setattr(landing, "download_with_checksum", lambda *a: pytest.fail("unexpected download"))
+    assert landing.stage_approved_files(None, cfg) == [first]
+    assert staged_versions(cfg) == staged and len(staged) == 2
+
+
+def test_rollback_without_the_explicit_flag_still_reports_the_source_change(corrected_april, monkeypatch):
+    env, cfg, first, first_manifest = corrected_april
+    env.restore_manifest(first_manifest)
+    audit = []
+    monkeypatch.setattr(landing, "record_rejections", lambda spark, table, rows: audit.extend(rows))
+    with pytest.raises(PublicationBlocked, match="differs from approved"):
+        landing.stage_approved_files(None, cfg)
+    assert [row["expected_sha256"] for row in audit] == [first.sha256]
+
+
+def test_retained_version_must_exist_and_match_its_hash(corrected_april):
+    env, cfg, first, first_manifest = corrected_april
+    env.restore_manifest(first_manifest, retained=("2023-04",))
+    Path(first.path).write_bytes(b"corrupted content")
+    with pytest.raises(OSError, match="Corrupted file in landing"):
+        landing.stage_approved_files(None, cfg)
+    Path(first.path).unlink()
+    with pytest.raises(PublicationBlocked, match="no retained copy in landing"):
+        landing.stage_approved_files(None, cfg)
+
+
+def test_retained_version_must_match_the_approved_size(corrected_april):
+    """A download with the wrong size is rejected, so a rollback must be rejected too."""
+    env, cfg, _, first_manifest = corrected_april
+    env.restore_manifest(first_manifest.replace('"bytes": ', '"bytes": 9'), retained=("2023-04",))
+    with pytest.raises(PublicationBlocked, match="retained copy has .* bytes, approved"):
+        landing.stage_approved_files(None, cfg)
 
 
 def test_unexpected_initial_column_is_not_rescued():

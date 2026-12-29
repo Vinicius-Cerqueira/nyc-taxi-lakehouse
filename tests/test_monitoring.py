@@ -6,83 +6,151 @@ from unittest.mock import Mock
 import pytest
 import run_analysis
 
-from batch.config import PublicationBlocked
 from sdp import monitoring
+from sdp.config import PublicationBlocked
+
+DATASETS = ("batch_validation", "gold_trips")
+CFG = SimpleNamespace(gold="taxi.gold_trips", validation="taxi.batch_validation", publications="taxi.events")
+APPROVED = [("april.parquet", "b" * 64)]
 
 
-def test_default_source_and_explicit_batch(monkeypatch):
-    from batch import gold
+def _update(id_, state="COMPLETED", completed=DATASETS, **fields):
+    return {"id": id_, "update_state": state, "completed_flows": list(completed), **fields}
 
+
+def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypatch):
     assert run_analysis.parse_args(["--root", "."]).config == "config/sdp.json"
-    assert run_analysis.parse_args(["--root", ".", "--engine", "batch"]).config == "config/batch.json"
-    cfg = SimpleNamespace(gold="taxi.gold_trips", publications="taxi.events")
     spark = Mock()
     spark.sql.return_value.dtypes = [("tpep_pickup_datetime", "timestamp_ntz")]
-    queries = Mock(return_value={})
+    queries, versions = Mock(return_value={}), Mock()
     monkeypatch.setattr(run_analysis, "run_queries", queries)
     monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
-    publication = Mock(return_value={"gold_version": 7, "run_id": "b1"})
-    monkeypatch.setattr(gold, "latest_publication", publication)
-    healthy = [{"id": "v1", "update_state": "COMPLETED"}]
-    history = Mock(return_value=healthy)
+    monkeypatch.setattr(monitoring, "require_approved_versions", versions)
+    history = Mock(return_value=[_update("v1")])
     monkeypatch.setattr(monitoring, "update_history", history)
 
-    run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
-    publication.assert_not_called()
-    queries.assert_called_once_with(spark, "queries.sql", cfg.gold)
-    history.side_effect = [healthy, [{"id": "v2", "update_state": "COMPLETED"}]]
+    run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
+    queries.assert_called_once_with(spark, "queries.sql", CFG.gold)
+    versions.assert_called_once_with(spark, CFG.validation, APPROVED)
+    history.side_effect = [[_update("v1")], [_update("v2")]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):
-        run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
-
-    run_analysis.analyze(spark, cfg, "queries.sql", "batch")
-    queries.assert_called_with(spark, "queries.sql", "taxi.gold_trips VERSION AS OF 7")
+        run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
 
 
 @pytest.mark.parametrize("state", ["FAILED", "CANCELED", "RUNNING", None])
 def test_incomplete_update_blocks_analysis_before_reading_gold(monkeypatch, state):
     spark = Mock()
-    cfg = SimpleNamespace(gold="taxi.gold_trips", publications="taxi.events")
-    latest = {"id": "new", "update_state": state, "error_events": 2, "first_error_flow": "silver_trips"}
-    history = Mock(return_value=[latest])
-    monkeypatch.setattr(monitoring, "update_history", history)
+    latest = _update("new", state, (), error_events=2, first_error_flow="silver_trips")
+    monkeypatch.setattr(monitoring, "update_history", Mock(return_value=[latest]))
     with pytest.raises(PublicationBlocked, match="new.*silver_trips"):
-        run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
+        run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
     spark.sql.assert_not_called()
 
 
 def test_empty_log_cannot_establish_freshness(monkeypatch):
     monkeypatch.setattr(monitoring, "update_history", Mock(return_value=[]))
     with pytest.raises(PublicationBlocked, match="No SDP update"):
-        monitoring.require_completed_update(None, "events")
+        monitoring.require_completed_update(None, "events", DATASETS)
+
+
+EVENTS_VIEW = """
+    SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
+           ts AS timestamp, level, event_type,
+           to_json(named_struct('update_progress', named_struct('state', state),
+                                'flow_progress', named_struct('status', status))) AS details
+    FROM VALUES {rows} AS events(id, ts, level, event_type, state, flow, status)
+"""
+
+
+@pytest.fixture
+def event_log(spark):
+    """Expose rows of (id, ts, level, event_type, state, flow, status) as a published event log."""
+    import uuid
+
+    name = "events_" + uuid.uuid4().hex
+
+    def create(*rows):
+        literals = ", ".join(
+            "(" + ", ".join("NULL" if v is None else repr(v) for v in row) + ")" for row in rows
+        )
+        spark.sql(EVENTS_VIEW.format(rows=literals)).createOrReplaceTempView(name)
+        return name
+
+    yield create
+    spark.catalog.dropTempView(name)
 
 
 @pytest.mark.spark
-def test_event_history_orders_by_start_and_includes_pending_updates(spark):
+def test_event_history_orders_by_start_and_includes_pending_updates(spark, event_log):
+    log = event_log(
+        ("old", 1, "INFO", "update_progress", "COMPLETED", None, None),
+        ("new", 2, "INFO", "create_update", None, None, None),
+        ("new", 3, "INFO", "update_progress", "RUNNING", None, None),
+        ("new", 4, "ERROR", "flow_progress", None, "silver_trips", "FAILED"),
+        ("new", 5, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
+        ("new", 6, "INFO", "update_progress", "FAILED", None, None),
+        ("old", 7, "ERROR", "flow_progress", None, "late", "FAILED"),
+        ("pending", 8, "INFO", "create_update", None, None, None),
+    )
+    old, failed, pending = monitoring.update_history(spark, log)
+    assert old["update_state"] == "COMPLETED"
+    assert failed["id"] == "new" and failed["update_state"] == "FAILED"
+    assert failed["error_events"] == 2 and failed["first_error_flow"] == "silver_trips"
+    assert pending["update_state"] is None
+    with pytest.raises(PublicationBlocked, match="pending"):
+        monitoring.require_completed_update(spark, log, DATASETS)
+
+
+FULL_REFRESH = [
+    ("full", 1, "INFO", "create_update", None, None, None),
+    ("full", 2, "INFO", "flow_progress", None, "workspace.nyc_taxi.batch_validation", "COMPLETED"),
+    ("full", 3, "INFO", "flow_progress", None, "`workspace`.`nyc_taxi`.`gold_trips`", "COMPLETED"),
+    ("full", 4, "INFO", "update_progress", "COMPLETED", None, None),
+]
+FAILED_REFRESH = [
+    ("failed", 5, "INFO", "create_update", None, None, None),
+    ("failed", 6, "ERROR", "flow_progress", None, "workspace.nyc_taxi.gold_trips", "FAILED"),
+    ("failed", 7, "INFO", "update_progress", "FAILED", None, None),
+]
+
+
+@pytest.mark.spark
+@pytest.mark.parametrize(
+    "flows",
+    [[], [("later", 9, "INFO", "flow_progress", None, "workspace.nyc_taxi.silver_trips", "COMPLETED")]],
+    ids=["no_dataset_events", "silver_only"],
+)
+def test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh(spark, event_log, flows):
+    """A selective refresh can finish as COMPLETED while Gold still holds an older result."""
+    healthy = event_log(*FULL_REFRESH)
+    assert monitoring.require_completed_update(spark, healthy, DATASETS) == "full"
+
+    log = event_log(
+        *FULL_REFRESH,
+        *FAILED_REFRESH,
+        ("later", 8, "INFO", "create_update", None, None, None),
+        *flows,
+        ("later", 10, "INFO", "update_progress", "COMPLETED", None, None),
+    )
+    with pytest.raises(PublicationBlocked, match="later.*without evidence.*batch_validation, gold_trips"):
+        monitoring.require_completed_update(spark, log, DATASETS)
+
+
+@pytest.mark.spark
+def test_report_requires_the_versions_approved_in_the_manifest(spark):
+    """A failed staging task starts no update, so the log alone still looks healthy."""
     import uuid
 
-    log = "events_" + uuid.uuid4().hex
-    spark.sql("""
-        SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
-               ts AS timestamp, level, event_type,
-               to_json(named_struct('update_progress', named_struct('state', state))) AS details
-        FROM VALUES
-          ('old', 1, 'INFO', 'update_progress', 'COMPLETED', NULL),
-          ('new', 2, 'INFO', 'create_update', NULL, NULL),
-          ('new', 3, 'INFO', 'update_progress', 'RUNNING', NULL),
-          ('new', 4, 'ERROR', 'flow_progress', NULL, 'silver_trips'),
-          ('new', 5, 'ERROR', 'flow_progress', NULL, 'gold_trips'),
-          ('new', 6, 'INFO', 'update_progress', 'FAILED', NULL),
-          ('old', 7, 'ERROR', 'flow_progress', NULL, 'late'),
-          ('pending', 8, 'INFO', 'create_update', NULL, NULL)
-        AS events(id, ts, level, event_type, state, flow)
-    """).createOrReplaceTempView(log)
+    view = "validation_" + uuid.uuid4().hex
+    a, b = "a" * 64, "b" * 64
     try:
-        old, failed, pending = monitoring.update_history(spark, log)
-        assert old["update_state"] == "COMPLETED"
-        assert failed["id"] == "new" and failed["update_state"] == "FAILED"
-        assert failed["error_events"] == 2 and failed["first_error_flow"] == "silver_trips"
-        assert pending["update_state"] is None
-        with pytest.raises(PublicationBlocked, match="pending"):
-            monitoring.require_completed_update(spark, log)
+        spark.createDataFrame(
+            [("april.parquet", a, True)], "source_file STRING, sha256 STRING, ok BOOLEAN"
+        ).createOrReplaceTempView(view)
+        monitoring.require_approved_versions(spark, view, [("april.parquet", a)])
+        with pytest.raises(PublicationBlocked) as error:
+            monitoring.require_approved_versions(spark, view, [("april.parquet", b)])
+        assert f"approved but not validated: april.parquet {b}" in str(error.value)
+        assert f"validated but not approved: april.parquet {a}" in str(error.value)
     finally:
-        spark.catalog.dropTempView(log)
+        spark.catalog.dropTempView(view)

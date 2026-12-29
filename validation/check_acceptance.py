@@ -1,7 +1,7 @@
 """Check published tables against the reference data and persist a JSON report.
 
-Batch uses the recorded Delta snapshots. SDP checks the latest completed update and
-current views. Reference aggregates were computed separately in DuckDB for these inputs."""
+Read the latest completed update and the current views. The reference aggregates were
+computed separately in DuckDB for these inputs."""
 
 import argparse
 import json
@@ -14,11 +14,9 @@ sys.dont_write_bytecode = True
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--root", required=True)
-parser.add_argument("--engine", choices=["batch", "sdp"], default="sdp")
-parser.add_argument("--config", default=None)
+parser.add_argument("--config", default="config/sdp.json")
 parser.add_argument("--output", default=None)
 args = parser.parse_args()
-args.config = args.config or ("config/sdp.json" if args.engine == "sdp" else "config/batch.json")
 for folder in ("src", "analysis", "validation"):
     sys.path.insert(0, os.path.join(args.root, folder))
 
@@ -28,24 +26,25 @@ identity = print_code_identity(args.root)
 
 import pyarrow.parquet as pq  # noqa: E402
 from acceptance import (  # noqa: E402
+    GOLD_CONTRACT,
     AcceptanceReport,
-    batch_inputs,
+    check_replay,
     compare_histograms,
-    compare_versions,
     count_outside_window,
-    idempotency_pair,
+    multiset_difference,
     pyarrow_histogram,
-    sdp_inputs,
+    source_trips,
     spark_histogram,
+    staged_flows,
 )
 from answers import monthly_totals, passengers_by_hour  # noqa: E402
 from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
-from batch.config import load_config, load_manifest  # noqa: E402
-from batch.silver import current_version, version_filter  # noqa: E402
 from landing import version_path  # noqa: E402
-from sdp.monitoring import update_history  # noqa: E402
+from sdp.config import approved_files, load_config, load_manifest  # noqa: E402
+from sdp.monitoring import short_name, update_history  # noqa: E402
+from sdp.silver import version_filter  # noqa: E402
 
 REFERENCE = {
     "file_rows": 16_186_386,
@@ -64,24 +63,13 @@ REFERENCE_VERSIONS = {
     "yellow_tripdata_2023-04.parquet": "95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6",
     "yellow_tripdata_2023-05.parquet": "9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591",
 }
-GOLD_CONTRACT = {
-    "VendorID": "bigint",
-    "passenger_count": "bigint",
-    "total_amount": "double",
-    "tpep_pickup_datetime": "timestamp_ntz",
-    "tpep_dropoff_datetime": "timestamp_ntz",
-}
 spark = SparkSession.builder.getOrCreate()
 FILE_MONTH = F.regexp_extract("source_file", r"(\d{4}-\d{2})", 1)
 PICKUP_MONTH = F.date_format("tpep_pickup_datetime", "yyyy-MM")
 
 cfg = load_config(os.path.join(args.root, args.config))
-acceptance = AcceptanceReport(code_identity=identity, spark_version=spark.version, engine=args.engine)
+acceptance = AcceptanceReport(code_identity=identity, spark_version=spark.version)
 check, detail = acceptance.check, acceptance.detail
-
-
-def _short_name(name):
-    return (name or "").replace("`", "").rsplit(".", 1)[-1]
 
 
 def sdp_updates():
@@ -101,91 +89,59 @@ def sdp_updates():
         }
         for r in states
     }
+    # get_json_object also runs in open-source Spark, so this script can be exercised locally.
+    progress = "get_json_object(CAST(details AS STRING), '$.flow_progress"
     for r in spark.sql(f"""
             SELECT origin.update_id AS id, origin.flow_name AS flow_name,
-                   details:flow_progress.status AS status,
-                   CAST(details:flow_progress.metrics.num_output_rows AS BIGINT) AS output_rows,
-                   details:flow_progress.data_quality.expectations AS expectations
+                   {progress}.status') AS status,
+                   CAST({progress}.metrics.num_output_rows') AS BIGINT) AS output_rows,
+                   {progress}.data_quality.expectations') AS expectations
             FROM {cfg.publications} WHERE event_type = 'flow_progress' ORDER BY timestamp""").collect():
         if r["id"] not in by_id:
             continue
-        u, flow = by_id[r["id"]], _short_name(r["flow_name"])
+        u, flow = by_id[r["id"]], short_name(r["flow_name"])
         if r["status"]:  # Metric-only events may lack a status.
             u["flows"][flow] = r["status"]
-        u["output_rows"][flow] = u["output_rows"].get(flow, 0) + (r["output_rows"] or 0)
+        # Keep None until a metric arrives. A missing metric is not a count of zero.
+        if r["output_rows"] is None:
+            u["output_rows"].setdefault(flow, None)
+        else:
+            u["output_rows"][flow] = (u["output_rows"].get(flow) or 0) + r["output_rows"]
         if r["expectations"]:
             u["expectations"] += [dict(e, flow=flow) for e in json.loads(r["expectations"])]
     return list(by_id.values())
 
 
-if args.engine == "batch":
-    # Published snapshots
-    events = spark.table(cfg.publications).orderBy("recorded_at", "gold_version").collect()
-    detail(
-        "publication_log",
-        [
-            {
-                "event": e["event"],
-                "silver_version": e["silver_version"],
-                "gold_version": e["gold_version"],
-                "recorded_at": str(e["recorded_at"]),
-                "run_id": e["run_id"],
-            }
-            for e in events
-        ],
-    )
-    published = [e for e in events if e["event"] == "published"]
-    if not published:
-        check("there is a completed batch publication", True, False)
-        acceptance.finish(args.output)
-    latest = published[-1]
-    silver = spark.sql(f"SELECT * FROM {cfg.silver} VERSION AS OF {latest['silver_version']}")
-    gold = spark.sql(f"SELECT * FROM {cfg.gold} VERSION AS OF {latest['gold_version']}")
-
-    # Detect writes outside the pipeline and Silver changes after a failed validation.
-
-    current = {"silver": current_version(spark, cfg.silver), "gold": current_version(spark, cfg.gold)}
-    detail("current_versions", current)
-    check(
-        "current Silver and Gold versions = versions of the latest 'published' event",
-        {"silver": latest["silver_version"], "gold": latest["gold_version"]},
-        current,
-    )
-else:
-    # Pipeline updates
-    updates = sdp_updates()
-    detail("update_log", [dict(u, end=str(u["end"])) for u in updates])
-    if not updates:
-        check("there is a visible SDP update", True, False)
-        acceptance.finish(args.output)
-    latest = updates[-1]
-    if not check("latest SDP update completed", "COMPLETED", latest["state"]):
-        # A failed update may leave the previous Gold visible. Save diagnostics and stop.
-        acceptance.finish(args.output)
-    completed = [u for u in updates if u["state"] == "COMPLETED"]
-    publication = [_short_name(cfg.silver), "batch_validation", _short_name(cfg.gold)]
-    failed_expectations = [e for e in latest["expectations"] if e.get("failed_records")]
-    check(
-        "latest update: completed, with Silver, validation and Gold completed and "
-        "no failed expectation",
-        {"state": "COMPLETED", **{f: "COMPLETED" for f in publication}, "failed_expectations": 0},
-        {
-            "state": latest["state"],
-            **{f: latest["flows"].get(f) for f in publication},
-            "failed_expectations": len(failed_expectations),
-        },
-    )
-    silver = spark.table(cfg.silver)
-    gold = spark.table(cfg.gold)
-    validation = spark.table(cfg.silver.rsplit(".", 1)[0] + ".batch_validation")
-    detail("batch_validation", [r.asDict() for r in validation.orderBy("source_file", "sha256").collect()])
+# Pipeline updates
+updates = sdp_updates()
+detail("update_log", [dict(u, end=str(u["end"])) for u in updates])
+if not updates:
+    check("there is a visible SDP update", True, False)
+    acceptance.finish(args.output)
+latest = updates[-1]
+if not check("latest SDP update completed", "COMPLETED", latest["state"]):
+    # A failed update may leave the previous Gold visible. Save diagnostics and stop.
+    acceptance.finish(args.output)
+completed = [u for u in updates if u["state"] == "COMPLETED"]
+publication = [short_name(name) for name in (cfg.silver, cfg.validation, cfg.gold)]
+failed_expectations = [e for e in latest["expectations"] if e.get("failed_records")]
+check(
+    "latest update: completed, with Silver, validation and Gold completed and "
+    "no failed expectation",
+    {"state": "COMPLETED", **{f: "COMPLETED" for f in publication}, "failed_expectations": 0},
+    {
+        "state": latest["state"],
+        **{f: latest["flows"].get(f) for f in publication},
+        "failed_expectations": len(failed_expectations),
+    },
+)
+silver = spark.table(cfg.silver)
+gold = spark.table(cfg.gold)
+validation = spark.table(cfg.validation)
+detail("batch_validation", [r.asDict() for r in validation.orderBy("source_file", "sha256").collect()])
 
 # Approved file versions and row counts
-approved = [
-    (e.file_name, e.sha256)
-    for e in load_manifest(cfg.manifest)
-    if e.approved and e.file_name in cfg.expected_files()
-]
+approved = approved_files(cfg, load_manifest(cfg.manifest))
 check(
     "approved versions in the manifest = versions the references were computed on",
     REFERENCE_VERSIONS,
@@ -230,6 +186,17 @@ check(
     "published Silver and Gold: no row outside the window or without a pickup time",
     {"silver": 0, "gold": 0},
     {"silver": count_outside_window(silver, cfg), "gold": count_outside_window(gold, cfg)},
+)
+
+# Every published row against the approved files. Equal counts and sums can hide a lost trip
+# replaced by a copy of another one, so compare whole rows with their number of copies.
+source = source_trips(spark, [version_path(cfg.landing, filename, sha) for filename, sha in approved], cfg)
+rows = multiset_difference(source, gold)
+detail("source_x_gold_rows", rows)
+check(
+    "Gold rows = approved Parquet rows in the window, including repeated rows",
+    {"missing": 0, "unexpected": 0},
+    {"missing": rows["missing"], "unexpected": rows["unexpected"]},
 )
 
 # File month versus pickup month
@@ -312,116 +279,35 @@ types = dict(gold.dtypes)
 detail("gold_types", types)
 check("Gold contract (five columns and types)", GOLD_CONTRACT, types)
 
-# Idempotency
-# Compare consecutive runs with the same inputs.
-# A correction may legitimately change the published result.
-if args.engine == "sdp":
-    # Use Bronze history to detect additional writes.
-    detail(
-        "idempotency_inputs",
-        [
-            {"id": u["id"], "start": u["start"], "bronze_flows": sorted(sdp_inputs(u) or ())}
-            for u in completed
-        ],
-    )
-    pair = idempotency_pair(completed, sdp_inputs)
-    if pair:
-        first, last_success = pair
-        detail("idempotency_compared_pair", {"first": first["id"], "last": last_success["id"]})
-        inserted = {f: n for f, n in last_success["output_rows"].items() if f.startswith("bronze_")}
-        detail("rows_written_by_bronze_flows_in_last_update", inserted)
-        check("idempotency: Bronze flows wrote no rows in the last update", 0, sum(inserted.values()))
-        try:
-            history = [
-                {
-                    "version": h["version"],
-                    "timestamp": h["timestamp"],
-                    "operation": h["operation"],
-                    "rows_written": int((h["operationMetrics"] or {}).get("numOutputRows") or 0),
-                }
-                for h in spark.sql(f"DESCRIBE HISTORY {cfg.bronze}").collect()
-            ]
-            detail("bronze_history", [dict(h, timestamp=str(h["timestamp"])) for h in history])
-            version_before = max(h["version"] for h in history if h["timestamp"] <= first["end"])
-            later_writes = [h for h in history if h["timestamp"] > first["end"] and h["rows_written"]]
-            rows_before = spark.sql(
-                f"SELECT count(*) FROM {cfg.bronze} VERSION AS OF {version_before}"
-            ).first()[0]
-            detail("bronze_version_at_end_of_first_update", version_before)
-            check("idempotency: no new Bronze rows", rows_before, bronze.count())
-            check(
-                "idempotency: no Bronze row writes after the first update",
-                0,
-                len(later_writes),
-            )
-        except Exception as error:  # Report unavailable history explicitly.
-            detail("bronze_history", f"unavailable: {str(error)[:300]}")
-    else:
-        detail(
-            "idempotency_compared_pair",
-            "not applicable: fewer than two consecutive completed updates with the latest inputs",
-        )
-else:
-    entries = batch_inputs(events)
-    detail(
-        "idempotency_inputs",
-        [
-            {
-                "run_id": p["run_id"],
-                "recorded_at": str(p["recorded_at"]),
-                "batches": None
-                if entries.get(p["run_id"]) is None
-                else sorted(f"{a} {s}" for a, s in entries[p["run_id"]]),
-            }
-            for p in published
-        ],
-    )
-    pair = idempotency_pair(published, lambda p: entries.get(p["run_id"]))
-    if pair:
-        p1, p2 = pair
-        detail("idempotency_compared_pair", {"first": p1["run_id"], "last": p2["run_id"]})
-        history = (
-            spark.sql(f"DESCRIBE HISTORY {cfg.bronze}").select("version", "timestamp", "operation").collect()
-        )
-        detail(
-            "bronze_history",
-            [
-                {"version": h["version"], "timestamp": str(h["timestamp"]), "operation": h["operation"]}
-                for h in history
-            ],
-        )
-        later_writes = [
-            h
-            for h in history
-            if h["operation"] in ("WRITE", "MERGE", "UPDATE", "DELETE", "STREAMING UPDATE")
-            and h["timestamp"] > p1["recorded_at"]
-        ]
-        version_before = max(h["version"] for h in history if h["timestamp"] <= p1["recorded_at"])
-        rows_before = spark.sql(f"SELECT count(*) FROM {cfg.bronze} VERSION AS OF {version_before}").first()[
-            0
-        ]
-        detail("bronze_version_at_first_publication", version_before)
-        check("idempotency: no new Bronze rows", rows_before, bronze.count())
-        check("idempotency: no Bronze writes after the first publication", 0, len(later_writes))
-        check(
-            "idempotency: Silver EXCEPT ALL (1->2, 2->1)",
-            (0, 0),
-            compare_versions(spark, cfg.silver, p1["silver_version"], p2["silver_version"]),
-        )
-        check(
-            "idempotency: Gold EXCEPT ALL (1->2, 2->1)",
-            (0, 0),
-            compare_versions(spark, cfg.gold, p1["gold_version"], p2["gold_version"]),
-        )
-    else:
-        detail(
-            "idempotency_compared_pair",
-            "not applicable: fewer than two consecutive publications with the latest inputs",
-        )
+# Replay
+# The staged flows show which files were in landing, not which version was approved.
+# Bronze history detects additional writes. The row comparison above covers Gold.
+detail(
+    "staged_flows",
+    [{"id": u["id"], "start": u["start"], "bronze_flows": sorted(staged_flows(u) or ())} for u in completed],
+)
 
-if args.engine == "sdp":
-    after = update_history(spark, cfg.publications, latest_only=True)
-    check("same SDP update throughout checks", latest["id"], after[0]["id"] if after else None)
+
+def bronze_history():
+    return [
+        {
+            "version": h["version"],
+            "timestamp": h["timestamp"],
+            "operation": h["operation"],
+            "rows_written": int((h["operationMetrics"] or {}).get("numOutputRows") or 0),
+        }
+        for h in spark.sql(f"DESCRIBE HISTORY {cfg.bronze}").collect()
+    ]
+
+
+def bronze_rows_at(version):
+    return spark.sql(f"SELECT count(*) FROM {cfg.bronze} VERSION AS OF {version}").first()[0]
+
+
+check_replay(acceptance, completed, bronze_history, bronze_rows_at, bronze.count)
+
+after = update_history(spark, cfg.publications, latest_only=True)
+check("same SDP update throughout checks", latest["id"], after[0]["id"] if after else None)
 
 # Save results before signaling failure.
 acceptance.finish(args.output)

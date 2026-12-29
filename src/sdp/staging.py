@@ -1,7 +1,6 @@
 """Download and verify each TLC file before the SDP refresh task.
 
-Use the same staging logic as the batch workflow. Auto Loader reads the approved
-files from the SDP landing volume. A failed staging task prevents the refresh."""
+Auto Loader reads the approved files from the landing volume. A failed staging task prevents the refresh."""
 
 from __future__ import annotations
 
@@ -10,8 +9,8 @@ import logging
 
 from pyspark.sql import SparkSession
 
-from batch.config import load_config
 from landing import stage_approved_files
+from sdp.config import load_config
 
 log = logging.getLogger(__name__)
 

@@ -1,4 +1,4 @@
-# Databricks deployment for NYC Taxi Lakehouse. The batch baseline is optional.
+# Databricks deployment for NYC Taxi Lakehouse.
 
 bundle:
   name: nyc-taxi-lakehouse
@@ -38,7 +38,7 @@ resources:
       schema_name: ${resources.schemas.schema_sdp.name}
       name: results
       volume_type: MANAGED
-      comment: Acceptance checks and comparison results for batch and SDP.
+      comment: Acceptance checks for the SDP workflow.
 
   pipelines:
     sdp_pipeline:
@@ -111,14 +111,11 @@ resources:
             dependencies:
               - pyarrow==21.0.0
 
-    # Report from SDP Gold by default. Choose engine=batch for the optional baseline.
+    # Report from Gold only while the latest pipeline update is complete.
     analysis:
       name: nyc-taxi-lakehouse-analysis
       max_concurrent_runs: 1
       timeout_seconds: 3600
-      parameters:
-        - name: engine
-          default: "sdp"
       tasks:
         - task_key: analyze_trips
           environment_key: analysis
@@ -128,8 +125,6 @@ resources:
             parameters:
               - --root
               - ${workspace.file_path}
-              - --engine
-              - "{{job.parameters.engine}}"
               - --run-id
               - "{{job.run_id}}"
       environments:
@@ -150,8 +145,6 @@ resources:
             parameters:
               - --root
               - ${workspace.file_path}
-              - --engine
-              - sdp
               - --output
               - /Volumes/workspace/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_sdp_{{job.run_id}}.json
       environments:
@@ -193,72 +186,4 @@ resources:
             environment_version: "5"
             dependencies:
               - pytest==8.3.5
-              - pyarrow==21.0.0
-
-    # Optional baseline in a separate schema and Volume. See docs/operations.md.
-    batch_workflow:
-      name: nyc-taxi-lakehouse-batch-workflow
-      # Scheduler lock: checking and inserting into Bronze is not atomic.
-      max_concurrent_runs: 1
-      timeout_seconds: 7200
-      tasks:
-        - task_key: run_batch_pipeline
-          environment_key: batch
-          max_retries: 0
-          spark_python_task:
-            python_file: ./src/run_batch.py
-            parameters:
-              - --root
-              - ${workspace.file_path}
-      environments:
-        - environment_key: batch
-          spec:
-            environment_version: "5"
-            dependencies:
-              - pyarrow==21.0.0
-
-    batch_checks:
-      name: nyc-taxi-lakehouse-batch-checks
-      max_concurrent_runs: 1
-      timeout_seconds: 3600
-      tasks:
-        - task_key: check_batch_results
-          environment_key: batch_checks
-          max_retries: 0
-          spark_python_task:
-            python_file: ./validation/check_acceptance.py
-            parameters:
-              - --root
-              - ${workspace.file_path}
-              - --engine
-              - batch
-              - --output
-              - /Volumes/workspace/nyc_taxi_batch/landing/_checks/acceptance_{{job.run_id}}.json
-      environments:
-        - environment_key: batch_checks
-          spec:
-            environment_version: "5"
-            dependencies:
-              - pyarrow==21.0.0
-
-    compare_pipelines:
-      name: nyc-taxi-lakehouse-compare
-      max_concurrent_runs: 1
-      timeout_seconds: 3600
-      tasks:
-        - task_key: compare_pipelines
-          environment_key: comparison
-          max_retries: 0
-          spark_python_task:
-            python_file: ./validation/compare_pipelines.py
-            parameters:
-              - --root
-              - ${workspace.file_path}
-              - --output
-              - /Volumes/workspace/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/comparison_{{job.run_id}}.json
-      environments:
-        - environment_key: comparison
-          spec:
-            environment_version: "5"
-            dependencies:
               - pyarrow==21.0.0

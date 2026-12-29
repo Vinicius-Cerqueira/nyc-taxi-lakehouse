@@ -1,18 +1,18 @@
-"""Rebuild Silver from approved file versions, preserving duplicate rows.
+"""Select approved trips by local pickup time, preserving duplicate rows.
 
-Filter by local pickup time and normalize integer fields without loss. The table is
-replaced in full and has no explicit physical partitioning."""
+Normalize integer fields without loss. Fractional values fail the query before the cast."""
 
 from __future__ import annotations
 
 from datetime import date
 from functools import reduce
 
-from pyspark.sql import Column, DataFrame, SparkSession
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from batch.bronze import BRONZE_COLUMNS, LINEAGE_COLUMNS
-from batch.config import Config, PublicationBlocked
+from sdp.bronze import BRONZE_COLUMNS, LINEAGE_COLUMNS
+from sdp.config import Config, PublicationBlocked
+from sdp.guards import guard_filter
 
 SILVER_COLUMNS: dict[str, str] = {
     **BRONZE_COLUMNS,
@@ -43,10 +43,6 @@ def version_filter(approved: list[tuple[str, str]]) -> Column:
     )
 
 
-def approved_bronze(spark: SparkSession, cfg: Config, approved: list[tuple[str, str]]) -> DataFrame:
-    return spark.table(cfg.bronze).where(version_filter(approved))
-
-
 def integer_violations() -> dict[str, Column]:
     """Flag fractional, NaN and out-of-range values before converting DOUBLE to BIGINT."""
     checks = {}
@@ -59,30 +55,21 @@ def integer_violations() -> dict[str, Column]:
     return checks
 
 
-def validate_integers(df: DataFrame) -> None:
-    counts = [F.count(F.when(invalid, 1)).alias(name) for name, invalid in integer_violations().items()]
-    totals = df.agg(*counts).first().asDict()
-    issues = [
-        f"{c}: {n} non-integer values; casting to BIGINT would lose information"
-        for c, n in totals.items()
-        if n
-    ]
-    if issues:
-        raise PublicationBlocked(issues)
-
-
 def project_silver(df: DataFrame) -> DataFrame:
     columns = [F.col(name).cast(dtype).alias(name) for name, dtype in SILVER_COLUMNS.items()]
     return df.select(*columns, *LINEAGE_COLUMNS)
 
 
-def current_version(spark: SparkSession, table: str) -> int:
-    return int(spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first()["version"])
-
-
-def rebuild_silver(spark: SparkSession, cfg: Config, approved: list[tuple[str, str]]) -> int:
-    """Replace Silver and return its Delta version for subsequent validation."""
-    source = approved_bronze(spark, cfg, approved).where(pickup_window(cfg))
-    validate_integers(source)
-    project_silver(source).write.format("delta").mode("overwrite").saveAsTable(cfg.silver)
-    return current_version(spark, cfg.silver)
+def build_silver(bronze: DataFrame, approved: list[tuple[str, str]], cfg: Config) -> DataFrame:
+    """Select approved trips by pickup time and reject fractional values before casting."""
+    source = bronze.where(version_filter(approved) & pickup_window(cfg))
+    failures = []
+    for name, invalid in integer_violations().items():
+        message = F.concat(
+            F.lit(f"{name}: non-integer value; casting to BIGINT would lose information: "),
+            F.col(name).cast("string"),
+            F.lit(" in "),
+            F.col("source_file"),
+        )
+        failures.append((invalid, message))
+    return project_silver(source.where(guard_filter(failures)))
