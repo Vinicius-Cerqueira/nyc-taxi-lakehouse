@@ -1,4 +1,4 @@
-"""Decide from the event log and the validation view whether Gold can be reported."""
+"""Decide whether Gold can be reported, and list source files that await a review."""
 
 from sdp.config import PublicationBlocked
 
@@ -41,8 +41,8 @@ def update_history(spark, event_log: str, *, latest_only: bool = False):
 
 def require_completed_update(
     spark, event_log: str, datasets: tuple[str, ...], *, expected_id: str | None = None
-) -> str:
-    """Reject stale or changing reports. A live view cannot be pinned by update ID.
+):
+    """Return the latest update or block. A live view cannot be pinned by update ID.
 
     A selective refresh or a dry run can follow a failed update without touching Gold, so the
     latest update must also record a completed flow for every dataset the report relies on.
@@ -73,7 +73,7 @@ def require_completed_update(
         raise PublicationBlocked(
             [f"SDP changed during analysis ({expected_id} -> {update_id}). Rerun the report."]
         )
-    return update_id
+    return latest
 
 
 def require_approved_versions(spark, validation: str, approved: list[tuple[str, str]]) -> None:
@@ -86,3 +86,19 @@ def require_approved_versions(spark, validation: str, approved: list[tuple[str, 
     reasons += [f"validated but not approved: {name} {sha}" for name, sha in sorted(validated - expected)]
     if reasons:
         raise PublicationBlocked([*reasons, "Check the staging task, then rerun the workflow."])
+
+
+def pending_versions(spark, rejections: str, approved: list[tuple[str, str]], refreshed_at) -> list:
+    """Return the last version of each file that staging rejected after the last refresh.
+
+    A rejection stops the workflow before the refresh, so an older one was already resolved.
+    A changed source does not block the report, because Gold still holds the approved version.
+    Staging creates the table on its first rejection."""
+    if not spark.catalog.tableExists(rejections):
+        return []
+    rows = spark.sql(f"""
+        SELECT file_name, max_by(received_sha256, detected_at) AS sha256, max(detected_at) AS detected_at
+        FROM {rejections} GROUP BY file_name ORDER BY file_name
+    """).collect()
+    current = dict(approved)
+    return [r for r in rows if r["detected_at"] > refreshed_at and r["sha256"] != current.get(r["file_name"])]

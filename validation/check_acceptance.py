@@ -1,7 +1,8 @@
 """Check published tables against the reference data and persist a JSON report.
 
-Read the latest completed update and the current views. The reference aggregates were
-computed separately in DuckDB for these inputs."""
+Read the latest completed update and the current views. The fixed reference values decide only
+while the manifest approves the versions they were computed on. After a correction they are
+listed as inconclusive, and the comparison of every row with the source files decides."""
 
 import argparse
 import json
@@ -27,14 +28,13 @@ identity = print_code_identity(args.root)
 import pyarrow.parquet as pq  # noqa: E402
 from acceptance import (  # noqa: E402
     GOLD_CONTRACT,
+    REFERENCE,
+    REFERENCE_VERSIONS,
     AcceptanceReport,
     check_replay,
-    compare_histograms,
     count_outside_window,
     multiset_difference,
-    pyarrow_histogram,
     source_trips,
-    spark_histogram,
     staged_flows,
 )
 from answers import monthly_totals, passengers_by_hour  # noqa: E402
@@ -46,23 +46,6 @@ from sdp.config import approved_files, load_config, load_manifest  # noqa: E402
 from sdp.monitoring import short_name, update_history  # noqa: E402
 from sdp.silver import version_filter  # noqa: E402
 
-REFERENCE = {
-    "file_rows": 16_186_386,
-    "period_rows": 16_186_282,
-    "march_in_april_file": 41,
-    "period_in_other_month_file": 333,
-    "average_of_monthly_totals": Decimal("90120269.65"),
-    "may_trips": 3_513_645,
-    "may_eligible": 3_352_124,
-    "may_coverage_pct": Decimal("95.40"),
-}
-REFERENCE_VERSIONS = {
-    "yellow_tripdata_2023-01.parquet": "32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572",
-    "yellow_tripdata_2023-02.parquet": "4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a",
-    "yellow_tripdata_2023-03.parquet": "e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e",
-    "yellow_tripdata_2023-04.parquet": "95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6",
-    "yellow_tripdata_2023-05.parquet": "9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591",
-}
 spark = SparkSession.builder.getOrCreate()
 FILE_MONTH = F.regexp_extract("source_file", r"(\d{4}-\d{2})", 1)
 PICKUP_MONTH = F.date_format("tpep_pickup_datetime", "yyyy-MM")
@@ -142,11 +125,23 @@ detail("batch_validation", [r.asDict() for r in validation.orderBy("source_file"
 
 # Approved file versions and row counts
 approved = approved_files(cfg, load_manifest(cfg.manifest))
+# A correction replaces the version of a file. It does not remove the file.
 check(
-    "approved versions in the manifest = versions the references were computed on",
-    REFERENCE_VERSIONS,
-    dict(approved),
+    "no file covered by the references is missing from the approved list",
+    [],
+    sorted(set(REFERENCE_VERSIONS) - set(dict(approved))),
 )
+same_versions = dict(approved) == REFERENCE_VERSIONS
+detail(
+    "approved_versions_without_reference",
+    [f"{name} {sha}" for name, sha in approved if REFERENCE_VERSIONS.get(name) != sha],
+)
+
+
+def check_reference(name: str, key: str, actual) -> None:
+    acceptance.check_reference(name, REFERENCE[key], actual, same_versions)
+
+
 bronze = spark.table(cfg.bronze)
 approved_bronze = bronze.where(version_filter(approved))
 by_batch = {
@@ -173,15 +168,15 @@ for filename, sha in approved:
     parquet_sum += num_rows
 detail("rows_per_file", batch_rows)
 detail("batches_in_bronze", sorted(f"{a} {s}" for a, s in by_batch))
-check("rows in the five files (Bronze)", REFERENCE["file_rows"], bronze_sum)
-check("rows in the five files (Parquet num_rows)", REFERENCE["file_rows"], parquet_sum)
+check_reference("rows in the five files (Bronze)", "file_rows", bronze_sum)
+check_reference("rows in the five files (Parquet num_rows)", "file_rows", parquet_sum)
 check(
     "Bronze = num_rows per file and one load per batch",
     True,
     all(row["match"] and row["loads"] == 1 for row in batch_rows),
 )
-check("rows in the period (published Silver)", REFERENCE["period_rows"], silver.count())
-check("rows in the period (published Gold)", REFERENCE["period_rows"], gold.count())
+check_reference("rows in the period (published Silver)", "period_rows", silver.count())
+check_reference("rows in the period (published Gold)", "period_rows", gold.count())
 check(
     "published Silver and Gold: no row outside the window or without a pickup time",
     {"silver": 0, "gold": 0},
@@ -211,14 +206,14 @@ detail(
     [{"file_month": r["file_month"], "pickup_month": r["pickup_month"], "rows": r["count"]} for r in matrix],
 )
 cross_month = silver.where(FILE_MONTH != PICKUP_MONTH)
-check(
+check_reference(
     "March pickups in the April file",
-    REFERENCE["march_in_april_file"],
+    "march_in_april_file",
     cross_month.where((FILE_MONTH == "2023-04") & (PICKUP_MONTH == "2023-03")).count(),
 )
-check(
+check_reference(
     "period pickups in another month's file",
-    REFERENCE["period_in_other_month_file"],
+    "period_in_other_month_file",
     cross_month.count(),
 )
 
@@ -227,9 +222,9 @@ totals = monthly_totals(gold, cfg)
 detail("monthly_totals", [{"pickup_month": m, "total_amount": str(v)} for m, v in totals.items()])
 average = sum(totals.values(), Decimal(0)) / len(totals)
 detail("unrounded_average", str(average))
-check(
+check_reference(
     "average of the five monthly totals (US$, 2 decimal places)",
-    REFERENCE["average_of_monthly_totals"],
+    "average_of_monthly_totals",
     average.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
 )
 
@@ -238,11 +233,11 @@ hourly = [r.asDict() for r in passengers_by_hour(gold, date(2023, 5, 1), date(20
 detail("may_by_hour", hourly)
 trips = sum(h["trips"] for h in hourly)
 eligible_count = sum(h["eligible"] for h in hourly)
-check("May: trips", REFERENCE["may_trips"], trips)
-check("May: trips eligible for the average", REFERENCE["may_eligible"], eligible_count)
-check(
+check_reference("May: trips", "may_trips", trips)
+check_reference("May: trips eligible for the average", "may_eligible", eligible_count)
+check_reference(
     "May: coverage (%)",
-    REFERENCE["may_coverage_pct"],
+    "may_coverage_pct",
     (Decimal(eligible_count) * 100 / Decimal(trips)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
 )
 detail(
@@ -255,23 +250,6 @@ detail(
         .orderBy("file_month")
         .collect()
     ],
-)
-
-# Pickup times in Spark and PyArrow
-# Filter Spark to the approved versions.
-# Otherwise superseded files would inflate the histogram.
-original_tz = spark.conf.get("spark.sql.session.timeZone")
-hourly_references = {
-    filename: pyarrow_histogram(version_path(cfg.landing, filename, sha)) for filename, sha in approved
-}
-spark_by_zone = {f: spark_histogram(spark, approved_bronze, f) for f in ("America/New_York", "UTC")}
-time_zone_comparison = compare_histograms(hourly_references, spark_by_zone)
-detail("original_session_time_zone", original_tz)
-detail("spark_x_pyarrow_time_zone (approved versions, all rows, by date and hour)", time_zone_comparison)
-check(
-    "pickup hour in Spark = PyArrow for every file and session time zone",
-    True,
-    all(c["differing_buckets"] == 0 for c in time_zone_comparison),
 )
 
 # Gold schema

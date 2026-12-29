@@ -167,6 +167,21 @@ def _monthly_report(monthly: list[dict], average: dict) -> list[str]:
         ),
         f"| **Average of {average['months']} months** | | {format_decimal(average['monthly_average'], 3)} | | | | |",
         "",
+    ]
+    without_charge = [
+        f"{format_integer(x['missing_amounts'])} in {x['pickup_month']}"
+        for x in monthly
+        if x["missing_amounts"]
+    ]
+    if without_charge:
+        md += [
+            (
+                f"Trips without a recorded charge: {', '.join(without_charge)}. They count as trips but add "
+                "nothing to the totals, which lowers the amounts per trip."
+            ),
+            "",
+        ]
+    md += [
         (
             "With trips as the denominator, the average amount would be "
             f"US$ {format_decimal(round_half_up(average['average_per_trip']))} per trip "
@@ -269,7 +284,8 @@ def render(r: dict, checks: dict[str, bool]) -> list[str]:
         *(f"- [{'OK' if ok else 'MISMATCH'}] {name}" for name, ok in checks.items()),
         "",
         (
-            "The [acceptance checks](../validation/check_acceptance.py) cover the primary metrics. "
-            "The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures."
+            "For the original five files, the [acceptance checks](../validation/check_acceptance.py) compare "
+            "the primary metrics with fixed values. The [DuckDB queries](exploration.md#reproduce-locally) "
+            "also cover the two additional measures."
         ),
     ]

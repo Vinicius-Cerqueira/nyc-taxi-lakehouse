@@ -53,33 +53,6 @@ def test_empty_log_cannot_establish_freshness(monkeypatch):
         monitoring.require_completed_update(None, "events", DATASETS)
 
 
-EVENTS_VIEW = """
-    SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
-           ts AS timestamp, level, event_type,
-           to_json(named_struct('update_progress', named_struct('state', state),
-                                'flow_progress', named_struct('status', status))) AS details
-    FROM VALUES {rows} AS events(id, ts, level, event_type, state, flow, status)
-"""
-
-
-@pytest.fixture
-def event_log(spark):
-    """Expose rows of (id, ts, level, event_type, state, flow, status) as a published event log."""
-    import uuid
-
-    name = "events_" + uuid.uuid4().hex
-
-    def create(*rows):
-        literals = ", ".join(
-            "(" + ", ".join("NULL" if v is None else repr(v) for v in row) + ")" for row in rows
-        )
-        spark.sql(EVENTS_VIEW.format(rows=literals)).createOrReplaceTempView(name)
-        return name
-
-    yield create
-    spark.catalog.dropTempView(name)
-
-
 @pytest.mark.spark
 def test_event_history_orders_by_start_and_includes_pending_updates(spark, event_log):
     log = event_log(
@@ -123,7 +96,7 @@ FAILED_REFRESH = [
 def test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh(spark, event_log, flows):
     """A selective refresh can finish as COMPLETED while Gold still holds an older result."""
     healthy = event_log(*FULL_REFRESH)
-    assert monitoring.require_completed_update(spark, healthy, DATASETS) == "full"
+    assert monitoring.require_completed_update(spark, healthy, DATASETS)["id"] == "full"
 
     log = event_log(
         *FULL_REFRESH,
@@ -154,3 +127,28 @@ def test_report_requires_the_versions_approved_in_the_manifest(spark):
         assert f"validated but not approved: april.parquet {a}" in str(error.value)
     finally:
         spark.catalog.dropTempView(view)
+
+
+@pytest.mark.spark
+def test_only_a_rejection_after_the_last_refresh_is_pending(spark):
+    """The log keeps every rejection, including the ones that were resolved later."""
+    import uuid
+
+    log = "rejections_" + uuid.uuid4().hex
+    approved = [("february.parquet", "a" * 64), ("march.parquet", "b" * 64), ("april.parquet", "c" * 64)]
+    refreshed_at = spark.sql("SELECT timestamp_seconds(10) AS moment").first()["moment"]
+    assert monitoring.pending_versions(spark, log, approved, refreshed_at) == []  # No rejection so far
+    rows = [
+        ("february.parquet", "d" * 64, 9),  # The source served the approved file again before the refresh.
+        ("march.parquet", "b" * 64, 11),  # The approved bytes, with a wrong size in the manifest
+        ("april.parquet", "d" * 64, 11),
+        ("april.parquet", "e" * 64, 12),  # The source changed again.
+    ]
+    try:
+        spark.createDataFrame(rows, "file_name STRING, received_sha256 STRING, ts BIGINT").selectExpr(
+            "file_name", "received_sha256", "timestamp_seconds(ts) AS detected_at"
+        ).createOrReplaceTempView(log)
+        [pending] = monitoring.pending_versions(spark, log, approved, refreshed_at)
+        assert (pending["file_name"], pending["sha256"]) == ("april.parquet", "e" * 64)
+    finally:
+        spark.catalog.dropTempView(log)

@@ -10,6 +10,7 @@ from conftest import TestEnvironment as Environment
 from conftest import trip
 
 pytest.importorskip("duckdb")
+from analysis.report import render_answers  # noqa: E402
 from analysis.reproduce import run_queries  # noqa: E402
 
 
@@ -68,3 +69,17 @@ def test_hourly_volume_occupancy_and_coverage_use_different_denominators(results
     assert hours[9]["trips"] == 1 and hours[9]["avg_passengers"] is None
     # An hour without trips has no row, so a missing hour means zero recorded trips.
     assert sorted(hours) == [8, 9, 23]
+
+
+def test_missing_charge_is_counted_and_named_in_the_report(tmp_path, results):
+    """US$ 40 and an unknown charge give US$ 20 per trip. The reader must see why."""
+    env = Environment(tmp_path / "missing", "default", "local")
+    months = [f"2023-{month:02d}" for month in range(1, 6)]
+    rows = {month: [trip(f"{month}-10 10:00:00", 40.0)] for month in months}
+    rows["2023-04"].append(trip("2023-04-11 10:00:00", None))
+    answers = run_queries([env.source(month, rows[month]) for month in months])
+
+    april = answers["q1_monthly_totals"][3]
+    assert (april["trips"], april["total_amount"], april["missing_amounts"]) == (2, Decimal("40"), 1)
+    assert "Trips without a recorded charge: 1 in 2023-04." in "\n".join(render_answers(answers))
+    assert "without a recorded charge" not in "\n".join(render_answers(results))

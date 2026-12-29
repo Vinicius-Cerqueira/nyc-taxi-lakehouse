@@ -9,7 +9,7 @@ The [main workflow](../README.md#run-on-databricks) uses a Databricks CLI profil
 | --- | --- | --- |
 | Deployment | Create and use the schemas, Volumes, pipelines and jobs. | Bundle validation only. |
 | Workflow job | Read the deployed files, write the landing Volume and the rejection table, start the pipeline. | An earlier managed run succeeded. The grants in use were not recorded. |
-| Checks and analysis jobs | Read the tables, views, landing files and event log. Write the results Volume. | No record for this version. |
+| Checks and analysis jobs | Read the tables, views, landing files, rejection log and event log. Write the results Volume. | No record for this version. |
 
 Least-privilege access has not been verified in a fresh workspace.
 
@@ -25,7 +25,7 @@ Run `databricks bundle run <key> --profile <profile>` after deployment. Stop the
 | --- | --- |
 | `sdp_workflow` | Staging logs for each verified input, then the pipeline update in `workspace.nyc_taxi.pipeline_events`. |
 | `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `inconclusive` and `details.source_x_gold_rows`. |
-| `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID and all five SQL/PySpark comparisons. |
+| `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID, last refresh, any changed source file and all five SQL/PySpark comparisons. |
 | `scenario_tests` | Synthetic data in the test schema and a JUnit file in the test Volume. The end-to-end cases use a dedicated test pipeline. |
 
 Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. The checks answer two separate questions:
@@ -40,13 +40,13 @@ The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and 
 1. **Check staging first.** A download failure prevents the refresh task from starting. The last successful pipeline event can predate the failed job. Read the task log. If a file was rejected for a hash, size or approval mismatch, inspect `workspace.nyc_taxi.rejection_log`. This table is created on the first recorded rejection.
 2. **Locate the update.** Run [diagnose_sdp.sql](../validation/diagnose_sdp.sql) in a SQL editor. Compare its update ID with the job, then look for the earliest error and its flow. The [event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs) can arrive late. A retry may produce an error event and still finish successfully.
 3. **Trace the offending version.** Check the file and hash in the [manifest](../config/manifest.json), the staged Parquet footer and Bronze counts. If validation failed, an older `batch_validation` view may still be visible. Check the update failure before relying on that view.
-4. **Recover.** Restore source availability or review and approve corrected bytes. Rerun the entire workflow, then the checks and report. Updating the pipeline alone bypasses the remote download. Tasks have automatic retries disabled.
+4. **Recover.** Restore source availability or review and approve corrected bytes. Rerun the entire workflow, then the checks and report. Updating the pipeline alone bypasses the remote download, and the report then stops naming a rejected file. Tasks have automatic retries disabled.
 
 ### What each failure leaves behind
 
 | Event | Gold afterwards | Report job | Recovery |
 | --- | --- | --- | --- |
-| Staging fails, approvals unchanged | The previous result, which is still the approved one. | Runs. | Fix the source access and rerun the workflow. |
+| Staging fails, approvals unchanged | The previous result, which is still the approved one. | Runs. Names a changed source file if staging recorded one. | Fix the source access or review the changed file, then rerun the workflow. |
 | Staging fails after a new approval | The previously approved version. | Blocks and names both hashes. | Rerun the workflow, or restore the manifest. |
 | Refresh fails | The previous result. Silver may already be new. | Blocks and names the first failing flow. | Fix the cause and rerun the workflow. |
 | Selective refresh or dry run completes | Whatever the last full refresh left. | Blocks, because the update shows no completed Gold flow. | Run a full pipeline update. |
@@ -61,7 +61,9 @@ The table above assumes that Gold keeps its previous rows after a failed refresh
 
 ### Corrections and rollback
 
-For an expected source correction, record the reason, compare the Parquet schema and totals, then review the new size and hash together. Keep the old version in landing. Recheck the [independent reference values](../validation/check_acceptance.py) before changing them. A reference mismatch is evidence to investigate.
+For an expected source correction, record the reason, compare the Parquet schema and totals, then review the new size and hash together. Keep the old version in landing. Two approved files with the same hash are refused, because a copied entry would double one month and still pass every count.
+
+The fixed [reference values](../validation/acceptance.py) belong to the five original files. On those files, a mismatch is evidence to investigate. After a correction, `sdp_checks` lists the values under `inconclusive` next to the observed ones, and the comparison of every Gold row with the approved files decides. A month missing from the window still fails the job. To use fixed values again, recompute them with the [exploration SQL](../analysis/exploration.md) and replace them together with their file versions.
 
 If the new version is wrong, restore the previous size and hash in the manifest. The source probably still serves the new bytes, so also add `"use_retained_copy": true` to that entry:
 
@@ -76,9 +78,9 @@ If the new version is wrong, restore the previous size and hash in the manifest.
 
 Keep the other fields. Staging then verifies the hash, size and schema of the copy in landing and skips the download for that file only. Deploy the manifest and run the whole workflow. Bronze should receive no new rows, because the restored version keeps its flow.
 
-Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
+Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed, and the report says so. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
 
-Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. Restoring the manifest as above is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
+Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. That includes timestamps in nanoseconds, which Spark cannot read. Restoring the manifest as above is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
 
 - An integer too large for an exact DOUBLE is only found when Bronze reads the rows.
 - An incompatible file may have been staged before this check existed.
@@ -94,6 +96,7 @@ In both cases, restore the manifest and move that version's `sha256_<hash>` dire
 | Earlier local check, December 19, 2026 | Spark 4.2.0 ran the five SQL blocks and DataFrame checks on a temporary view of the five Parquets. The values reproduced the original report and added monthly per-trip charges and hourly daily volume. |
 | Local Spark 4.2.0 and DuckDB 1.5.5 | [Spark](../tests/test_sdp_snapshot.py) checked seven rules on each of five files, counted 16,186,282 Gold rows and passed all five SQL/PySpark comparisons. Both engines reproduced all three reference tables. File reads and simulated events stand in for the managed services. |
 | Local review, December 29, 2026 | On the five real files, Gold and the source Parquets had equal row multisets for all 16,186,282 trips. The full acceptance script ran in local Spark on Delta tables with simulated events and passed 22 criteria. After one April trip was replaced with a copy of another US$ 20 trip, only the row comparison failed. That run used a temporary harness that is not in the repository. |
+| Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 21 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 11 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
 | Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.

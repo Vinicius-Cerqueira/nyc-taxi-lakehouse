@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import time
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import report
-from run_analysis import cross_check, run_queries
+from run_analysis import cross_check, run_queries, title, utc
 
 from sdp.config import Config
 
@@ -158,6 +160,24 @@ def test_checks_compare_nulls_explicitly():
     assert not report.hourly_results_match({8: dict(HOUR_08, recorded_passengers_per_day=0)}, expected)
     assert report.format_average(None) == report.NO_OBSERVATIONS
     assert report.format_hour_row(HOUR_08) == ROW_08
+
+
+def test_title_follows_the_configured_window():
+    """Four months must not be published as January to May."""
+    assert title(WINDOW) == "# NYC Yellow Taxi trips, January to May 2023"
+    assert title(replace(WINDOW, start=date(2023, 2, 1))) == "# NYC Yellow Taxi trips, February to May 2023"
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows cannot change the time zone of a process")
+def test_report_times_are_converted_to_utc(monkeypatch):
+    """A machine in UTC, such as a CI runner, would hide a missing conversion."""
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        assert utc(datetime(2026, 12, 18, 5, 3)) == "2026-12-18 10:03 UTC"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_coverage_range_shows_ties():
