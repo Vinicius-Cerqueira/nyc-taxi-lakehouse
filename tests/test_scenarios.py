@@ -64,6 +64,20 @@ def run_locally(spark, cfg) -> LocalRun:
     return LocalRun(bronze, silver, validation, build_gold(silver, publication_gate(validation)))
 
 
+def write_config(test_env, cfg) -> str:
+    """Save the settings that the acceptance and report scripts read."""
+    tables = ("bronze", "silver", "gold", "publications", "rejections")
+    settings = {
+        "manifest": cfg.manifest,
+        "landing": cfg.landing,
+        "tables": {table: getattr(cfg, table) for table in tables},
+        "window": {"start": str(cfg.start), "end": str(cfg.end)},
+    }
+    path = test_env.base / "job.json"
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    return str(path)
+
+
 @pytest.fixture
 def publish(spark, test_env, event_log):
     """Expose a local run to the job scripts as the result of one completed pipeline update."""
@@ -75,19 +89,60 @@ def publish(spark, test_env, event_log):
             getattr(run, layer).createOrReplaceTempView(view)
         flows = [("run", refreshed, "INFO", "flow_progress", None, v, "COMPLETED") for v in views.values()]
         log = event_log(*flows, ("run", refreshed, "INFO", "update_progress", "COMPLETED", None, None))
-        settings = {
-            "manifest": cfg.manifest,
-            "landing": cfg.landing,
-            "tables": {**names, "publications": log, "rejections": cfg.rejections},
-            "window": {"start": str(cfg.start), "end": str(cfg.end)},
-        }
-        path = test_env.base / "job.json"
-        path.write_text(json.dumps(settings), encoding="utf-8")
-        return str(path)
+        return write_config(test_env, replace(cfg, **names, publications=log))
 
     yield create
     for view in views.values():
         spark.catalog.dropTempView(view)
+
+
+@pytest.fixture
+def accept(test_env, monkeypatch):
+    """Run the acceptance script and return its JSON, which must exist even when the job fails."""
+    script, output = ROOT / "validation" / "check_acceptance.py", test_env.base / "acceptance.json"
+
+    def run(config: str) -> dict:
+        output.unlink(missing_ok=True)
+        argv = [str(script), "--root", str(ROOT), "--config", config, "--output", str(output)]
+        monkeypatch.setattr(sys, "argv", argv)
+        message = ""
+        try:
+            runpy.run_path(str(script), run_name="__main__")
+        except SystemExit as error:
+            message = str(error)
+        result = json.loads(output.read_text(encoding="utf-8"))
+        assert message == (f"mismatched criteria: {result['mismatches']}" if result["mismatches"] else "")
+        return result
+
+    return run
+
+
+@pytest.fixture
+def report(capsys):
+    """Run the report script and return what it printed."""
+
+    def run(config: str) -> str:
+        capsys.readouterr()
+        run_analysis.main(["--root", str(ROOT), "--config", config])
+        return capsys.readouterr().out
+
+    return run
+
+
+@pytest.fixture
+def both_refuse(accept, report):
+    """Check that both jobs stop for the same reasons and that the acceptance JSON keeps them."""
+
+    def run(config: str) -> tuple[str, str]:
+        result = accept(config)
+        with pytest.raises(PublicationBlocked) as blocked:
+            report(config)
+        last = result["criteria"][-1]
+        assert result["mismatches"] == [last["criterion"]]
+        assert last["observed"] == str(blocked.value.reasons)
+        return last["criterion"], last["observed"]
+
+    return run
 
 
 def show(step: str, run: LocalRun, cfg) -> None:
@@ -368,21 +423,29 @@ def test_source_comparison_finds_a_truncated_passenger_count(spark, test_env):
     assert (difference["missing"], difference["unexpected"]) == (1, 1)
 
 
-def test_acceptance_passes_an_approved_change_and_finds_a_swapped_trip(spark, test_env, publish, monkeypatch):
+def five_months(test_env) -> dict[str, Path]:
+    """Write one US$ 40 trip per month, from January to May."""
+    months = [f"2023-{month:02d}" for month in range(1, 6)]
+    return {month: test_env.source(month, [trip(f"{month}-10 10:00:00", 40.0)]) for month in months}
+
+
+def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
+    spark, test_env, publish, accept, report, monkeypatch
+):
     """The job must not fail because totals moved after an approved correction."""
-    cfg = test_env.config("2023-03-01", "2023-06-01")
-    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
-    apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
-    may = test_env.source(
-        "2023-05", [trip("2023-05-01 08:00:00", 20.0), trip("2023-05-01 09:00:00", 20.0, passengers=0)]
-    )
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr, "2023-05": may})
+    cfg = test_env.config("2023-01-01", "2023-06-01")
+    files = five_months(test_env)
+    test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
+    may = [trip("2023-05-01 08:00:00", 20.0), trip("2023-05-01 09:00:00", 20.0, passengers=0)]
+    test_env.source("2023-05", may)
+    test_env.write_manifest(files)
     monkeypatch.setattr(
         acceptance, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
     )
     by_hand = {
-        "file_rows": 5,
-        "period_rows": 5,
+        "file_rows": 7,
+        "period_rows": 7,
         "march_in_april_file": 1,
         "period_in_other_month_file": 1,
         "average_of_monthly_totals": Decimal("40.00"),
@@ -391,54 +454,88 @@ def test_acceptance_passes_an_approved_change_and_finds_a_swapped_trip(spark, te
         "may_coverage_pct": Decimal("50.00"),
     }
     monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
+    result = accept(publish(cfg, run_locally(spark, cfg)))
+    assert result["mismatches"] == []
+    assert [item["criterion"] for item in result["inconclusive"]] == ["replay"]
 
-    def accept(run: LocalRun, cfg=cfg) -> tuple[list[str], list[str]]:
-        output = test_env.base / "acceptance.json"
-        script = ROOT / "validation" / "check_acceptance.py"
-        argv = [str(script), "--root", str(ROOT), "--config", publish(cfg, run), "--output", str(output)]
-        monkeypatch.setattr(sys, "argv", argv)
-        try:
-            runpy.run_path(str(script), run_name="__main__")
-        except SystemExit as error:
-            assert "mismatched criteria" in str(error)
-        result = json.loads(output.read_text(encoding="utf-8"))
-        return result["mismatches"], [item["criterion"] for item in result["inconclusive"]]
-
-    average = "average of the five monthly totals (US$, 2 decimal places)"
-    assert accept(run_locally(spark, cfg)) == ([], ["replay"])
-
+    # The correction moves the March total and leaves May with trips but no usable passenger count.
     test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr, "2023-05": may})
+    test_env.source("2023-05", [may[0] | {"passenger_count": None}, may[1]])
+    test_env.write_manifest(files)
     corrected = run_locally(spark, cfg)
-    mismatches, inconclusive = accept(corrected)
-    assert mismatches == [] and average in inconclusive
+    result = accept(publish(cfg, corrected))
+    reasons = {item["criterion"]: item["reason"] for item in result["inconclusive"]}
+    assert result["mismatches"] == []
+    assert "observed 40.40" in reasons["average of the five monthly totals (US$, 2 decimal places)"]
+    assert "observed 0.00" in reasons["May: coverage (%)"]
 
     # Replace the 09:00 trip with a copy of the 08:00 trip. Counts and totals stay the same.
+    same_rows = "Gold rows = approved Parquet rows in the window, including repeated rows"
     first_of_may = F.to_date("tpep_pickup_datetime") == date(2023, 5, 1)
     eight, nine = (first_of_may & (F.hour("tpep_pickup_datetime") == hour) for hour in (8, 9))
     swapped = corrected.gold.where(~nine).unionByName(corrected.gold.where(eight))
-    mismatches, _ = accept(replace(corrected, gold=swapped))
-    assert mismatches == ["Gold rows = approved Parquet rows in the window, including repeated rows"]
+    assert accept(publish(cfg, replace(corrected, gold=swapped)))["mismatches"] == [same_rows]
 
-    # A shorter window drops March. That is not a correction.
-    shorter = replace(cfg, start=date(2023, 4, 1))
-    mismatches, _ = accept(run_locally(spark, shorter), shorter)
-    assert mismatches == ["no file covered by the references is missing from the approved list"]
+    # Without any May trip there is no coverage to compute.
+    config = publish(cfg, replace(corrected, gold=corrected.gold.where(~first_of_may)))
+    assert accept(config)["mismatches"] == [same_rows, "every month has trips and charges"]
+    with pytest.raises(PublicationBlocked, match="month without data in the consumption layer: 2023-05"):
+        report(config)
 
 
-def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark, test_env, publish, capsys):
+def test_both_jobs_require_the_approved_versions(spark, test_env, publish, accept, report, both_refuse):
+    """Versions A and B of April give the same Gold rows. Only their hashes tell them apart."""
+    cfg = test_env.config("2023-01-01", "2023-06-01")
+    files = five_months(test_env)
+    test_env.write_manifest(files)
+    manifest_a = test_env.manifest.read_text(encoding="utf-8")
+    a = dict(approved_files(cfg, load_manifest(cfg.manifest)))[APR]
+    config = publish(cfg, run_locally(spark, cfg))
+
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0) | {"DOLocationID": 1}])
+    test_env.write_manifest(files)
+    b = dict(approved_files(cfg, load_manifest(cfg.manifest)))[APR]
+    criterion, reasons = both_refuse(config)  # B is approved, but staging has not stored it yet.
+    assert criterion == "validated versions = approved versions"
+    assert f"approved but not validated: {APR} {b}" in reasons
+    assert f"validated but not approved: {APR} {a}" in reasons
+
+    config = publish(cfg, run_locally(spark, cfg))
+    test_env.restore_manifest(manifest_a, retained=("2023-04",))
+    _, reasons = both_refuse(config)  # B is published, and only the manifest went back to A.
+    assert f"approved but not validated: {APR} {a}" in reasons
+    assert f"validated but not approved: {APR} {b}" in reasons
+
+    config = publish(cfg, run_locally(spark, cfg))
+    assert accept(config)["mismatches"] == []
+    assert "| 2023-04 | 1 | 40.00 |" in report(config)
+
+    april = files.pop("2023-04")
+    test_env.write_manifest(files, pending={"2023-04": april})
+    _, reasons = both_refuse(config)  # April lost its approval after the refresh.
+    assert "approved but not validated" not in reasons
+    assert f"validated but not approved: {APR} {a}" in reasons
+
+
+@pytest.mark.parametrize(
+    "start, end", [("2023-01-01", "2023-07-01"), ("2023-01-01", "2023-05-01")], ids=["june_added", "no_may"]
+)
+def test_both_jobs_refuse_another_window(test_env, both_refuse, start, end):
+    """The queries have fixed dates. No table or manifest exists here, so the jobs must stop first."""
+    criterion, reasons = both_refuse(write_config(test_env, test_env.config(start, end)))
+    assert criterion == "configured window = period of both answers"
+    assert f"{start} to {end}" in reasons
+
+
+def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark, test_env, publish, report):
     """TLC republishes April. The report keeps the approved version and must say so."""
     cfg = test_env.config("2023-01-01", "2023-06-01")
-    files = {month: test_env.source(month, [trip(f"{month}-10 10:00:00", 40.0)]) for month in cfg.months()}
+    files = five_months(test_env)
     test_env.write_manifest(files)
     approved_manifest = test_env.manifest.read_text(encoding="utf-8")
     config = publish(cfg, run_locally(spark, cfg))
 
-    def report() -> str:
-        run_analysis.main(["--root", str(ROOT), "--config", config])
-        return capsys.readouterr().out
-
-    text = report()
+    text = report(config)
     assert "- **Last refresh**: 2026-12-18 10:03 UTC." in text
     assert "Changed at the source" not in text and "Retained copy" not in text
 
@@ -446,18 +543,18 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     with pytest.raises(PublicationBlocked, match="differs from approved"):
         stage_approved_files(spark, cfg)
     received = hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()
-    text = report()
+    text = report(config)
     assert f"- **Changed at the source**: staging rejected `{APR}` with SHA-256 `{received}` on " in text
     assert "| 2023-04 | 1 | 40.00 |" in text
 
     test_env.restore_manifest(approved_manifest, retained=("2023-04",))
-    assert f"- **Retained copy**: `{APR}` was not compared with the source." in report()
+    assert f"- **Retained copy**: `{APR}` was not compared with the source." in report(config)
 
     # The source serves the approved file again, so staging passes and the tables are refreshed.
     test_env.restore_manifest(approved_manifest)
     test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
     config = publish(cfg, run_locally(spark, cfg), refreshed=math.ceil(time.time()))
-    assert "Changed at the source" not in report()
+    assert "Changed at the source" not in report(config)
 
 
 def test_rejection_log_is_append_only(spark, test_env):

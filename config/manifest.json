@@ -1,5 +1,4 @@
 {
-  "format_version": 1,
   "description": "Current versions of the source files. Changed only through human review; the pipelines only read it. status: pending | approved.",
   "files": [
     {
