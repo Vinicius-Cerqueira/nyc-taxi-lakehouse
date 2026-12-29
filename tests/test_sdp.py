@@ -17,11 +17,13 @@ from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import functions as F
 
-from batch.bronze import normalize_bronze
-from batch.config import Config, PublicationBlocked, load_config, load_manifest
-from batch.pipeline import run_pipeline
 from landing import stage_approved_files, version_path
-from sdp import transformations as tr
+from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize_stream
+from sdp.config import Config, PublicationBlocked, load_config, load_manifest
+from sdp.gold import build_gold
+from sdp.quality import expected_batches_df, publication_gate, validate_batches
+from sdp.silver import build_silver
+from sdp.versions import ExpectedBatch, expected_batches, staged_versions
 
 pytestmark = pytest.mark.spark
 JAN, FEB, MAR, APR = (f"yellow_tripdata_2023-{m:02d}.parquet" for m in (1, 2, 3, 4))
@@ -44,10 +46,6 @@ def _rows(spark, table: str) -> list[tuple]:
     return sorted(tuple(str(v) for v in r) for r in spark.table(table).collect())
 
 
-def _difference_counts(a, b) -> tuple[int, int]:
-    return a.exceptAll(b).count(), b.exceptAll(a).count()
-
-
 @contextlib.contextmanager
 def _time_zone(spark, tz_name: str):
     previous = spark.conf.get("spark.sql.session.timeZone")
@@ -61,11 +59,11 @@ def _time_zone(spark, tz_name: str):
 # Unit tests
 
 
-# 1. Compare Bronze normalization across implementations.
+# 1. Both source schemas produce the same Bronze contract.
 
 
 @pytest.mark.parametrize("style", ["january", "standard"])
-def test_sdp_normalization_matches_batch(spark, test_env, style):
+def test_normalization_yields_the_bronze_contract(spark, test_env, style):
     month = "2023-01" if style == "january" else "2023-02"
     path = test_env.source(
         month,
@@ -78,30 +76,28 @@ def test_sdp_normalization_matches_batch(spark, test_env, style):
     source = spark.read.parquet(str(path))
     file_name = f"yellow_tripdata_{month}.parquet"
 
-    sdp = tr.normalize_stream(source, file_name, NO_HASH).drop("ingested_at")
-    file_batch = (
-        normalize_bronze(source)
-        .withColumn("source_file", F.lit(file_name))
-        .withColumn("sha256", F.lit(NO_HASH))
-    )
-    assert sdp.dtypes == file_batch.dtypes
-    assert _difference_counts(sdp, file_batch) == (0, 0)
-    assert sdp.count() == 2
-    assert [c for c in sdp.columns if c.lower() == "airport_fee"] == ["airport_fee"]
+    bronze = normalize_stream(source, file_name, NO_HASH)
+    assert bronze.dtypes == spark.createDataFrame([], bronze_schema_ddl()).dtypes
+    columns = ("passenger_count", "RatecodeID", "airport_fee", "trip_distance", "source_file", "sha256")
+    rows = bronze.orderBy("tpep_pickup_datetime").select(*columns).collect()
+    assert [tuple(r) for r in rows] == [
+        (2.0, 1.0, 1.25, None, file_name, NO_HASH),  # The source has no trip_distance.
+        (None, None, 0.0, None, file_name, NO_HASH),
+    ]
 
 
 def test_sdp_rejects_inexact_integer_and_rescued_data(spark, test_env):
     inexact = test_env.source("2023-02", [trip("2023-02-05 10:00:00", 1.0, passengers=2**53 + 1)])
     with pytest.raises(Exception, match="passenger_count without an exact"):
-        tr.normalize_stream(spark.read.parquet(str(inexact)), FEB, NO_HASH).collect()
+        normalize_stream(spark.read.parquet(str(inexact)), FEB, NO_HASH).collect()
 
     # Auto Loader adds the rescued data column.
     source = spark.read.parquet(str(test_env.source("2023-03", [trip("2023-03-05 10:00:00", 1.0)])))
-    empty = source.withColumn(tr.RESCUED_COLUMN, F.lit(None).cast("string"))
-    assert tr.normalize_stream(empty, MAR, NO_HASH).count() == 1
-    rescued = source.withColumn(tr.RESCUED_COLUMN, F.lit('{"new_column": 1}'))
+    empty = source.withColumn(RESCUED_COLUMN, F.lit(None).cast("string"))
+    assert normalize_stream(empty, MAR, NO_HASH).count() == 1
+    rescued = source.withColumn(RESCUED_COLUMN, F.lit('{"new_column": 1}'))
     with pytest.raises(Exception, match="data outside the inferred schema"):
-        tr.normalize_stream(rescued, MAR, NO_HASH).collect()
+        normalize_stream(rescued, MAR, NO_HASH).collect()
 
 
 # 2. Silver rejects fractional counts.
@@ -110,9 +106,9 @@ def test_sdp_rejects_inexact_integer_and_rescued_data(spark, test_env):
 def test_sdp_silver_rejects_fractional_values(spark, test_env):
     cfg = test_env.config("2023-01-01", "2023-02-01")
     path = test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5)], style="january")
-    bronze = tr.normalize_stream(spark.read.parquet(str(path)), JAN, NO_HASH)
+    bronze = normalize_stream(spark.read.parquet(str(path)), JAN, NO_HASH)
     with pytest.raises(Exception, match="passenger_count: non-integer value"):
-        tr.build_silver(bronze, [(JAN, NO_HASH)], cfg).collect()
+        build_silver(bronze, [(JAN, NO_HASH)], cfg).collect()
 
 
 # 3. Per-batch checks
@@ -147,7 +143,7 @@ BRONZE = [
     _row(JAN, H1, "2022-12-31 23:00:00", 100.0),  # Outside the window
     _row(FEB, H2, "2023-02-05 10:00:00", 5.0),
 ]
-EXPECTED = [tr.ExpectedBatch(JAN, H1, f"/l/{JAN}", 3), tr.ExpectedBatch(FEB, H2, f"/l/{FEB}", 1)]
+EXPECTED = [ExpectedBatch(JAN, H1, f"/l/{JAN}", 3), ExpectedBatch(FEB, H2, f"/l/{FEB}", 1)]
 NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME)  # Missing pickup
 
 
@@ -164,13 +160,13 @@ VALIDATION_CASES = {
     "missing_batch": (
         BRONZE[:3],
         _window(BRONZE[:3]),
-        [EXPECTED[0], tr.ExpectedBatch(FEB, H2, f"/l/{FEB}", None)],
+        [EXPECTED[0], ExpectedBatch(FEB, H2, f"/l/{FEB}", None)],
         {(FEB, H2): ["batch_in_bronze", "one_load_per_batch", "bronze_matches_parquet"]},
     ),
     "no_approved_version": (
         BRONZE,
         _window(BRONZE[:3]),
-        [EXPECTED[0], tr.ExpectedBatch(FEB, None, None, None)],
+        [EXPECTED[0], ExpectedBatch(FEB, None, None, None)],
         {
             (FEB, None): [
                 "version_approved_in_manifest",
@@ -183,7 +179,7 @@ VALIDATION_CASES = {
     "silver_with_unapproved_version": (
         BRONZE + [_row(FEB, H3, "2023-02-05 10:00:00", 6.0)],
         _window(BRONZE),
-        [EXPECTED[0], tr.ExpectedBatch(FEB, H3, f"/l/{FEB}", 1)],
+        [EXPECTED[0], ExpectedBatch(FEB, H3, f"/l/{FEB}", 1)],
         {
             (FEB, H3): ["bronze_silver_count", "bronze_silver_sum"],
             (FEB, H2): ["version_approved_in_manifest", "bronze_matches_parquet"],
@@ -217,7 +213,7 @@ VALIDATION_CASES = {
     "silver_with_null_pickup": (
         BRONZE + [NO_PICKUP],
         _window(BRONZE) + [NO_PICKUP],
-        [tr.ExpectedBatch(JAN, H1, f"/l/{JAN}", 4), EXPECTED[1]],
+        [ExpectedBatch(JAN, H1, f"/l/{JAN}", 4), EXPECTED[1]],
         {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum", "silver_in_window"]},
     ),
     # January retains the same number of rows.
@@ -241,14 +237,14 @@ def test_batch_validation_and_gold_gate(spark, case):
     bronze, silver, expected, failed = VALIDATION_CASES[case]
     bronze_df = spark.createDataFrame(bronze, BATCH_SCHEMA)
     silver_df = spark.createDataFrame(silver, BATCH_SCHEMA)
-    validation = tr.validate_batches(bronze_df, silver_df, tr.expected_batches_df(spark, expected), WINDOW)
+    validation = validate_batches(bronze_df, silver_df, expected_batches_df(spark, expected), WINDOW)
     assert "silver_window_rows" not in validation.columns
 
     reasons = {(r["source_file"], r["sha256"]): list(r["reasons"]) for r in validation.collect()}
     assert {k: v for k, v in reasons.items() if v} == failed
     assert all(v == [] for k, v in reasons.items() if k not in failed)
 
-    gold = tr.build_gold(silver_df, tr.publication_gate(validation))
+    gold = build_gold(silver_df, publication_gate(validation))
     if not failed:
         assert gold.count() == len(silver)
         assert [(c, t) for c, t in gold.dtypes] == GOLD_CONTRACT
@@ -262,18 +258,18 @@ def test_batch_validation_and_gold_gate(spark, case):
 def test_gold_gate_fails_even_with_empty_silver(spark):
     """The publication gate must run even if the optimizer detects an empty Silver."""
     empty = spark.createDataFrame([], BATCH_SCHEMA)
-    missing = [tr.ExpectedBatch(JAN, H1, f"/l/{JAN}", None)]
-    validation = tr.validate_batches(empty, empty, tr.expected_batches_df(spark, missing), WINDOW)
-    gold = tr.build_gold(empty, tr.publication_gate(validation))
+    missing = [ExpectedBatch(JAN, H1, f"/l/{JAN}", None)]
+    validation = validate_batches(empty, empty, expected_batches_df(spark, missing), WINDOW)
+    gold = build_gold(empty, publication_gate(validation))
     with pytest.raises(Exception, match="blocked by validation"):
         gold.collect()
     with pytest.raises(Exception, match="blocked by validation"):
         gold.count()
 
     # No expected batches
-    none_found = tr.validate_batches(empty, empty, tr.expected_batches_df(spark, []), WINDOW)
+    none_found = validate_batches(empty, empty, expected_batches_df(spark, []), WINDOW)
     with pytest.raises(Exception, match="blocked by validation"):
-        tr.build_gold(empty, tr.publication_gate(none_found)).collect()
+        build_gold(empty, publication_gate(none_found)).collect()
 
 
 # 4. Only approved files may enter landing.
@@ -312,13 +308,13 @@ def test_sdp_stages_only_approved_versions(spark, test_env):
     assert not spark.catalog.tableExists(cfg.bronze)
 
     # Missing files cannot create new flows.
-    batches = tr.expected_batches(cfg, load_manifest(cfg.manifest))
+    batches = expected_batches(cfg, load_manifest(cfg.manifest))
     assert [(row.file_name, row.sha256, row.parquet_rows) for row in batches] == [
         (JAN, approved_jan_hash, None),
         (FEB, None, None),
         (MAR, march_hash, None),
     ]
-    assert tr.staged_versions(cfg) == []
+    assert staged_versions(cfg) == []
 
 
 def test_sdp_records_rejection_when_another_file_fails(spark, test_env, truncate_download):
@@ -329,7 +325,7 @@ def test_sdp_records_rejection_when_another_file_fails(spark, test_env, truncate
     test_env.write_manifest({"2023-01": jan, "2023-02": feb})
     stage_approved_files(spark, cfg)
     old_hash, feb_hash = _sha(jan), _sha(feb)
-    staged = [(row.file_name, row.sha256) for row in tr.staged_versions(cfg)]
+    staged = [(row.file_name, row.sha256) for row in staged_versions(cfg)]
     assert staged == [(JAN, old_hash), (FEB, feb_hash)]
 
     # January differs from the approved file.
@@ -345,7 +341,7 @@ def test_sdp_records_rejection_when_another_file_fails(spark, test_env, truncate
     ]
     assert rejections == [(JAN, "approved", old_hash, new_hash)]
     # Only previously staged versions remain.
-    assert [(row.file_name, row.sha256) for row in tr.staged_versions(cfg)] == staged
+    assert [(row.file_name, row.sha256) for row in staged_versions(cfg)] == staged
     assert not os.path.exists(os.path.dirname(version_path(cfg.landing, JAN, new_hash)))
     assert os.listdir(os.path.join(cfg.landing, "_tmp")) == []  # No temporary files left
 
@@ -383,7 +379,7 @@ class ScenarioPipeline:
         self.events = f"{spec.event_log.catalog}.{spec.event_log.schema}.{spec.event_log.name}"
 
     def configure(self, test_env, start: str, end: str) -> Config:
-        """Write the test pipeline settings after creating the batch test environment.
+        """Write the test pipeline settings for the current test environment.
 
         The pipeline owns its tables. The test only removes its separate rejection table."""
         rejections = f"{test_env.schema}.t{test_env.suffix}_sdp_rejections"
@@ -457,10 +453,10 @@ def sdp_pipeline(spark):
     return ScenarioPipeline(spark, TEST_PIPELINE_ID)
 
 
-# 5. Compare five small input months with the batch pipeline.
+# 5. Process and replay five small input months.
 
 
-def test_sdp_matches_batch_end_to_end(spark, test_env, sdp_pipeline):
+def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
     sources = {
         "2023-01": test_env.source(
             "2023-01",
@@ -510,7 +506,6 @@ def test_sdp_matches_batch_end_to_end(spark, test_env, sdp_pipeline):
         ),
     }
     test_env.write_manifest(sources)
-    batch_cfg = test_env.config("2023-01-01", "2023-06-01")
     cfg = sdp_pipeline.configure(test_env, "2023-01-01", "2023-06-01")
 
     assert len(stage_approved_files(spark, cfg)) == 5
@@ -596,18 +591,6 @@ def test_sdp_matches_batch_end_to_end(spark, test_env, sdp_pipeline):
     validation = spark.table(f"{sdp_pipeline.schema}.batch_validation")
     assert validation.count() == 5 and validation.where("ok").count() == 5
 
-    # Compare both implementations without the ingestion timestamp.
-    # Each ingestion records its own time.
-    run_pipeline(spark, batch_cfg)
-    for sdp_table, batch_table, without in (
-        (cfg.bronze, batch_cfg.bronze, ["ingested_at"]),
-        (cfg.silver, batch_cfg.silver, ["ingested_at"]),
-        (cfg.gold, batch_cfg.gold, []),
-    ):
-        a, b = spark.table(sdp_table).drop(*without), spark.table(batch_table).drop(*without)
-        assert a.dtypes == b.dtypes, sdp_table
-        assert _difference_counts(a, b) == (0, 0), sdp_table
-
     # Refresh the same inputs again.
     before = {t: _rows(spark, t) for t in (cfg.bronze, cfg.silver, cfg.gold)}
     assert len(stage_approved_files(spark, cfg)) == 5
@@ -632,7 +615,6 @@ def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sd
     mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
     apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    test_env.config("2023-03-01", "2023-05-01")  # Track batch table names for cleanup.
     cfg = sdp_pipeline.configure(test_env, "2023-03-01", "2023-05-01")
     gold_name, silver_name = _short_name(cfg.gold), _short_name(cfg.silver)
     stage_approved_files(spark, cfg)

@@ -1,4 +1,4 @@
-"""Report on the current SDP Gold view or a versioned batch snapshot."""
+"""Report on the current Gold view, pinned to one completed SDP update."""
 
 import argparse
 import os
@@ -9,7 +9,7 @@ MAY = (date(2023, 5, 1), date(2023, 6, 1))
 
 
 def run_queries(spark, sql_path, source: str) -> dict:
-    """Run all five SQL blocks against the selected Gold source or test view."""
+    """Run all five SQL blocks against Gold or a test view."""
     from report import load_queries
 
     return {
@@ -23,7 +23,7 @@ def cross_check(results, gold, cfg) -> dict[str, bool]:
     from pyspark.sql import functions as F
     from report import check_results
 
-    from batch.silver import pickup_between, pickup_window
+    from sdp.silver import pickup_between, pickup_window
 
     hourly = passengers_by_hour(gold, *MAY).collect()
     may = gold.where(pickup_between(*MAY)).agg(
@@ -44,38 +44,25 @@ def cross_check(results, gold, cfg) -> dict[str, bool]:
 def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
-    parser.add_argument("--engine", choices=("sdp", "batch"), default="sdp")
-    parser.add_argument("--config")
+    parser.add_argument("--config", default="config/sdp.json")
     parser.add_argument("--run-id", default="")
-    args = parser.parse_args(argv)
-    args.config = args.config or f"config/{args.engine}.json"
-    return args
+    return parser.parse_args(argv)
 
 
-def analyze(spark, cfg, sql_path, engine):
-    """Check the SDP update before and after reading, or pin the optional batch publication."""
-    if engine == "sdp":
-        from sdp.monitoring import require_completed_update
+def analyze(spark, cfg, sql_path, approved):
+    """Require the approved versions, and the same completed update before and after reading Gold."""
+    from sdp.monitoring import require_approved_versions, require_completed_update
 
-        update_id = require_completed_update(spark, cfg.publications)
-        source = cfg.gold
-        provenance = f"SDP materialized view, update {update_id} visible before and after analysis"
-    elif engine == "batch":
-        from batch.gold import latest_publication
-
-        latest = latest_publication(spark, cfg)
-        source = f"{cfg.gold} VERSION AS OF {int(latest['gold_version'])}"
-        provenance = f"batch publication {latest['run_id']}"
-    else:
-        raise ValueError(f"Unknown engine: {engine}")
-
-    gold = spark.sql(f"SELECT * FROM {source}")
-    results = run_queries(spark, sql_path, source)
+    datasets = (cfg.validation, cfg.gold)
+    update_id = require_completed_update(spark, cfg.publications, datasets)
+    require_approved_versions(spark, cfg.validation, approved)
+    gold = spark.sql(f"SELECT * FROM {cfg.gold}")
+    results = run_queries(spark, sql_path, cfg.gold)
     checks = cross_check(results, gold, cfg)
     pickup_type = dict(gold.dtypes)["tpep_pickup_datetime"]
-    if engine == "sdp":
-        require_completed_update(spark, cfg.publications, expected_id=update_id)
-    return results, checks, source, provenance, pickup_type
+    require_completed_update(spark, cfg.publications, datasets, expected_id=update_id)
+    provenance = f"SDP materialized view, update {update_id} visible before and after analysis"
+    return results, checks, provenance, pickup_type
 
 
 def main(argv=None) -> None:
@@ -91,18 +78,21 @@ def main(argv=None) -> None:
     from pyspark.sql import SparkSession
     from report import render
 
-    from batch.config import load_config
+    from sdp.config import approved_files, load_config, load_manifest
 
     spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config))
-    results, checks, source, provenance, pickup_type = analyze(
-        spark, cfg, os.path.join(args.root, "analysis", "answers.sql"), args.engine
+    results, checks, provenance, pickup_type = analyze(
+        spark,
+        cfg,
+        os.path.join(args.root, "analysis", "answers.sql"),
+        approved_files(cfg, load_manifest(cfg.manifest)),
     )
     generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     md = [
         "# NYC Yellow Taxi trips, January to May 2023",
         "",
-        f"- **Source**: `{source}` ({provenance}).",
+        f"- **Source**: `{cfg.gold}` ({provenance}).",
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {generated_at}.",
         f"- **Time**: month and hour follow the local pickup time in `tpep_pickup_datetime` (`{pickup_type}`).",

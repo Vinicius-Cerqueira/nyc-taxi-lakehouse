@@ -53,7 +53,7 @@ Inspecting Parquet metadata **before combining files** reveals differences that 
 | `VendorID` | INT64 | INT32 | Use BIGINT across files. |
 | Airport fee column | `airport_fee` | `Airport_fee` | Match names case-insensitively and expose `airport_fee` in Bronze. |
 
-Across the five files, populated passenger counts ranged from 0 to 9. Neither passenger counts nor rate codes contained fractional or non-finite values. The [Bronze schema](../src/batch/bronze.py#L18-L41) and [Silver checks](../src/batch/silver.py#L50-L71) make the conversion explicit. A [regression test](../tests/test_batch.py#L250-L257) supplies 1.5 passengers and expects publication to stop.
+Across the five files, populated passenger counts ranged from 0 to 9. Neither passenger counts nor rate codes contained fractional or non-finite values. The [Bronze schema](../src/sdp/bronze.py) and [Silver checks](../src/sdp/silver.py) make the conversion explicit. A [regression test](../tests/test_sdp.py) supplies 1.5 passengers and expects publication to stop.
 
 <details>
 <summary>SQL · Inspect physical Parquet types and check for fractional values</summary>
@@ -95,7 +95,7 @@ Read across a row to see where one file’s trips belong. Read down a column to 
 - **333 in-window trips** came from another month’s file. Moving them between months preserves the five-month sum. A check of the final average alone would miss incorrect monthly totals.
 - **104 out-of-window trips** account for US$ 4,164.79. Applying the pickup window reduces recorded charges from US$ 450,605,513.02 to US$ 450,601,348.23.
 
-[Silver](../src/sdp/transformations.py#L144-L157) selects approved file versions and filters pickups from January 1 inclusive to June 1 exclusive. Batch rebuilds this window so that a [correction in April’s file](../tests/test_batch.py#L295-L308) can update March. Files outside this five-file set were not examined, so the boundary months may have additional pickups elsewhere.
+[Silver](../src/sdp/silver.py) selects approved file versions and filters pickups from January 1 inclusive to June 1 exclusive. A [correction in April’s file](../tests/test_scenarios.py) can therefore update March. Files outside this five-file set were not examined, so the boundary months may have additional pickups elsewhere.
 
 <details>
 <summary>SQL · Rebuild the month matrix and reconcile charges</summary>
@@ -245,10 +245,9 @@ FROM collisions;
 
 | Where | Decision | Evidence to check |
 |:--|:--|:--|
-| [Landing](../src/landing.py#L60-L86) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
-| [Silver](../src/sdp/transformations.py) | Validate integer conversions and assign trips by local pickup time. | [File versus pickup month](../validation/check_acceptance.py) |
+| [Landing](../src/landing.py#L62-L97) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
+| [Silver](../src/sdp/silver.py) | Validate integer conversions and assign trips by local pickup time. | [File versus pickup month](../validation/check_acceptance.py) |
 | [Gold](../src/sdp/pipeline.py) and [analysis](answers.sql) | Preserve the five consumer fields. Apply exclusions separately for each metric. | [Monthly totals and 24 hourly means](answers.md) |
-| [Pipeline comparison](../validation/compare_pipelines.py) | Compare both directions with `EXCEPT ALL` so duplicate counts matter. | [Comparison procedure and limits](../docs/operations.md#optional-batch-comparison) |
 
 ## Reproduce locally
 

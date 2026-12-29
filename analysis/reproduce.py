@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import duckdb
 
 from analysis.report import format_average, format_decimal, load_queries, render_answers
-from src.batch.config import ManifestEntry, load_config, load_manifest
+from src.sdp.config import ManifestEntry, load_config, load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 
