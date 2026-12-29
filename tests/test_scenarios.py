@@ -547,14 +547,16 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     assert f"- **Changed at the source**: staging rejected `{APR}` with SHA-256 `{received}` on " in text
     assert "| 2023-04 | 1 | 40.00 |" in text
 
+    # The flag instructs the next staging run. It does not say how the last one read the file.
     test_env.restore_manifest(approved_manifest, retained=("2023-04",))
-    assert f"- **Retained copy**: `{APR}` was not compared with the source." in report(config)
+    text = report(config)
+    assert f"- **Retained copy**: the current manifest tells staging to reuse its copy of `{APR}`" in text
 
     # The source serves the approved file again, so staging passes and the tables are refreshed.
     test_env.restore_manifest(approved_manifest)
     test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
-    config = publish(cfg, run_locally(spark, cfg), refreshed=math.ceil(time.time()))
-    assert "Changed at the source" not in report(config)
+    text = report(publish(cfg, run_locally(spark, cfg), refreshed=math.ceil(time.time())))
+    assert "Changed at the source" not in text and "Retained copy" not in text
 
 
 def test_rejection_log_is_append_only(spark, test_env):

@@ -54,7 +54,7 @@ The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and 
 | Refresh starts during the report | May change between queries. | Fails at the end if the new update is visible. | Rerun the report. |
 | The configured window is not January to May 2023 | The configured months, after a refresh. | Blocks before reading any table. | Restore the window. A new period needs other dates in the [SQL](../analysis/answers.sql) and [PySpark](../analysis/answers.py), and a decision about the May metric. |
 
-`sdp_checks` fails in the same cases as the report and saves the reasons in its JSON. **Direct queries to Gold and Silver are never blocked.** Silver is published before validation finishes, so it is not a consumer interface.
+In every case above that stops the report, `sdp_checks` also fails and saves the reasons in its JSON. An invalid manifest, such as two approved files with the same hash, is the exception: both jobs stop with an error in the task log and no JSON. **Direct queries to Gold and Silver are never blocked.** Silver is published before validation finishes, so it is not a consumer interface.
 
 Databricks documents that a failed expectation in a triggered pipeline [rolls back only its own flow](https://docs.databricks.com/aws/en/ldp/expectations), while other flows continue. There is no transaction across the tables. The event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs), so the guard treats a missing event as a reason to stop. It does not provide snapshot isolation. Avoid overlapping refreshes and reports.
 
@@ -79,7 +79,7 @@ If the new version is wrong, restore the previous size and hash in the manifest.
 
 Keep the other fields. Staging then verifies the hash, size and schema of the copy in landing and skips the download for that file only. Deploy the manifest and run the whole workflow. Bronze should receive no new rows, because the restored version keeps its flow. Until that run finishes, the checks and the report both refuse the published version.
 
-Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed, and the report says so. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
+Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed, and the report says so. That notice follows the current manifest and does not record how the last run read the file. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
 
 Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. That includes timestamps in nanoseconds, which Spark cannot read. Restoring the manifest as above is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
 

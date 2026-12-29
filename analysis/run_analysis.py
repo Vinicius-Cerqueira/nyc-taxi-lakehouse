@@ -75,7 +75,11 @@ def source_notes(pending, retained: list[str]) -> list[str]:
         f"- **Changed at the source**: staging rejected `{r['file_name']}` with SHA-256 `{r['sha256']}` on "
         f"{utc(r['detected_at'])}. The manifest does not approve it, so this report does not include it."
         for r in pending
-    ] + [f"- **Retained copy**: `{name}` was not compared with the source." for name in retained]
+    ] + [
+        f"- **Retained copy**: the current manifest tells staging to reuse its copy of `{name}`, "
+        "so a change at the source would go unnoticed."
+        for name in retained
+    ]
 
 
 def main(argv=None) -> None:
