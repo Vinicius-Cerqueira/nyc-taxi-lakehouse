@@ -63,7 +63,12 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
     """Keep only verified Parquets that Bronze can read. Never replace a previous version.
 
     The pipeline registers a flow for every staged version, including superseded ones. An
-    incompatible file would keep failing there even after the manifest is restored."""
+    incompatible file would keep failing there even after the manifest is restored.
+
+    A rollback sets use_retained_copy in the manifest, because the source may no longer serve
+    the earlier bytes. Every other entry is downloaded, which is how a source change is noticed."""
+    if entry.approved and entry.use_retained_copy:
+        return reuse_retained_version(entry, landing)
     tmp = Path(landing) / "_tmp" / f"{uuid.uuid4().hex}.part"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -77,23 +82,48 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         if not entry.approved or sha != entry.sha256 or entry.bytes not in (None, size):
             return _reject(entry, size, sha)
 
-        metadata = pq.read_metadata(tmp)
-        try:
-            plan_bronze_casts(from_arrow_schema(metadata.schema.to_arrow_schema()))
-        except PublicationBlocked as error:
-            return Rejection(f"{entry.file_name}: {'; '.join(error.reasons)}")
+        rows = readable_rows(entry, tmp)
+        if isinstance(rows, Rejection):
+            return rows
 
         destination = version_path(landing, entry.file_name, sha)
         if os.path.exists(destination):
-            with open(destination, "rb") as existing:
-                if hashlib.file_digest(existing, "sha256").hexdigest() != sha:
-                    raise OSError(f"Corrupted file in landing: {destination}")
+            check_landing_hash(destination, sha)
         else:
             os.makedirs(os.path.dirname(destination), exist_ok=True)
             shutil.move(str(tmp), destination)
-        return StagedFile(entry.file_name, sha, destination, metadata.num_rows)
+        return StagedFile(entry.file_name, sha, destination, rows)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def reuse_retained_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
+    """Verify a version that an earlier run stored, without contacting the source."""
+    path = version_path(landing, entry.file_name, entry.sha256)
+    if not os.path.exists(path):
+        return Rejection(f"{entry.file_name}: no retained copy in landing for {entry.sha256}")
+    check_landing_hash(path, entry.sha256)
+    size = os.path.getsize(path)
+    if entry.bytes not in (None, size):
+        return Rejection(f"{entry.file_name}: retained copy has {size} bytes, approved {entry.bytes}")
+    rows = readable_rows(entry, path)
+    return rows if isinstance(rows, Rejection) else StagedFile(entry.file_name, entry.sha256, path, rows)
+
+
+def readable_rows(entry: ManifestEntry, path: str | Path) -> int | Rejection:
+    """Return the footer row count if Bronze can read the schema."""
+    metadata = pq.read_metadata(path)
+    try:
+        plan_bronze_casts(from_arrow_schema(metadata.schema.to_arrow_schema()))
+    except PublicationBlocked as error:
+        return Rejection(f"{entry.file_name}: {'; '.join(error.reasons)}")
+    return metadata.num_rows
+
+
+def check_landing_hash(path: str, sha256: str) -> None:
+    with open(path, "rb") as existing:
+        if hashlib.file_digest(existing, "sha256").hexdigest() != sha256:
+            raise OSError(f"Corrupted file in landing: {path}")
 
 
 def stage_approved_files(spark: SparkSession, cfg: Config) -> list[StagedFile]:

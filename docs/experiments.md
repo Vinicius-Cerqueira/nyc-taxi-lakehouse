@@ -8,17 +8,28 @@ The first change is a read-time check of SDP update health. The next experiments
 
 **Failure to reproduce.** A successful update is followed by a failed one. The earlier Gold can still answer queries. A report could silently present the previous result as current.
 
-[Monitoring](../src/sdp/monitoring.py) orders updates by start time. It records the state, number of error events and first flow reporting an error. The report requires a completed update and checks its ID again before emitting results. [Tests](../tests/test_monitoring.py) cover missing events, a refresh still starting, failure, cancellation and a concurrent update. [Diagnostic SQL](../validation/diagnose_sdp.sql) returns the event timeline for the latest update.
+[Monitoring](../src/sdp/monitoring.py) orders updates by start time. It records the state, number of error events, first flow reporting an error and completed flows. The report requires an update that completed Gold and its validation, compares the validated versions with the manifest, and checks the update ID again before emitting results. [Tests](../tests/test_monitoring.py) cover missing events, a refresh still starting, failure, cancellation, a concurrent update and a selective refresh that follows a failure. [Diagnostic SQL](../validation/diagnose_sdp.sql) returns the event timeline for the latest update.
 
-**Next check on Databricks.** In the isolated test pipeline, inject an invalid passenger count after a successful update. Verify that Gold retains its prior rows, the report stops, and the log identifies the failed flow. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
+**Next check on Databricks.** In the isolated test pipeline, inject an invalid passenger count after a successful update. Verify that Gold retains its prior rows, the report stops, and the log identifies the failed flow. Then run a dry run and a selective refresh, and record which events each one writes. The guard assumes that an unchanged Gold still logs a `COMPLETED` flow, which the documentation does not state. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
 
 ## 2. Incremental processing · planned
 
-**Question.** Which parts of the Gold plan force recomputation on a replay with no input changes?
+**Question.** Does Gold need to repeat the validation inside its own query, or is that the reason it recomputes on a replay with no input changes?
 
-Capture the refresh plan, input versions, rows read and rows written for the current Gold query. In an isolated schema, compare it to a projection of Silver alone to estimate the contribution of the in-query validation branch. Use a second run with one approved correction to check whether the same operators still dominate.
+An earlier managed replay skipped Silver while validation and Gold recomputed. The cause was not isolated. Databricks [refreshes a materialized view incrementally](https://docs.databricks.com/aws/en/ldp/incremental-refresh) only on serverless compute and for supported queries, and some operations also need row tracking on the source.
 
-The projection is a diagnostic control only. A replacement must still block a missing file, a failed reconciliation and an empty Silver input. Accept an optimization only if unchanged replays do less measured work and the corrected results match the reference. Retain the existing gate if either condition fails.
+| | Control | Candidate |
+| --- | --- | --- |
+| Gold query | Current: Silver plus validation computed inside Gold | Silver plus a gate that reads the `batch_validation` view |
+| Everything else | Same inputs, schema layout, channel and compute | Identical |
+
+Run each one through an initial load, two unchanged replays and one approved correction in an isolated schema.
+
+**The candidate must still be correct.** Inject a missing file, a failed reconciliation and an empty Silver input. In every case Gold must keep its previous rows. Also refresh Gold alone after a failed validation, since the view can hold an older passing result. One wrong publication rejects the candidate, whatever it saves.
+
+**Measure separately** the refresh technique in the `planning_information` event, rows and bytes read and written by Gold, flow duration and attributed DBUs. Duration alone is not a cost.
+
+**Decide.** Adopt the candidate only if it passes every failure case and Gold does no rewrite on both unchanged replays. If Gold still recomputes, the validation branch is not the cause, and the control stays.
 
 ## 3. Auto Loader scalability · planned
 
@@ -40,7 +51,11 @@ Interrupt a download, repeat a notification and simulate a worker failure betwee
 
 ## 6. FinOps · planned
 
-Run the baseline and each candidate on identical approved inputs. Separate an initial load, an unchanged replay and a single-file correction. Record the environment, run and update IDs, input bytes, output rows, duration, retries and attributable compute, storage and transfer charges. Include failed attempts in the cost of a successful publication.
+Run the baseline and each candidate on identical approved inputs. Separate an initial load, an unchanged replay and a single-file correction. Record the environment, run and update IDs, input bytes, output rows, duration, retries and attributable compute, storage and transfer charges. Include failed attempts in the cost of a successful publication:
+
+`cost per million published trips = attributed cost of all attempts, including failures / (rows in the accepted Gold / 1,000,000)`
+
+For a replay or a correction, divide the same numerator by the number of verified replays or accepted corrections.
 
 | Workload | Unit of comparison | Correctness condition |
 | --- | --- | --- |

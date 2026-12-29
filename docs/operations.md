@@ -1,10 +1,17 @@
 # Operating the NYC Taxi Lakehouse
 
-[Overview](../README.md) · [Bundle](../databricks.yml) · [Diagnostic SQL](../validation/diagnose_sdp.sql) · [Experiment plan](experiments.md)
+[Overview](../README.md) · [Bundle](../databricks.yml) · [Diagnostic SQL](../validation/diagnose_sdp.sql) · [Decisions](decisions.md) · [Experiment plan](experiments.md)
 
 ## Environment
 
-The [main workflow](../README.md#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC. The deployment identity needs access to create and use the project resources. The job identity needs access to the deployed files, Volumes, tables, materialized views and pipeline event log. Least-privilege access has not been verified in a fresh workspace.
+The [main workflow](../README.md#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC.
+| Identity | Needs | Tested |
+| --- | --- | --- |
+| Deployment | Create and use the schemas, Volumes, pipelines and jobs. | Bundle validation only. |
+| Workflow job | Read the deployed files, write the landing Volume and the rejection table, start the pipeline. | An earlier managed run succeeded. The grants in use were not recorded. |
+| Checks and analysis jobs | Read the tables, views, landing files and event log. Write the results Volume. | No record for this version. |
+
+Least-privilege access has not been verified in a fresh workspace.
 
 The bundle defines two schemas (`nyc_taxi` and `nyc_taxi_tests`), three managed Volumes, two pipelines and four jobs. Its workspace path is scoped by bundle and target. Review the fixed schema names in [sdp.json](../config/sdp.json) and the [bundle](../databricks.yml) before deployment to avoid colliding with another deployment. Both locations must agree.
 
@@ -17,11 +24,14 @@ Run `databricks bundle run <key> --profile <profile>` after deployment. Stop the
 | Job key | What to inspect |
 | --- | --- |
 | `sdp_workflow` | Staging logs for each verified input, then the pipeline update in `workspace.nyc_taxi.pipeline_events`. |
-| `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `details.update_log` and the replay evidence. |
+| `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `inconclusive` and `details.source_x_gold_rows`. |
 | `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID and all five SQL/PySpark comparisons. |
 | `scenario_tests` | Synthetic data in the test schema and a JUnit file in the test Volume. The end-to-end cases use a dedicated test pipeline. |
 
-Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. One successful run is insufficient. Check whether Bronze history was available and whether the same flow set was observed. Those names describe staged versions. Changing which staged hash is approved can still change Silver and Gold.
+Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. The checks answer two separate questions:
+
+- **Did the replay append to Bronze?** Flow metrics and Bronze history answer this. If either is unavailable, or only one update qualifies, the check is listed under `inconclusive`. The job still succeeds, so read that list before claiming idempotency.
+- **Is Gold right for the approved files?** Every Gold row is compared with the approved Parquets, including repeated rows and nulls. Matching flow names cannot answer this, because approving B and then restoring A leaves both flows in place.
 
 The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from src.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
 
@@ -32,15 +42,43 @@ The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and 
 3. **Trace the offending version.** Check the file and hash in the [manifest](../config/manifest.json), the staged Parquet footer and Bronze counts. If validation failed, an older `batch_validation` view may still be visible. Check the update failure before relying on that view.
 4. **Recover.** Restore source availability or review and approve corrected bytes. Rerun the entire workflow, then the checks and report. Updating the pipeline alone bypasses the remote download. Tasks have automatic retries disabled.
 
-The [report guard](../src/sdp/monitoring.py) requires a completed update and checks the same update ID again after reading Gold. A new, pending, failed or canceled update blocks the report. These checks depend on what the log exposes at read time. They cannot provide snapshot isolation or detect a failed download that never started an update. Avoid overlapping refreshes and reports.
+### What each failure leaves behind
+
+| Event | Gold afterwards | Report job | Recovery |
+| --- | --- | --- | --- |
+| Staging fails, approvals unchanged | The previous result, which is still the approved one. | Runs. | Fix the source access and rerun the workflow. |
+| Staging fails after a new approval | The previously approved version. | Blocks and names both hashes. | Rerun the workflow, or restore the manifest. |
+| Refresh fails | The previous result. Silver may already be new. | Blocks and names the first failing flow. | Fix the cause and rerun the workflow. |
+| Selective refresh or dry run completes | Whatever the last full refresh left. | Blocks, because the update shows no completed Gold flow. | Run a full pipeline update. |
+| Event log is late or incomplete | Possibly current. | Blocks. | Wait, or rerun the update. |
+| Refresh starts during the report | May change between queries. | Fails at the end if the new update is visible. | Rerun the report. |
+
+The [report guard](../src/sdp/monitoring.py) protects the report only. **Direct queries to Gold and Silver are never blocked.** Silver is published before validation finishes, so it is not a consumer interface.
+
+Databricks documents that a failed expectation in a triggered pipeline [rolls back only its own flow](https://docs.databricks.com/aws/en/ldp/expectations), while other flows continue. There is no transaction across the tables. The event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs), so the guard treats a missing event as a reason to stop. It does not provide snapshot isolation. Avoid overlapping refreshes and reports.
+
+The table above assumes that Gold keeps its previous rows after a failed refresh. An [end-to-end test](../tests/test_sdp.py) checks this on Databricks, but no run of it is recorded for this version of the code.
 
 ### Corrections and rollback
 
 For an expected source correction, record the reason, compare the Parquet schema and totals, then review the new size and hash together. Keep the old version in landing. Recheck the [independent reference values](../validation/check_acceptance.py) before changing them. A reference mismatch is evidence to investigate.
 
-If the new version is wrong, restore the previous manifest and code together. A full rerun also needs the matching source bytes. If the upstream URL has changed, first verify the retained version independently. A pipeline-only refresh against retained bytes bypasses staging and should be recorded as a recovery operation. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
+If the new version is wrong, restore the previous size and hash in the manifest. The source probably still serves the new bytes, so also add `"use_retained_copy": true` to that entry:
 
-Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. Restoring the manifest is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
+```json
+{
+  "file_name": "yellow_tripdata_2023-04.parquet",
+  "sha256": "<previous hash>",
+  "status": "approved",
+  "use_retained_copy": true
+}
+```
+
+Keep the other fields. Staging then verifies the hash, size and schema of the copy in landing and skips the download for that file only. Deploy the manifest and run the whole workflow. Bronze should receive no new rows, because the restored version keeps its flow.
+
+Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
+
+Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. Restoring the manifest as above is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
 
 - An integer too large for an exact DOUBLE is only found when Bronze reads the rows.
 - An incompatible file may have been staged before this check existed.
@@ -55,6 +93,7 @@ In both cases, restore the manifest and move that version's `sha256_<hash>` dire
 | Earlier managed runs, December 18, 2026 | A predecessor of this code ran on Databricks with Spark 4.2.0. A comparison with a batch implementation, since removed, found equal row multisets across the three layers. On unchanged inputs, Silver skipped processing while validation and Gold recomputed. The historical analysis used batch Gold version 2. |
 | Earlier local check, December 19, 2026 | Spark 4.2.0 ran the five SQL blocks and DataFrame checks on a temporary view of the five Parquets. The values reproduced the original report and added monthly per-trip charges and hourly daily volume. |
 | Local Spark 4.2.0 and DuckDB 1.5.5 | [Spark](../tests/test_sdp_snapshot.py) checked seven rules on each of five files, counted 16,186,282 Gold rows and passed all five SQL/PySpark comparisons. Both engines reproduced all three reference tables. File reads and simulated events stand in for the managed services. |
+| Local review, December 29, 2026 | On the five real files, Gold and the source Parquets had equal row multisets for all 16,186,282 trips. The full acceptance script ran in local Spark on Delta tables with simulated events and passed 22 criteria. After one April trip was replaced with a copy of another US$ 20 trip, only the row comparison failed. That run used a temporary harness that is not in the repository. |
 | Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
@@ -68,4 +107,4 @@ python -m pip install -r requirements.txt
 python -m pytest -q -m "not spark"
 ```
 
-For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot test](../tests/test_sdp_snapshot.py) additionally uses the five real Parquets if the local data directory exists. Cache all five with the local runner before testing that path. Review the test schema after managed runs because pipeline-owned tables can remain there.
+The [demonstration](demo.md) is the shortest way to see the pipeline logic run. For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot test](../tests/test_sdp_snapshot.py) additionally uses the five real Parquets if the local data directory exists. Cache all five with the local runner before testing that path. Review the test schema after managed runs because pipeline-owned tables can remain there.

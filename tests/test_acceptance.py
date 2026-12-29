@@ -11,7 +11,7 @@ from pathlib import Path
 
 import acceptance
 import pytest
-from acceptance import idempotency_pair, sdp_inputs
+from acceptance import AcceptanceReport, check_replay, idempotency_pair, staged_flows
 
 ROOT = Path(__file__).resolve().parents[1]
 MEAN = "average of the five monthly totals (US$, 2 decimal places)"
@@ -99,5 +99,61 @@ def _update(id_, *bronze):
 )
 def test_sdp_idempotency_pair(sequence, pair):
     updates = [_update(i, *flows) for i, *flows in sequence]
-    selected = idempotency_pair(updates, sdp_inputs)
+    selected = idempotency_pair(updates, staged_flows)
     assert (None if selected is None else tuple(u["id"] for u in selected)) == pair
+
+
+def test_staged_flows_do_not_identify_the_approved_version():
+    """Approving B and then restoring A keeps both flows, so equal flows cannot prove equal results."""
+    b_approved, a_restored = _update(1, A, B), _update(2, A, B)
+    assert staged_flows(b_approved) == staged_flows(a_restored)
+
+
+# Evidence of a replay without new Bronze rows
+
+BRONZE_HISTORY = [{"version": 1, "timestamp": 5, "rows_written": 3}]
+
+
+def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
+    """Replay the same staged versions. rows is the count reported by the last Bronze flow."""
+    runs = [dict(_update(i, A), end=i * 10, output_rows={A: rows}) for i in range(1, updates + 1)]
+
+    def read_history():
+        if isinstance(history, Exception):
+            raise history
+        return history
+
+    report = AcceptanceReport()
+    check_replay(report, runs, read_history, lambda version: 3, lambda: current_rows)
+    return [c["match"] for c in report.result["criteria"]], len(report.result["inconclusive"])
+
+
+@pytest.mark.parametrize(
+    "scenario, matches, inconclusive",
+    [
+        ({}, [True, True, True], 0),
+        ({"rows": 3}, [False, True, True], 0),
+        ({"current_rows": 6}, [True, False, True], 0),
+        (
+            {"history": [*BRONZE_HISTORY, {"version": 2, "timestamp": 15, "rows_written": 3}]},
+            [True, True, False],
+            0,
+        ),
+        ({"rows": None}, [True, True], 1),  # A missing metric is not a count of zero.
+        ({"history": PermissionError("no access")}, [True], 1),
+        ({"history": []}, [True], 1),
+        ({"updates": 1}, [], 1),
+    ],
+    ids=[
+        "clean",
+        "flow_wrote_rows",
+        "more_rows_now",
+        "later_write",
+        "no_metric",
+        "history_unavailable",
+        "history_expired",
+        "single_update",
+    ],
+)
+def test_replay_reports_missing_evidence_instead_of_success(scenario, matches, inconclusive):
+    assert _replay(**scenario) == (matches, inconclusive)

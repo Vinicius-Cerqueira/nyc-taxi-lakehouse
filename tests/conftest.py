@@ -165,6 +165,16 @@ class TestEnvironment:
                 )
         self.manifest.write_text(json.dumps({"format_version": 1, "files": entries}), encoding="utf-8")
 
+    def restore_manifest(self, previous: str, retained: tuple[str, ...] = ()) -> None:
+        """Approve an earlier manifest again without touching the source files.
+
+        Months in retained use the copy already in landing, as a reviewed rollback does."""
+        data = json.loads(previous)
+        for entry in data["files"]:
+            if any(month in entry["file_name"] for month in retained):
+                entry["use_retained_copy"] = True
+        self.manifest.write_text(json.dumps(data), encoding="utf-8")
+
 
 @pytest.fixture
 def test_env(spark, tmp_path):

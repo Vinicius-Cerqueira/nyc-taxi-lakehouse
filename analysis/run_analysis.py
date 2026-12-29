@@ -49,16 +49,18 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def analyze(spark, cfg, sql_path):
-    """Require the same completed update before and after reading Gold."""
-    from sdp.monitoring import require_completed_update
+def analyze(spark, cfg, sql_path, approved):
+    """Require the approved versions, and the same completed update before and after reading Gold."""
+    from sdp.monitoring import require_approved_versions, require_completed_update
 
-    update_id = require_completed_update(spark, cfg.publications)
+    datasets = (cfg.validation, cfg.gold)
+    update_id = require_completed_update(spark, cfg.publications, datasets)
+    require_approved_versions(spark, cfg.validation, approved)
     gold = spark.sql(f"SELECT * FROM {cfg.gold}")
     results = run_queries(spark, sql_path, cfg.gold)
     checks = cross_check(results, gold, cfg)
     pickup_type = dict(gold.dtypes)["tpep_pickup_datetime"]
-    require_completed_update(spark, cfg.publications, expected_id=update_id)
+    require_completed_update(spark, cfg.publications, datasets, expected_id=update_id)
     provenance = f"SDP materialized view, update {update_id} visible before and after analysis"
     return results, checks, provenance, pickup_type
 
@@ -76,12 +78,15 @@ def main(argv=None) -> None:
     from pyspark.sql import SparkSession
     from report import render
 
-    from sdp.config import load_config
+    from sdp.config import approved_files, load_config, load_manifest
 
     spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config))
     results, checks, provenance, pickup_type = analyze(
-        spark, cfg, os.path.join(args.root, "analysis", "answers.sql")
+        spark,
+        cfg,
+        os.path.join(args.root, "analysis", "answers.sql"),
+        approved_files(cfg, load_manifest(cfg.manifest)),
     )
     generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     md = [
