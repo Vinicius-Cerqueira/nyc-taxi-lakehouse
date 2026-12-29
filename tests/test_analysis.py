@@ -11,7 +11,7 @@ import pytest
 import report
 from run_analysis import cross_check, run_queries
 
-from batch.config import Config
+from sdp.config import Config
 
 ROOT = Path(__file__).resolve().parents[1]
 

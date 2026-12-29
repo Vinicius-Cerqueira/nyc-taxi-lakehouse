@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from batch.config import Config
+from sdp.config import Config
 
 ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 
