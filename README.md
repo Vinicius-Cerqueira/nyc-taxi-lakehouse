@@ -62,7 +62,7 @@ Each module has one responsibility, and the transformations are functions from D
 | `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
 | `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
 
-Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [report job](analysis/run_analysis.py) checks that it holds the approved versions. The report also gives the time of the last refresh and names any source file that staging rejected since then. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
+Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check that it holds the approved versions. The report also gives the time of the last refresh and names any source file that staging rejected since then. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
 
 ## What the data shows
 

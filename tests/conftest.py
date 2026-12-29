@@ -192,7 +192,7 @@ class TestEnvironment:
                         "status": status,
                     }
                 )
-        self.manifest.write_text(json.dumps({"format_version": 1, "files": entries}), encoding="utf-8")
+        self.manifest.write_text(json.dumps({"files": entries}), encoding="utf-8")
 
     def restore_manifest(self, previous: str, retained: tuple[str, ...] = ()) -> None:
         """Approve an earlier manifest again without touching the source files.

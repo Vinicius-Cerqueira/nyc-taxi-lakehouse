@@ -3,7 +3,7 @@
 import argparse
 import os
 import sys
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
 MAY = (date(2023, 5, 1), date(2023, 6, 1))
 
@@ -64,12 +64,6 @@ def analyze(spark, cfg, sql_path, approved):
     return results, checks, update, pickup_type
 
 
-def title(cfg) -> str:
-    """Name the configured period, because every check also passes on a shorter one."""
-    last = cfg.end - timedelta(days=1)
-    return f"# NYC Yellow Taxi trips, {cfg.start:%B} to {last:%B %Y}"
-
-
 def utc(moment: datetime) -> str:
     """PySpark returns a timestamp in the local time zone of the process, without saying so."""
     return moment.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
@@ -94,6 +88,7 @@ def main(argv=None) -> None:
     from identity import print_code_identity
 
     identity = print_code_identity(args.root)
+    from answers import require_period
     from pyspark.sql import SparkSession
     from report import render
 
@@ -102,6 +97,7 @@ def main(argv=None) -> None:
 
     spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config))
+    require_period(cfg)
     manifest = load_manifest(cfg.manifest)
     approved = approved_files(cfg, manifest)
     sql_path = os.path.join(args.root, "analysis", "answers.sql")
@@ -109,7 +105,7 @@ def main(argv=None) -> None:
     pending = pending_versions(spark, cfg.rejections, approved, update["started_at"])
     retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
     md = [
-        title(cfg),
+        "# NYC Yellow Taxi trips, January to May 2023",
         "",
         f"- **Source**: `{cfg.gold}` (SDP materialized view, update {update['id']} visible before and after analysis).",
         f"- **Last refresh**: {utc(update['ended_at'])}.",

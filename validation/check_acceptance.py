@@ -37,13 +37,13 @@ from acceptance import (  # noqa: E402
     source_trips,
     staged_flows,
 )
-from answers import monthly_totals, passengers_by_hour  # noqa: E402
+from answers import monthly_totals, passengers_by_hour, require_period  # noqa: E402
 from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
 from landing import version_path  # noqa: E402
-from sdp.config import approved_files, load_config, load_manifest  # noqa: E402
-from sdp.monitoring import short_name, update_history  # noqa: E402
+from sdp.config import PublicationBlocked, approved_files, load_config, load_manifest  # noqa: E402
+from sdp.monitoring import require_approved_versions, short_name, update_history  # noqa: E402
 from sdp.silver import version_filter  # noqa: E402
 
 spark = SparkSession.builder.getOrCreate()
@@ -53,6 +53,20 @@ PICKUP_MONTH = F.date_format("tpep_pickup_datetime", "yyyy-MM")
 cfg = load_config(os.path.join(args.root, args.config))
 acceptance = AcceptanceReport(code_identity=identity, spark_version=spark.version)
 check, detail = acceptance.check, acceptance.detail
+
+
+def require(name: str, guard, *inputs):
+    """Run a guard that also blocks the report. If it blocks, save its reasons and end the job.
+
+    The checks after it would read the wrong rows, or stop with an error before the JSON is saved."""
+    result, reasons = None, []
+    try:
+        result = guard(*inputs)
+    except PublicationBlocked as error:
+        reasons = error.reasons
+    if not check(name, [], reasons):
+        acceptance.finish(args.output)
+    return result
 
 
 def sdp_updates():
@@ -95,6 +109,8 @@ def sdp_updates():
     return list(by_id.values())
 
 
+require("configured window = period of both answers", require_period, cfg)
+
 # Pipeline updates
 updates = sdp_updates()
 detail("update_log", [dict(u, end=str(u["end"])) for u in updates])
@@ -125,12 +141,7 @@ detail("batch_validation", [r.asDict() for r in validation.orderBy("source_file"
 
 # Approved file versions and row counts
 approved = approved_files(cfg, load_manifest(cfg.manifest))
-# A correction replaces the version of a file. It does not remove the file.
-check(
-    "no file covered by the references is missing from the approved list",
-    [],
-    sorted(set(REFERENCE_VERSIONS) - set(dict(approved))),
-)
+require("validated versions = approved versions", require_approved_versions, spark, cfg.validation, approved)
 same_versions = dict(approved) == REFERENCE_VERSIONS
 detail(
     "approved_versions_without_reference",
@@ -217,8 +228,8 @@ check_reference(
     cross_month.count(),
 )
 
-# Monthly totals
-totals = monthly_totals(gold, cfg)
+# Monthly totals. The May coverage below also needs at least one May trip.
+totals = require("every month has trips and charges", monthly_totals, gold, cfg)
 detail("monthly_totals", [{"pickup_month": m, "total_amount": str(v)} for m, v in totals.items()])
 average = sum(totals.values(), Decimal(0)) / len(totals)
 detail("unrounded_average", str(average))

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import report
-from run_analysis import cross_check, run_queries, title, utc
+from answers import require_period
+from run_analysis import cross_check, run_queries, utc
 
-from sdp.config import Config
+from sdp.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -162,10 +162,9 @@ def test_checks_compare_nulls_explicitly():
     assert report.format_hour_row(HOUR_08) == ROW_08
 
 
-def test_title_follows_the_configured_window():
-    """Four months must not be published as January to May."""
-    assert title(WINDOW) == "# NYC Yellow Taxi trips, January to May 2023"
-    assert title(replace(WINDOW, start=date(2023, 2, 1))) == "# NYC Yellow Taxi trips, February to May 2023"
+def test_project_window_is_the_period_of_the_answers():
+    """Another month in config/sdp.json also needs new dates in the SQL and a decision about May."""
+    require_period(load_config(ROOT / "config" / "sdp.json"))
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows cannot change the time zone of a process")
