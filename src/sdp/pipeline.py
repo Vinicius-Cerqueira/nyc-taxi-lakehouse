@@ -16,14 +16,23 @@ _ROOT = spark.conf.get("taxi.root")
 if os.path.join(_ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(_ROOT, "src"))
 
-from batch.bronze import bronze_schema_ddl  # noqa: E402
-from batch.config import load_config, load_manifest  # noqa: E402
-from sdp import transformations as tr  # noqa: E402
+from sdp.bronze import bronze_schema_ddl, normalize_stream  # noqa: E402
+from sdp.config import load_config, load_manifest  # noqa: E402
+from sdp.gold import build_gold  # noqa: E402
+from sdp.quality import RULES, expected_batches_df, publication_gate, validate_batches  # noqa: E402
+from sdp.silver import build_silver  # noqa: E402
+from sdp.versions import (  # noqa: E402
+    ExpectedBatch,
+    approved_versions,
+    expected_batches,
+    flow_name,
+    staged_versions,
+)
 
 CFG = load_config(spark.conf.get("taxi.config"), root=_ROOT)
-BATCHES = tr.expected_batches(CFG, load_manifest(CFG.manifest))
-APPROVED = tr.approved_versions(BATCHES)
-STAGED = tr.staged_versions(CFG)
+BATCHES = expected_batches(CFG, load_manifest(CFG.manifest))
+APPROVED = approved_versions(BATCHES)
+STAGED = staged_versions(CFG)
 # The pipeline supplies the catalog and schema.
 BRONZE, SILVER, GOLD = (t.rsplit(".", 1)[-1] for t in (CFG.bronze, CFG.silver, CFG.gold))
 # Enable the timestampNtz table feature at creation time.
@@ -42,8 +51,8 @@ dp.create_streaming_table(
 )
 
 
-def _register_flow(file_batch: tr.ExpectedBatch) -> None:
-    @dp.append_flow(target=BRONZE, name=tr.flow_name(file_batch))
+def _register_flow(file_batch: ExpectedBatch) -> None:
+    @dp.append_flow(target=BRONZE, name=flow_name(file_batch))
     def _flow():
         stream = (
             spark.readStream.format("cloudFiles")
@@ -51,7 +60,7 @@ def _register_flow(file_batch: tr.ExpectedBatch) -> None:
             .option("pathGlobFilter", file_batch.file_name)
             .load(file_batch.directory)
         )
-        return tr.normalize_stream(stream, file_batch.file_name, file_batch.sha256)
+        return normalize_stream(stream, file_batch.file_name, file_batch.sha256)
 
 
 # Keep a stable flow for every staged version, including those no longer selected.
@@ -61,7 +70,7 @@ def _register_flow(file_batch: tr.ExpectedBatch) -> None:
 for _version in STAGED:
     _register_flow(_version)
 
-# Silver, batch checks and Gold
+# Silver, file version checks and Gold
 
 
 @dp.materialized_view(
@@ -70,14 +79,14 @@ for _version in STAGED:
     table_properties=NTZ,
 )
 def silver_trips():
-    return tr.build_silver(spark.read.table(BRONZE), APPROVED, CFG)
+    return build_silver(spark.read.table(BRONZE), APPROVED, CFG)
 
 
 def _batch_checks():
-    return tr.validate_batches(
+    return validate_batches(
         spark.read.table(BRONZE),
         spark.read.table(SILVER),
-        tr.expected_batches_df(spark, BATCHES),
+        expected_batches_df(spark, BATCHES),
         CFG,
     )
 
@@ -86,7 +95,7 @@ def _batch_checks():
     name="batch_validation",
     comment="Row counts, amount totals and validation rules per source file and hash.",
 )
-@dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in tr.RULES})
+@dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in RULES})
 def batch_validation():
     return _batch_checks()
 
@@ -97,4 +106,4 @@ def batch_validation():
     table_properties=NTZ,
 )
 def gold_trips():
-    return tr.build_gold(spark.read.table(SILVER), tr.publication_gate(_batch_checks()))
+    return build_gold(spark.read.table(SILVER), publication_gate(_batch_checks()))

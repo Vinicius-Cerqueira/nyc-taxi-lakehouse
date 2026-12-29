@@ -16,8 +16,12 @@ from pyspark.sql import DataFrame
 from report import render_answers
 from run_analysis import analyze
 
-from batch.config import load_config, load_manifest
-from sdp import transformations as tr
+from sdp.bronze import normalize_stream
+from sdp.config import load_config, load_manifest
+from sdp.gold import build_gold
+from sdp.quality import expected_batches_df, publication_gate, validate_batches
+from sdp.silver import build_silver
+from sdp.versions import ExpectedBatch, approved_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,15 +45,15 @@ def test_sdp_snapshot(spark):
         assert entry.approved and path.stat().st_size == entry.bytes
         with path.open("rb") as source:
             assert hashlib.file_digest(source, "sha256").hexdigest() == entry.sha256
-        batches.append(tr.ExpectedBatch(filename, entry.sha256, str(path), pq.read_metadata(path).num_rows))
-        frames.append(tr.normalize_stream(spark.read.parquet(str(path)), filename, entry.sha256))
+        batches.append(ExpectedBatch(filename, entry.sha256, str(path), pq.read_metadata(path).num_rows))
+        frames.append(normalize_stream(spark.read.parquet(str(path)), filename, entry.sha256))
 
     bronze = reduce(DataFrame.unionByName, frames)
-    silver = tr.build_silver(bronze, tr.approved_versions(batches), cfg)
-    validation = tr.validate_batches(bronze, silver, tr.expected_batches_df(spark, batches), cfg)
+    silver = build_silver(bronze, approved_versions(batches), cfg)
+    validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
     checks = validation.collect()
     assert len(checks) == len(batches) == 5 and all(row.ok for row in checks), checks
-    gold = tr.build_gold(silver, tr.publication_gate(validation)).cache()
+    gold = build_gold(silver, publication_gate(validation)).cache()
     try:
         assert gold.count() == 16_186_282
         gold.createOrReplaceTempView(cfg.gold)
@@ -65,7 +69,7 @@ def test_sdp_snapshot(spark):
         sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
         timeline = spark.sql(sql.replace("workspace.nyc_taxi.pipeline_events", cfg.publications)).collect()
         assert [row.update_id for row in timeline] == ["new"]
-        results, matched, *_ = analyze(spark, cfg, ROOT / "analysis/answers.sql", "sdp")
+        results, matched, *_ = analyze(spark, cfg, ROOT / "analysis/answers.sql")
         assert len(matched) == 5 and all(matched.values()), matched
         expected = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
         assert [r for r in render_answers(results) if r.startswith("|")] == [

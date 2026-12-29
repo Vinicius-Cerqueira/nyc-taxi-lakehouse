@@ -12,14 +12,14 @@ The engineering problem is how to accept a corrected source file without countin
 
 [Full-size diagram](docs/architecture.svg) · [Editable source](docs/architecture.drawio) · [Databricks bundle](databricks.yml)
 
-The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet metadata. Only successful staging starts the [declarative pipeline](src/sdp/pipeline.py).
+The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet schema. Only successful staging starts the [declarative pipeline](src/sdp/pipeline.py).
 
 | Layer | Responsibility | Failure or replay behavior |
 | --- | --- | --- |
-| Landing | Store each approved file under its name and content hash. | A mismatch stops staging. Verified files can be reused on retry. |
+| Landing | Store each approved file under its name and content hash. | A hash mismatch or incompatible schema stops staging before the file is stored. |
 | Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
 | Silver | Select the [approved versions](config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
-| Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/transformations.py) before releasing the result. |
+| Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/quality.py) before releasing the result. |
 
 ### Why these decisions?
 
@@ -27,9 +27,22 @@ The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TL
 
 **Pickup time determines the business period.** The April file includes 41 March pickups. Across the dataset, 333 in-range trips belong to a different month than the file label. The pipeline keeps the source file for traceability and uses `TIMESTAMP_NTZ` for the New York wall clock.
 
-**Gold checks its own inputs.** A failed refresh can leave an earlier validation result visible. The [publication check](src/sdp/transformations.py) also runs inside Gold, including when Silver is empty. This adds work. In an earlier replay, Silver skipped processing while validation and Gold recomputed. [Tests](tests/test_sdp.py) cover missing versions, duplicate loads and mismatched sums.
+**Gold checks its own inputs.** A failed refresh can leave an earlier validation result visible. The [publication check](src/sdp/quality.py) also runs inside Gold, including when Silver is empty. This adds work. In an earlier replay, Silver skipped processing while validation and Gold recomputed. [Tests](tests/test_sdp.py) cover missing versions, duplicate loads and mismatched sums.
 
-**Why SDP here?** The main workflow uses managed checkpoints, a declared dependency graph and an event log to trace failures. One flow per version is manageable for this snapshot but grows with the file count. A separate [batch implementation](src/batch/pipeline.py) provides versioned snapshots for [row-level comparisons](validation/compare_pipelines.py). The SDP workflow, checks and report run independently of the batch job.
+**Why SDP here?** The main workflow uses managed checkpoints, a declared dependency graph and an event log to trace failures. One flow per version is manageable for this snapshot but grows with the file count. SDP is the only workflow. An earlier batch version was removed because it reused the same transformations, so comparing the two could not reveal a shared error, while it doubled the jobs and code to maintain. The [DuckDB report](analysis/reproduce.py) calculates the metrics from the source files without Spark.
+
+### Code layout
+
+Each module has one responsibility, and the transformations are functions from DataFrame to DataFrame that can be tested without a managed pipeline.
+
+| Module | Responsibility |
+| --- | --- |
+| [config.py](src/sdp/config.py) | Load and validate the settings and the approved manifest. |
+| [landing.py](src/landing.py), [versions.py](src/sdp/versions.py) | Store verified files, then match them to the approved versions. |
+| [bronze.py](src/sdp/bronze.py), [silver.py](src/sdp/silver.py), [gold.py](src/sdp/gold.py) | Hold the schema and transformation of one layer each. |
+| [quality.py](src/sdp/quality.py), [guards.py](src/sdp/guards.py) | Reconcile the layers and stop an invalid result. |
+| [pipeline.py](src/sdp/pipeline.py) | Declare the tables and connect the modules. |
+| [monitoring.py](src/sdp/monitoring.py) | Read the update status from the event log. |
 
 ## What the data shows
 

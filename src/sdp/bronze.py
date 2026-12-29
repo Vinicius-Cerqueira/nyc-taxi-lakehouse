@@ -1,17 +1,15 @@
-"""Normalize source schemas and append previously unseen file versions to Bronze."""
+"""Define the Bronze schema and normalize each source file into it without losing values."""
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
-from pyspark.sql import Column, DataFrame, SparkSession
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
-from batch.config import Config, PublicationBlocked
-
-log = logging.getLogger(__name__)
+from sdp.config import PublicationBlocked
+from sdp.guards import guard_filter
 
 MAX_EXACT_DOUBLE_INTEGER = 2**53
 
@@ -47,6 +45,7 @@ REQUIRED_COLUMNS = [
     "tpep_pickup_datetime",
     "tpep_dropoff_datetime",
 ]
+RESCUED_COLUMN = "_rescued_data"  # Added by Auto Loader during schema inference
 LINEAGE_COLUMNS = {"source_file": "STRING", "sha256": "STRING", "ingested_at": "TIMESTAMP"}
 
 _INTEGER_TYPES = (T.ByteType, T.ShortType, T.IntegerType, T.LongType)
@@ -70,7 +69,7 @@ def plan_bronze_casts(schema: T.StructType, ignore: tuple[str, ...] = ()) -> lis
     """Plan compatible casts from schema metadata alone.
 
     Reject unexpected fields, missing required fields, case collisions, timestamps with
-    time zones and incompatible numeric types. Shared by batch and SDP."""
+    time zones and incompatible numeric types."""
     by_name = {}
     for field in schema.fields:
         if field.name in ignore:
@@ -115,7 +114,7 @@ def precision_violations(plan: list[BronzeCast]) -> dict[str, Column]:
 
 
 def project_bronze(df: DataFrame, plan: list[BronzeCast]) -> DataFrame:
-    """Use the same column order, names and typed NULLs for batch and streaming."""
+    """Apply the same column order, names and typed NULLs to every source file."""
     columns = []
     for cast in plan:
         value = F.lit(None) if cast.source is None else F.col(f"`{cast.source}`")
@@ -132,50 +131,24 @@ def with_lineage(df: DataFrame, file_name: str, sha256: str) -> DataFrame:
     )
 
 
-def normalize_bronze(df: DataFrame) -> DataFrame:
-    """Check all precision-sensitive fields in one batch action before writing."""
-    plan = plan_bronze_casts(df.schema)
-    checks = precision_violations(plan)
-    if checks:
-        counts = [F.count(F.when(invalid, 1)).alias(name) for name, invalid in checks.items()]
-        totals = df.agg(*counts).first().asDict()
-        outside = [f"{c}: {n} values without an exact DOUBLE representation" for c, n in totals.items() if n]
-        if outside:
-            raise PublicationBlocked(outside)
-    return project_bronze(df, plan)
+def normalize_stream(df: DataFrame, file_name: str, sha256: str) -> DataFrame:
+    """Normalize one Auto Loader stream and reject rescued data or lossy casts."""
+    plan = plan_bronze_casts(df.schema, ignore=(RESCUED_COLUMN,))
+    failures = []
+    if RESCUED_COLUMN in df.columns:
+        rescued = F.col(RESCUED_COLUMN)
+        message = F.concat(F.lit(f"{file_name}: data outside the inferred schema: "), rescued)
+        failures.append((rescued.isNotNull(), message))
+    for name, invalid in precision_violations(plan).items():
+        message = F.concat(
+            F.lit(f"{file_name}: {name} without an exact DOUBLE representation: "),
+            F.col(f"`{name}`").cast("string"),
+        )
+        failures.append((invalid, message))
+    rows = project_bronze(df.where(guard_filter(failures)), plan)
+    return with_lineage(rows, file_name, sha256)
 
 
 def bronze_schema_ddl() -> str:
     columns = {**BRONZE_COLUMNS, **LINEAGE_COLUMNS}
     return ", ".join(f"`{name}` {dtype}" for name, dtype in columns.items())
-
-
-def ensure_bronze_table(spark: SparkSession, table: str) -> None:
-    spark.sql(
-        f"CREATE TABLE IF NOT EXISTS {table} ({bronze_schema_ddl()}) "
-        "USING DELTA TBLPROPERTIES ('delta.appendOnly' = 'true')"
-    )
-
-
-def version_in_bronze(spark: SparkSession, table: str, file_name: str, sha256: str) -> bool:
-    return bool(
-        spark.table(table)
-        .where((F.col("source_file") == file_name) & (F.col("sha256") == sha256))
-        .limit(1)
-        .count()
-    )
-
-
-def ingest_bronze(spark: SparkSession, cfg: Config, file_name: str, sha256: str, path: str) -> bool:
-    """Append an unseen file version. Return False on an identical replay.
-
-    The existence check and append are separate operations. The job serializes its own
-    runs. Publication checks detect duplicate loads from other concurrent writers."""
-    ensure_bronze_table(spark, cfg.bronze)
-    if version_in_bronze(spark, cfg.bronze, file_name, sha256):
-        log.info("Bronze already contains %s (%s); nothing inserted", file_name, sha256)
-        return False
-    rows = normalize_bronze(spark.read.parquet(path))
-    with_lineage(rows, file_name, sha256).write.format("delta").mode("append").saveAsTable(cfg.bronze)
-    log.info("Bronze received %s (%s)", file_name, sha256)
-    return True

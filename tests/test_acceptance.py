@@ -11,7 +11,7 @@ from pathlib import Path
 
 import acceptance
 import pytest
-from acceptance import batch_inputs, idempotency_pair, sdp_inputs
+from acceptance import idempotency_pair, sdp_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 MEAN = "average of the five monthly totals (US$, 2 decimal places)"
@@ -22,9 +22,9 @@ SCRIPT = (
 import sys
 from decimal import Decimal
 from acceptance import AcceptanceReport
-c = AcceptanceReport(engine=sys.argv[2])
+c = AcceptanceReport()
 c.check("rows in the period (published Gold)", 16186282, 16186282)
-c.check(%r, Decimal("90120269.65"), Decimal(sys.argv[3]))
+c.check(%r, Decimal("90120269.65"), Decimal(sys.argv[2]))
 c.finish(sys.argv[1])
 print("after finish")
 """
@@ -32,7 +32,6 @@ print("after finish")
 )
 
 
-@pytest.mark.parametrize("engine", ["batch", "sdp"])
 @pytest.mark.parametrize(
     "actual, exit_code, mismatches",
     [
@@ -41,12 +40,12 @@ print("after finish")
     ],
     ids=["all_match", "one_cent"],
 )
-def test_acceptance_writes_json_before_failing(tmp_path, engine, actual, exit_code, mismatches):
+def test_acceptance_writes_json_before_failing(tmp_path, actual, exit_code, mismatches):
     output = tmp_path / "checks" / "acceptance.json"
     paths = [os.path.dirname(acceptance.__file__), os.environ.get("PYTHONPATH", "")]
     test_env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=os.pathsep.join(c for c in paths if c))
     process = subprocess.run(
-        [sys.executable, "-B", "-c", SCRIPT, str(output), engine, actual],
+        [sys.executable, "-B", "-c", SCRIPT, str(output), actual],
         env=test_env,
         check=False,
         capture_output=True,
@@ -56,7 +55,6 @@ def test_acceptance_writes_json_before_failing(tmp_path, engine, actual, exit_co
 
     assert process.returncode == exit_code, process.stderr
     result = json.loads(output.read_text(encoding="utf-8"))  # Saved on success and failure
-    assert result["engine"] == engine
     assert [c["match"] for c in result["criteria"]] == [True, exit_code == 0]
     assert result["mismatches"] == mismatches
     assert ("after finish" in process.stdout) == (exit_code == 0)
@@ -103,43 +101,3 @@ def test_sdp_idempotency_pair(sequence, pair):
     updates = [_update(i, *flows) for i, *flows in sequence]
     selected = idempotency_pair(updates, sdp_inputs)
     assert (None if selected is None else tuple(u["id"] for u in selected)) == pair
-
-
-def _validated(id_, batches):
-    return {
-        "event": "validated",
-        "run_id": id_,
-        "batches": None
-        if batches is None
-        else json.dumps(
-            [{"source_file": a, "sha256": s, "rows": 1, "total_amount_sum": "1"} for a, s in batches]
-        ),
-    }
-
-
-def test_batch_idempotency_pair():
-    jan_a, jan_b, feb = ("jan", "a"), ("jan", "b"), ("feb", "f")
-    events = [
-        _validated("e1", [jan_a, feb]),
-        {"event": "published", "run_id": "e1", "batches": None},
-        _validated("e2", [feb, jan_b]),
-        {"event": "published", "run_id": "e2", "batches": None},
-        _validated("e3", [jan_b, feb]),
-        {"event": "published", "run_id": "e3", "batches": None},
-    ]
-    entries = batch_inputs(events)
-    assert entries == {
-        "e1": frozenset({jan_a, feb}),
-        "e2": frozenset({jan_b, feb}),
-        "e3": frozenset({jan_b, feb}),
-    }  # Ignore batch order.
-    published = [e for e in events if e["event"] == "published"]
-    start, end = idempotency_pair(published, lambda p: entries.get(p["run_id"]))
-    assert (start["run_id"], end["run_id"]) == ("e2", "e3")
-
-    # An event without batches cannot establish input equality.
-    no_batches = batch_inputs([_validated("e1", [jan_a]), _validated("e2", None)])
-    assert no_batches["e2"] is None
-    assert (
-        idempotency_pair([{"run_id": "e1"}, {"run_id": "e2"}], lambda p: no_batches.get(p["run_id"])) is None
-    )

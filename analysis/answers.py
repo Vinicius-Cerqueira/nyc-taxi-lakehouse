@@ -2,7 +2,7 @@
 
 Average the monthly totals, including negative and large amounts. For the passenger metric,
 exclude zero and missing counts from the mean but keep them in the coverage denominator.
-The analysis job compares these results with answers.sql against the selected Gold source."""
+The analysis job compares these results with answers.sql against Gold."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from decimal import Decimal
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from batch.config import Config, PublicationBlocked
-from batch.quality import SUM_TYPE
-from batch.silver import pickup_between, pickup_window
+from sdp.config import Config, PublicationBlocked
+from sdp.quality import SUM_TYPE
+from sdp.silver import pickup_between, pickup_window
 
 
 def monthly_metrics(gold: DataFrame, cfg: Config) -> dict[str, dict]:

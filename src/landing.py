@@ -1,4 +1,4 @@
-"""Download the same pinned TLC inputs for batch and SDP before either starts Bronze."""
+"""Download and verify the pinned TLC inputs before the pipeline reads them."""
 
 from __future__ import annotations
 
@@ -15,8 +15,10 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
+from pyspark.sql.pandas.types import from_arrow_schema
 
-from batch.config import Config, ManifestEntry, PublicationBlocked, load_manifest
+from sdp.bronze import plan_bronze_casts
+from sdp.config import Config, ManifestEntry, PublicationBlocked, load_manifest
 
 log = logging.getLogger(__name__)
 CHUNK_SIZE = 8 * 1024 * 1024
@@ -58,7 +60,10 @@ def download_with_checksum(url: str, destination: Path, timeout: int = 300) -> t
 
 
 def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
-    """Keep only complete, verified Parquets. Never replace a previous version."""
+    """Keep only verified Parquets that Bronze can read. Never replace a previous version.
+
+    The pipeline registers a flow for every staged version, including superseded ones. An
+    incompatible file would keep failing there even after the manifest is restored."""
     tmp = Path(landing) / "_tmp" / f"{uuid.uuid4().hex}.part"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -72,8 +77,13 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         if not entry.approved or sha != entry.sha256 or entry.bytes not in (None, size):
             return _reject(entry, size, sha)
 
+        metadata = pq.read_metadata(tmp)
+        try:
+            plan_bronze_casts(from_arrow_schema(metadata.schema.to_arrow_schema()))
+        except PublicationBlocked as error:
+            return Rejection(f"{entry.file_name}: {'; '.join(error.reasons)}")
+
         destination = version_path(landing, entry.file_name, sha)
-        row_count = pq.read_metadata(tmp).num_rows
         if os.path.exists(destination):
             with open(destination, "rb") as existing:
                 if hashlib.file_digest(existing, "sha256").hexdigest() != sha:
@@ -81,7 +91,7 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         else:
             os.makedirs(os.path.dirname(destination), exist_ok=True)
             shutil.move(str(tmp), destination)
-        return StagedFile(entry.file_name, sha, destination, row_count)
+        return StagedFile(entry.file_name, sha, destination, metadata.num_rows)
     finally:
         tmp.unlink(missing_ok=True)
 

@@ -30,7 +30,7 @@ Split the same synthetic records into 5, 50 and 500 files. Compare flow count, p
 
 Use January’s floating-point passenger counts and February’s integer counts as the first compatibility test. Add an optional source column, then remove a required timestamp, rename a field and inject a fractional passenger count. Test each change both on first discovery and after checkpoint creation.
 
-Compare the [current strict schema](../src/batch/bronze.py) with a policy that captures additive fields separately. Record the observed reader schema, Bronze schema, rejected rows and Gold contract. A candidate must preserve valid rows and identify the exact source version of every rejection. No implicit truncation or silent loss of a required field is acceptable.
+Compare the [current strict schema](../src/sdp/bronze.py) with a policy that captures additive fields separately. Record the observed reader schema, Bronze schema, rejected rows and Gold contract. A candidate must preserve valid rows and identify the exact source version of every rejection. No implicit truncation or silent loss of a required field is acceptable.
 
 ## 5. External ingestion · planned
 

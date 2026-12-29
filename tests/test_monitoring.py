@@ -6,36 +6,27 @@ from unittest.mock import Mock
 import pytest
 import run_analysis
 
-from batch.config import PublicationBlocked
 from sdp import monitoring
+from sdp.config import PublicationBlocked
 
 
-def test_default_source_and_explicit_batch(monkeypatch):
-    from batch import gold
-
+def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypatch):
     assert run_analysis.parse_args(["--root", "."]).config == "config/sdp.json"
-    assert run_analysis.parse_args(["--root", ".", "--engine", "batch"]).config == "config/batch.json"
     cfg = SimpleNamespace(gold="taxi.gold_trips", publications="taxi.events")
     spark = Mock()
     spark.sql.return_value.dtypes = [("tpep_pickup_datetime", "timestamp_ntz")]
     queries = Mock(return_value={})
     monkeypatch.setattr(run_analysis, "run_queries", queries)
     monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
-    publication = Mock(return_value={"gold_version": 7, "run_id": "b1"})
-    monkeypatch.setattr(gold, "latest_publication", publication)
     healthy = [{"id": "v1", "update_state": "COMPLETED"}]
     history = Mock(return_value=healthy)
     monkeypatch.setattr(monitoring, "update_history", history)
 
-    run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
-    publication.assert_not_called()
+    run_analysis.analyze(spark, cfg, "queries.sql")
     queries.assert_called_once_with(spark, "queries.sql", cfg.gold)
     history.side_effect = [healthy, [{"id": "v2", "update_state": "COMPLETED"}]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):
-        run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
-
-    run_analysis.analyze(spark, cfg, "queries.sql", "batch")
-    queries.assert_called_with(spark, "queries.sql", "taxi.gold_trips VERSION AS OF 7")
+        run_analysis.analyze(spark, cfg, "queries.sql")
 
 
 @pytest.mark.parametrize("state", ["FAILED", "CANCELED", "RUNNING", None])
@@ -46,7 +37,7 @@ def test_incomplete_update_blocks_analysis_before_reading_gold(monkeypatch, stat
     history = Mock(return_value=[latest])
     monkeypatch.setattr(monitoring, "update_history", history)
     with pytest.raises(PublicationBlocked, match="new.*silver_trips"):
-        run_analysis.analyze(spark, cfg, "queries.sql", "sdp")
+        run_analysis.analyze(spark, cfg, "queries.sql")
     spark.sql.assert_not_called()
 
 

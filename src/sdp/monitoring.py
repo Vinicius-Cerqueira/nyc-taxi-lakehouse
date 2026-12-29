@@ -1,6 +1,6 @@
 """Read SDP update health from the published pipeline event log."""
 
-from batch.config import PublicationBlocked
+from sdp.config import PublicationBlocked
 
 
 def update_history(spark, event_log: str, *, latest_only: bool = False):

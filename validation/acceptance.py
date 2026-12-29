@@ -1,4 +1,4 @@
-"""Acceptance checks shared by the batch and SDP verification jobs.
+"""Acceptance checks used by the SDP verification job.
 
 Compare pickup times on approved versions only. Test idempotency only when consecutive
 runs have equal inputs."""
@@ -124,27 +124,12 @@ def count_outside_window(df, cfg) -> int:
     """Count missing pickups and timestamps outside [start, end)."""
     from pyspark.sql import functions as F
 
-    from batch.silver import pickup_window
+    from sdp.silver import pickup_window
 
     return df.where(~F.coalesce(pickup_window(cfg), F.lit(False))).count()
 
 
 # Idempotency checks
-
-
-def batch_inputs(events) -> dict[str, frozenset | None]:
-    """Map run IDs to the approved (file, hash) pairs in their validation events.
-
-    An event without a batch list does not establish which inputs were used."""
-    entries: dict[str, frozenset | None] = {}
-    for e in events:
-        if e["event"] != "validated":
-            continue
-        batches = json.loads(e["batches"]) if e["batches"] else None
-        entries[e["run_id"]] = (
-            None if batches is None else frozenset((row["source_file"], row["sha256"]) for row in batches)
-        )
-    return entries
 
 
 def sdp_inputs(update: dict) -> frozenset | None:
@@ -167,10 +152,3 @@ def idempotency_pair(runs: Sequence[T], entries: Callable[[T], Hashable | None])
     if start == len(runs) - 1:
         return None
     return runs[start], runs[-1]
-
-
-def compare_versions(spark, table: str, version_a: int, version_b: int) -> tuple[int, int]:
-    """Compare Delta versions in both directions with EXCEPT ALL to preserve multiplicity."""
-    a = spark.sql(f"SELECT * FROM {table} VERSION AS OF {int(version_a)}")
-    b = spark.sql(f"SELECT * FROM {table} VERSION AS OF {int(version_b)}")
-    return a.exceptAll(b).count(), b.exceptAll(a).count()

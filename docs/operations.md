@@ -6,9 +6,9 @@
 
 The [main workflow](../README.md#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC. The deployment identity needs access to create and use the project resources. The job identity needs access to the deployed files, Volumes, tables, materialized views and pipeline event log. Least-privilege access has not been verified in a fresh workspace.
 
-The bundle defines two schemas (`nyc_taxi` and `nyc_taxi_tests`), three managed Volumes, two pipelines and seven jobs. Its workspace path is scoped by bundle and target. Review the fixed schema names in [sdp.json](../config/sdp.json) and the [bundle](../databricks.yml) before deployment to avoid colliding with another deployment. Both locations must agree.
+The bundle defines two schemas (`nyc_taxi` and `nyc_taxi_tests`), three managed Volumes, two pipelines and four jobs. Its workspace path is scoped by bundle and target. Review the fixed schema names in [sdp.json](../config/sdp.json) and the [bundle](../databricks.yml) before deployment to avoid colliding with another deployment. Both locations must agree.
 
-The jobs are on demand. Each full staging pass downloads about 264 MB, including on a replay. Pipeline updates, validation, comparisons and storage can consume billable resources. Start with the SDP workflow alone. The optional batch baseline needs its own storage and repeats the download.
+The jobs are on demand. Each full staging pass downloads about 264 MB, including on a replay. Pipeline updates, validation and storage can consume billable resources.
 
 ## Run and inspect
 
@@ -40,39 +40,19 @@ For an expected source correction, record the reason, compare the Parquet schema
 
 If the new version is wrong, restore the previous manifest and code together. A full rerun also needs the matching source bytes. If the upstream URL has changed, first verify the retained version independently. A pipeline-only refresh against retained bytes bypasses staging and should be recorded as a recovery operation. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
 
-## Optional batch comparison
+Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. Restoring the manifest is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
 
-The [batch baseline](../src/batch/pipeline.py) uses its own schema and Volume outside the bundle. Create them only if missing, then run the optional jobs.
+- An integer too large for an exact DOUBLE is only found when Bronze reads the rows.
+- An incompatible file may have been staged before this check existed.
 
-```bash
-databricks schemas create nyc_taxi_batch workspace --profile <profile>
-databricks volumes create workspace nyc_taxi_batch landing MANAGED --profile <profile>
-databricks bundle run batch_workflow --profile <profile>
-databricks bundle run batch_checks --profile <profile>
-databricks bundle run compare_pipelines --profile <profile>
-databricks bundle run analysis --params engine=batch --profile <profile>
-```
-
-[Comparison](../validation/compare_pipelines.py) requires both pipelines to have completed on the same inputs. It checks column order and types, then applies `EXCEPT ALL` in both directions, preserving duplicates. Bronze and Silver exclude only `ingested_at`. Shared transformations can hide common errors. [DuckDB](../analysis/exploration.md#reproduce-locally) provides a separate calculation on the source files.
-
-Batch acceptance JSON goes to the batch landing Volume under `_checks/`. Comparison JSON goes to the SDP results Volume. Run batch twice before its checks to compare replays. Bronze checks for an existing version before writing, so concurrent external writers can race. The job serializes its own runs only.
-
-### Batch failures and reruns
-
-[Writing Gold](../src/batch/gold.py) and recording its publication are separate Delta commits. The batch report reads the latest `published` version. A direct table read may see an unpublished version. If no published version exists, reporting stops.
-
-[![Batch recovery example. A failed log write leaves the report on v2 until the next successful publication at v4.](recovery.svg)](recovery.svg)
-
-[Editable recovery diagram](recovery.drawio)
-
-After fixing a log failure, rerun `batch_workflow` and verify the new `published` event with `batch_checks`. Historical reads require retained Delta data and history.
+In both cases, restore the manifest and move that version's `sha256_<hash>` directory out of the landing Volume, keeping a copy for the investigation. This procedure has not been exercised on Databricks.
 
 ## Validation history
 
 | Evidence | Scope and limits |
 | --- | --- |
 | Reference data | Five files totaling 264,426,470 bytes contain 16,186,386 records. The pickup window excludes 104 records. [Exploration SQL](../analysis/exploration.md) reproduces these counts. |
-| Earlier managed runs, December 18, 2026 | A predecessor of this code ran on Databricks with Spark 4.2.0. The recorded comparison found equal row multisets across the three layers. On unchanged inputs, Silver skipped processing while validation and Gold recomputed. The historical analysis used batch Gold version 2. |
+| Earlier managed runs, December 18, 2026 | A predecessor of this code ran on Databricks with Spark 4.2.0. A comparison with a batch implementation, since removed, found equal row multisets across the three layers. On unchanged inputs, Silver skipped processing while validation and Gold recomputed. The historical analysis used batch Gold version 2. |
 | Earlier local check, December 19, 2026 | Spark 4.2.0 ran the five SQL blocks and DataFrame checks on a temporary view of the five Parquets. The values reproduced the original report and added monthly per-trip charges and hourly daily volume. |
 | Local Spark 4.2.0 and DuckDB 1.5.5 | [Spark](../tests/test_sdp_snapshot.py) checked seven rules on each of five files, counted 16,186,282 Gold rows and passed all five SQL/PySpark comparisons. Both engines reproduced all three reference tables. File reads and simulated events stand in for the managed services. |
 | Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
