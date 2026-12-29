@@ -12,7 +12,14 @@ from functools import reduce
 
 import pyarrow.parquet as pq
 import pytest
-from acceptance import compare_histograms, count_outside_window, pyarrow_histogram, spark_histogram
+from acceptance import (
+    compare_histograms,
+    count_outside_window,
+    multiset_difference,
+    pyarrow_histogram,
+    source_trips,
+    spark_histogram,
+)
 from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import DataFrame
@@ -52,59 +59,92 @@ def run_locally(spark, cfg) -> LocalRun:
     return LocalRun(bronze, silver, validation, build_gold(silver, publication_gate(validation)))
 
 
+def show(step: str, run: LocalRun, cfg) -> None:
+    """Print one step of the demonstration. Run pytest with -s to see it."""
+    totals = ", ".join(f"{month} US$ {total.normalize():f}" for month, total in monthly_totals(run.gold, cfg).items())
+    print(f"\n{step}\n  Gold:   {run.gold.count()} trips, {totals}")
+    for layer, df in (("Bronze", run.bronze), ("Silver", run.silver)):
+        rows = df.groupBy("source_file", "sha256").count().orderBy("source_file", "sha256").collect()
+        print(f"  {layer}: " + "; ".join(f"{r[0][-15:-8]} file {r[1][:8]} ({r[2]} rows)" for r in rows))
+
+
+def versions(df: DataFrame, file_name: str) -> set[str]:
+    return {r[0] for r in df.where(F.col("source_file") == file_name).select("sha256").distinct().collect()}
+
+
 def test_replay_keeps_identical_trips_and_stages_nothing_new(spark, test_env):
     cfg = test_env.config("2023-01-01", "2023-03-01")
-    jan = test_env.source(
-        "2023-01", [trip("2023-01-10 08:00:00", 10.0), trip("2023-01-10 08:00:00", 10.0)], style="january"
-    )
+    # Two rides that differ only in the drop-off zone, which Gold does not expose.
+    ride = trip("2023-01-10 08:00:00", 10.0)
+    jan = test_env.source("2023-01", [ride, ride | {"DOLocationID": 140}], style="january")
     feb = test_env.source("2023-02", [trip("2023-02-10 09:00:00", 5.0)])
     test_env.write_manifest({"2023-01": jan, "2023-02": feb})
 
     first = run_locally(spark, cfg)
-    versions = staged_versions(cfg)
+    staged = staged_versions(cfg)
     replay = run_locally(spark, cfg)
+    show("Replay of the same files", replay, cfg)
 
-    assert staged_versions(cfg) == versions and len(versions) == 2
-    for run in (first, replay):
-        assert run.gold.count() == 3  # Preserve both identical rows.
-        assert monthly_totals(run.gold, cfg) == {"2023-01": Decimal("20"), "2023-02": Decimal("5")}
+    assert staged_versions(cfg) == staged and len(staged) == 2
+    assert multiset_difference(first.gold, replay.gold) == {"missing": 0, "unexpected": 0, "samples": []}
+    assert replay.gold.count() == 3 and replay.gold.distinct().count() == 2  # DISTINCT would lose a ride.
+    assert monthly_totals(replay.gold, cfg) == {"2023-01": Decimal("20"), "2023-02": Decimal("5")}
 
 
 def test_approved_correction_in_april_changes_march(spark, test_env):
+    """March = 30 + the 31 March 23:00 trip that TLC delivered in the April file. April = 40."""
     cfg = test_env.config("2023-03-01", "2023-05-01")
     mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
     apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    before = monthly_totals(run_locally(spark, cfg).gold, cfg)
-    assert before == {"2023-03": Decimal("40"), "2023-04": Decimal("40")}
+    first_manifest = test_env.manifest.read_text(encoding="utf-8")
+    before = run_locally(spark, cfg)
+    show("1. Initial load", before, cfg)
+    assert monthly_totals(before.gold, cfg) == {"2023-03": Decimal("40"), "2023-04": Decimal("40")}
+
+    # Grouping by the month in the file name gives 30 and 50. The overall total is still 80.
+    by_file = before.silver.groupBy("source_file").agg(F.sum("total_amount").alias("total")).collect()
+    assert {r["source_file"]: r["total"] for r in by_file} == {MAR: 30.0, APR: 50.0}
 
     test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
     corrected = run_locally(spark, cfg)
+    show("2. Approved correction, US$ 10 to US$ 12", corrected, cfg)
     assert monthly_totals(corrected.gold, cfg) == {"2023-03": Decimal("42"), "2023-04": Decimal("40")}
     assert monthly_average(corrected.gold, cfg) == Decimal("41")
 
     # Bronze keeps both April versions. Silver reads only the approved one.
-    april = F.col("source_file") == APR
-    assert corrected.bronze.where(april).select("sha256").distinct().count() == 2
-    assert corrected.silver.where(april).select("sha256").distinct().count() == 1
+    [old], both, [new] = (versions(df, APR) for df in (before.silver, corrected.bronze, corrected.silver))
+    assert old != new and both == {old, new}
+
+    # Roll back while the source still serves the corrected file.
+    test_env.restore_manifest(first_manifest, retained=("2023-04",))
+    restored = run_locally(spark, cfg)
+    show("3. Rollback to the retained version", restored, cfg)
+    assert versions(restored.silver, APR) == {old} and versions(restored.bronze, APR) == both
+    assert multiset_difference(before.gold, restored.gold) == {"missing": 0, "unexpected": 0, "samples": []}
 
 
 def test_restored_manifest_rebuilds_gold_after_an_incompatible_version(spark, test_env):
     cfg = test_env.config("2023-04-01", "2023-05-01")
     apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
     test_env.write_manifest({"2023-04": apr})
-    good_bytes = apr.read_bytes()
+    first_manifest = test_env.manifest.read_text(encoding="utf-8")
     assert monthly_totals(run_locally(spark, cfg).gold, cfg) == {"2023-04": Decimal("40")}
+    staged = staged_versions(cfg)
 
     pq.write_table(pq.read_table(apr).drop_columns(["VendorID"]), apr)
     test_env.write_manifest({"2023-04": apr})  # Approve the incompatible file by mistake.
-    with pytest.raises(PublicationBlocked, match="missing required column: VendorID"):
+    with pytest.raises(PublicationBlocked, match="missing required column: VendorID") as error:
         run_locally(spark, cfg)
+    print(f"\nIncompatible version\n  {error.value.reasons[0]}")
+    assert staged_versions(cfg) == staged  # The rejected file gets no pipeline flow.
 
-    apr.write_bytes(good_bytes)
-    test_env.write_manifest({"2023-04": apr})
-    assert monthly_totals(run_locally(spark, cfg).gold, cfg) == {"2023-04": Decimal("40")}
+    # The source still serves the incompatible file.
+    test_env.restore_manifest(first_manifest, retained=("2023-04",))
+    recovered = run_locally(spark, cfg)
+    show("Recovery from the retained version", recovered, cfg)
+    assert monthly_totals(recovered.gold, cfg) == {"2023-04": Decimal("40")}
 
 
 def test_pickup_time_defines_the_month_and_the_window(spark, test_env):
@@ -270,6 +310,53 @@ def test_acceptance_histogram_ignores_superseded_versions(spark, test_env):
         ("UTC", 0),
     ]
     assert spark.conf.get("spark.sql.session.timeZone") == previous
+
+
+def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
+    """Counts and sums cannot see a $10 trip at 09:00 replaced by a copy of the $10 trip at 08:00."""
+    cfg = test_env.config("2023-04-01", "2023-05-01")
+    apr = test_env.source(
+        "2023-04",
+        [
+            trip("2023-04-10 08:00:00", 10.0),
+            trip("2023-04-10 09:00:00", 10.0),
+            trip("2023-04-10 11:00:00", 7.0, passengers=None),
+            trip("2023-04-10 11:00:00", 7.0, passengers=None),  # Legitimate repetition with nulls
+            trip("2023-05-01 00:00:00", 99.0),  # Outside the window
+        ],
+    )
+    test_env.write_manifest({"2023-04": apr})
+    run = run_locally(spark, cfg)
+    batches = expected_batches(cfg, load_manifest(cfg.manifest))
+    source = source_trips(spark, [b.path for b in batches], cfg)
+    assert run.gold.count() == 4
+    assert multiset_difference(source, run.gold) == {"missing": 0, "unexpected": 0, "samples": []}
+
+    pickup_hour = F.hour("tpep_pickup_datetime")
+    eight = run.silver.where(pickup_hour == 8)
+    damaged = run.silver.where(pickup_hour != 9).unionByName(eight)
+    validation = validate_batches(run.bronze, damaged, expected_batches_df(spark, batches), cfg)
+    gold = build_gold(damaged, publication_gate(validation))
+
+    # All seven publication rules, the row count and the monthly total still agree.
+    assert validation.where("ok").count() == len(batches) == 1
+    assert gold.count() == run.gold.count()
+    assert monthly_totals(gold, cfg) == monthly_totals(run.gold, cfg)
+    # The hourly answer is wrong, and only the row comparison reports it.
+    hours = {r["h"]: r["count"] for r in gold.groupBy(pickup_hour.alias("h")).count().collect()}
+    assert hours == {8: 2, 11: 2}
+    difference = multiset_difference(source, gold)
+    assert (difference["missing"], difference["unexpected"]) == (1, 1)
+
+
+def test_source_comparison_finds_a_truncated_passenger_count(spark, test_env):
+    """Silver rejects 1.5 passengers. If that guard broke, the comparison must not truncate as well."""
+    cfg = test_env.config("2023-01-01", "2023-02-01")
+    jan = test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5)], style="january")
+    source = source_trips(spark, [str(jan)], cfg)
+    truncated = source.withColumn("passenger_count", F.lit(1).cast("bigint"))
+    difference = multiset_difference(source, truncated)
+    assert (difference["missing"], difference["unexpected"]) == (1, 1)
 
 
 def test_rejection_log_is_append_only(spark, test_env):

@@ -29,6 +29,7 @@ class ManifestEntry:
     bytes: int | None
     sha256: str
     status: str
+    use_retained_copy: bool = False  # Roll back to a version already in landing.
 
     @property
     def approved(self) -> bool:
@@ -63,6 +64,11 @@ class Config:
     def expected_files(self) -> list[str]:
         return [f"{self.file_prefix}{m}.parquet" for m in self.months()]
 
+    @property
+    def validation(self) -> str:
+        """The pipeline publishes the validation view next to Silver."""
+        return ".".join([*self.silver.split(".")[:-1], "batch_validation"])
+
 
 def load_config(path: str | Path, root: str | Path | None = None) -> Config:
     path = Path(path)
@@ -95,6 +101,7 @@ def load_manifest(path: str | Path) -> list[ManifestEntry]:
             bytes=item.get("bytes"),
             sha256=item["sha256"].lower(),
             status=item["status"],
+            use_retained_copy=item.get("use_retained_copy", False),
         )
         if entry.file_name in seen:
             raise ValueError(f"Duplicate file in the manifest: {entry.file_name}")
@@ -102,6 +109,14 @@ def load_manifest(path: str | Path) -> list[ManifestEntry]:
             raise ValueError(f"Invalid SHA-256 in the manifest for {entry.file_name}")
         if entry.status not in VALID_STATUSES:
             raise ValueError(f"Invalid status in the manifest for {entry.file_name}: {entry.status}")
+        if not isinstance(entry.use_retained_copy, bool):
+            raise ValueError(f"use_retained_copy must be true or false for {entry.file_name}")
         seen.add(entry.file_name)
         entries.append(entry)
     return entries
+
+
+def approved_files(cfg: Config, manifest: list[ManifestEntry]) -> list[tuple[str, str]]:
+    """Return the file name and hash of each approved version inside the window."""
+    expected = set(cfg.expected_files())
+    return [(e.file_name, e.sha256) for e in manifest if e.approved and e.file_name in expected]

@@ -1,7 +1,7 @@
 """Replay the SDP transformations in local Spark against the five verified source files.
 
 Only run when the local cache is present. File reads replace Auto Loader, and two
-synthetic events stand in for the managed pipeline log. This test has no network writes.
+sets of synthetic events stand in for the managed pipeline log. This test has no network writes.
 """
 
 import hashlib
@@ -12,12 +12,13 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
+from acceptance import multiset_difference, source_trips
 from pyspark.sql import DataFrame
 from report import render_answers
 from run_analysis import analyze
 
 from sdp.bronze import normalize_stream
-from sdp.config import load_config, load_manifest
+from sdp.config import approved_files, load_config, load_manifest
 from sdp.gold import build_gold
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
@@ -36,8 +37,10 @@ def test_sdp_snapshot(spark):
         load_config(ROOT / "config/sdp.json"),
         publications=f"simulated_events_{suffix}",
         gold=f"local_gold_{suffix}",
+        silver=f"local_silver_{suffix}",
     )
-    entries = {e.file_name: e for e in load_manifest(cfg.manifest)}
+    manifest = load_manifest(cfg.manifest)
+    entries = {e.file_name: e for e in manifest}
     batches, frames = [], []
     for filename in cfg.expected_files():
         entry = entries[filename]
@@ -57,19 +60,27 @@ def test_sdp_snapshot(spark):
     try:
         assert gold.count() == 16_186_282
         gold.createOrReplaceTempView(cfg.gold)
+        validation.createOrReplaceTempView(cfg.validation)
+        source = source_trips(spark, [batch.path for batch in batches], cfg)
+        assert multiset_difference(source, gold) == {"missing": 0, "unexpected": 0, "samples": []}
         spark.sql("""
             SELECT named_struct('update_id', uid, 'flow_name', flow) AS origin,
                    ts AS timestamp, level, event_type, 'test message' AS message,
-                   to_json(named_struct('update_progress', named_struct('state', state))) AS details
+                   to_json(named_struct('update_progress', named_struct('state', state),
+                                        'flow_progress', named_struct('status', status))) AS details
             FROM VALUES
-                ('old', 1, 'ERROR', 'update_progress', 'FAILED', 'old_flow'),
-                ('new', 2, 'INFO', 'update_progress', 'COMPLETED', 'gold_trips')
-            AS events(uid, ts, level, event_type, state, flow)
-        """).createOrReplaceTempView(cfg.publications)
+                ('old', 1, 'ERROR', 'update_progress', 'FAILED', 'old_flow', NULL),
+                ('new', 2, 'INFO', 'flow_progress', NULL, 'batch_validation', 'COMPLETED'),
+                ('new', 3, 'INFO', 'flow_progress', NULL, '{gold}', 'COMPLETED'),
+                ('new', 4, 'INFO', 'update_progress', 'COMPLETED', NULL, NULL)
+            AS events(uid, ts, level, event_type, state, flow, status)
+        """.replace("{gold}", cfg.gold)).createOrReplaceTempView(cfg.publications)
         sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
         timeline = spark.sql(sql.replace("workspace.nyc_taxi.pipeline_events", cfg.publications)).collect()
-        assert [row.update_id for row in timeline] == ["new"]
-        results, matched, *_ = analyze(spark, cfg, ROOT / "analysis/answers.sql")
+        assert {row.update_id for row in timeline} == {"new"}
+        results, matched, *_ = analyze(
+            spark, cfg, ROOT / "analysis/answers.sql", approved_files(cfg, manifest)
+        )
         assert len(matched) == 5 and all(matched.values()), matched
         expected = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
         assert [r for r in render_answers(results) if r.startswith("|")] == [
@@ -78,4 +89,5 @@ def test_sdp_snapshot(spark):
     finally:
         gold.unpersist()
         spark.catalog.dropTempView(cfg.gold)
+        spark.catalog.dropTempView(cfg.validation)
         spark.catalog.dropTempView(cfg.publications)
