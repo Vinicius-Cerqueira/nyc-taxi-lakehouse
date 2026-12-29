@@ -1,39 +1,44 @@
 """Run staged files through the pipeline transformations and check hand-calculated results.
 
 File reads replace Auto Loader, so these scenarios do not cover checkpoints or managed
-refreshes. Those need the end-to-end tests in test_sdp.py."""
+refreshes. Those need the end-to-end tests in test_sdp.py. The acceptance and report scripts
+run unchanged on the same results, with a simulated event log."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+import math
+import runpy
+import sys
+import time
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from functools import reduce
+from pathlib import Path
 
+import acceptance
 import pyarrow.parquet as pq
 import pytest
-from acceptance import (
-    compare_histograms,
-    count_outside_window,
-    multiset_difference,
-    pyarrow_histogram,
-    source_trips,
-    spark_histogram,
-)
+import run_analysis
+from acceptance import count_outside_window, multiset_difference, source_trips
 from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files, version_path
+from landing import stage_approved_files
 from sdp.bronze import normalize_stream
-from sdp.config import PublicationBlocked, load_manifest
+from sdp.config import PublicationBlocked, approved_files, load_manifest
 from sdp.gold import build_gold
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
-from sdp.silver import build_silver, version_filter
+from sdp.silver import build_silver
 from sdp.versions import approved_versions, expected_batches, staged_versions
 
 pytestmark = pytest.mark.spark
+ROOT = Path(__file__).resolve().parents[1]
+REFRESHED = 1_797_588_180  # 2026-12-18 10:03 UTC
 JAN, FEB, MAR, APR, MAY = (f"yellow_tripdata_2023-{m:02d}.parquet" for m in range(1, 6))
 
 
@@ -57,6 +62,32 @@ def run_locally(spark, cfg) -> LocalRun:
     silver = build_silver(bronze, approved_versions(batches), cfg)
     validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
     return LocalRun(bronze, silver, validation, build_gold(silver, publication_gate(validation)))
+
+
+@pytest.fixture
+def publish(spark, test_env, event_log):
+    """Expose a local run to the job scripts as the result of one completed pipeline update."""
+    names = {layer: f"v{test_env.suffix}_{layer}" for layer in ("bronze", "silver", "gold")}
+    views = {**names, "validation": "batch_validation"}  # The config derives this name from Silver.
+
+    def create(cfg, run: LocalRun, refreshed: int = REFRESHED) -> str:
+        for layer, view in views.items():
+            getattr(run, layer).createOrReplaceTempView(view)
+        flows = [("run", refreshed, "INFO", "flow_progress", None, v, "COMPLETED") for v in views.values()]
+        log = event_log(*flows, ("run", refreshed, "INFO", "update_progress", "COMPLETED", None, None))
+        settings = {
+            "manifest": cfg.manifest,
+            "landing": cfg.landing,
+            "tables": {**names, "publications": log, "rejections": cfg.rejections},
+            "window": {"start": str(cfg.start), "end": str(cfg.end)},
+        }
+        path = test_env.base / "job.json"
+        path.write_text(json.dumps(settings), encoding="utf-8")
+        return str(path)
+
+    yield create
+    for view in views.values():
+        spark.catalog.dropTempView(view)
 
 
 def show(step: str, run: LocalRun, cfg) -> None:
@@ -290,28 +321,6 @@ def test_metric_rejects_a_month_without_trips_or_amounts(spark, test_env):
         monthly_average(without_amount, cfg)
 
 
-def test_acceptance_histogram_ignores_superseded_versions(spark, test_env):
-    cfg = test_env.config("2023-01-01", "2023-02-01")
-    for amount in (10.0, 12.0):  # The second pass approves a correction.
-        jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", amount)], style="january")
-        test_env.write_manifest({"2023-01": jan})
-        run = run_locally(spark, cfg)
-    approved = approved_versions(expected_batches(cfg, load_manifest(cfg.manifest)))
-
-    reference = pyarrow_histogram(version_path(cfg.landing, *approved[0]))
-    assert reference == {"2023-01-05 10": 1}
-    assert spark_histogram(spark, run.bronze, "UTC")[JAN] == {"2023-01-05 10": 2}  # Both versions
-    previous = spark.conf.get("spark.sql.session.timeZone")
-    selected = run.bronze.where(version_filter(approved))
-    by_zone = {zone: spark_histogram(spark, selected, zone) for zone in ("America/New_York", "UTC")}
-    comparison = compare_histograms({JAN: reference}, by_zone)
-    assert [(c["session_time_zone"], c["differing_buckets"]) for c in comparison] == [
-        ("America/New_York", 0),
-        ("UTC", 0),
-    ]
-    assert spark.conf.get("spark.sql.session.timeZone") == previous
-
-
 def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
     """Counts and sums cannot see a $10 trip at 09:00 replaced by a copy of the $10 trip at 08:00."""
     cfg = test_env.config("2023-04-01", "2023-05-01")
@@ -357,6 +366,98 @@ def test_source_comparison_finds_a_truncated_passenger_count(spark, test_env):
     truncated = source.withColumn("passenger_count", F.lit(1).cast("bigint"))
     difference = multiset_difference(source, truncated)
     assert (difference["missing"], difference["unexpected"]) == (1, 1)
+
+
+def test_acceptance_passes_an_approved_change_and_finds_a_swapped_trip(spark, test_env, publish, monkeypatch):
+    """The job must not fail because totals moved after an approved correction."""
+    cfg = test_env.config("2023-03-01", "2023-06-01")
+    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
+    apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
+    may = test_env.source(
+        "2023-05", [trip("2023-05-01 08:00:00", 20.0), trip("2023-05-01 09:00:00", 20.0, passengers=0)]
+    )
+    test_env.write_manifest({"2023-03": mar, "2023-04": apr, "2023-05": may})
+    monkeypatch.setattr(
+        acceptance, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
+    )
+    by_hand = {
+        "file_rows": 5,
+        "period_rows": 5,
+        "march_in_april_file": 1,
+        "period_in_other_month_file": 1,
+        "average_of_monthly_totals": Decimal("40.00"),
+        "may_trips": 2,
+        "may_eligible": 1,
+        "may_coverage_pct": Decimal("50.00"),
+    }
+    monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
+
+    def accept(run: LocalRun, cfg=cfg) -> tuple[list[str], list[str]]:
+        output = test_env.base / "acceptance.json"
+        script = ROOT / "validation" / "check_acceptance.py"
+        argv = [str(script), "--root", str(ROOT), "--config", publish(cfg, run), "--output", str(output)]
+        monkeypatch.setattr(sys, "argv", argv)
+        try:
+            runpy.run_path(str(script), run_name="__main__")
+        except SystemExit as error:
+            assert "mismatched criteria" in str(error)
+        result = json.loads(output.read_text(encoding="utf-8"))
+        return result["mismatches"], [item["criterion"] for item in result["inconclusive"]]
+
+    average = "average of the five monthly totals (US$, 2 decimal places)"
+    assert accept(run_locally(spark, cfg)) == ([], ["replay"])
+
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
+    test_env.write_manifest({"2023-03": mar, "2023-04": apr, "2023-05": may})
+    corrected = run_locally(spark, cfg)
+    mismatches, inconclusive = accept(corrected)
+    assert mismatches == [] and average in inconclusive
+
+    # Replace the 09:00 trip with a copy of the 08:00 trip. Counts and totals stay the same.
+    first_of_may = F.to_date("tpep_pickup_datetime") == date(2023, 5, 1)
+    eight, nine = (first_of_may & (F.hour("tpep_pickup_datetime") == hour) for hour in (8, 9))
+    swapped = corrected.gold.where(~nine).unionByName(corrected.gold.where(eight))
+    mismatches, _ = accept(replace(corrected, gold=swapped))
+    assert mismatches == ["Gold rows = approved Parquet rows in the window, including repeated rows"]
+
+    # A shorter window drops March. That is not a correction.
+    shorter = replace(cfg, start=date(2023, 4, 1))
+    mismatches, _ = accept(run_locally(spark, shorter), shorter)
+    assert mismatches == ["no file covered by the references is missing from the approved list"]
+
+
+def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark, test_env, publish, capsys):
+    """TLC republishes April. The report keeps the approved version and must say so."""
+    cfg = test_env.config("2023-01-01", "2023-06-01")
+    files = {month: test_env.source(month, [trip(f"{month}-10 10:00:00", 40.0)]) for month in cfg.months()}
+    test_env.write_manifest(files)
+    approved_manifest = test_env.manifest.read_text(encoding="utf-8")
+    config = publish(cfg, run_locally(spark, cfg))
+
+    def report() -> str:
+        run_analysis.main(["--root", str(ROOT), "--config", config])
+        return capsys.readouterr().out
+
+    text = report()
+    assert "- **Last refresh**: 2026-12-18 10:03 UTC." in text
+    assert "Changed at the source" not in text and "Retained copy" not in text
+
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 42.0)])
+    with pytest.raises(PublicationBlocked, match="differs from approved"):
+        stage_approved_files(spark, cfg)
+    received = hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()
+    text = report()
+    assert f"- **Changed at the source**: staging rejected `{APR}` with SHA-256 `{received}` on " in text
+    assert "| 2023-04 | 1 | 40.00 |" in text
+
+    test_env.restore_manifest(approved_manifest, retained=("2023-04",))
+    assert f"- **Retained copy**: `{APR}` was not compared with the source." in report()
+
+    # The source serves the approved file again, so staging passes and the tables are refreshed.
+    test_env.restore_manifest(approved_manifest)
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
+    config = publish(cfg, run_locally(spark, cfg), refreshed=math.ceil(time.time()))
+    assert "Changed at the source" not in report()
 
 
 def test_rejection_log_is_append_only(spark, test_env):

@@ -7,7 +7,8 @@
 
 -- name: q1_monthly_totals
 -- Total per pickup month. Sums use DECIMAL(38,6) and keep negative and large amounts.
--- The per-trip figure uses only trips in that month. The last three columns show the tails.
+-- The per-trip figure uses only trips in that month. The last columns show the tails and the
+-- trips without a charge, which count in the denominator but add nothing to the sum.
 SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                        AS pickup_month,
        count(*)                                                            AS trips,
        sum(CAST(total_amount AS DECIMAL(38,6)))                            AS total_amount,
@@ -15,7 +16,8 @@ SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                        AS pi
        count_if(total_amount < 0)                                          AS negative_trips,
        coalesce(sum(CASE WHEN total_amount < 0
                          THEN CAST(total_amount AS DECIMAL(38,6)) END), 0) AS negative_sum,
-       max(CAST(total_amount AS DECIMAL(38,6)))                            AS max_total
+       max(CAST(total_amount AS DECIMAL(38,6)))                            AS max_total,
+       count_if(total_amount IS NULL)                                      AS missing_amounts
 FROM {gold}
 WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-01-01 00:00:00'
   AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'

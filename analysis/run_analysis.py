@@ -3,7 +3,7 @@
 import argparse
 import os
 import sys
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 MAY = (date(2023, 5, 1), date(2023, 6, 1))
 
@@ -54,15 +54,34 @@ def analyze(spark, cfg, sql_path, approved):
     from sdp.monitoring import require_approved_versions, require_completed_update
 
     datasets = (cfg.validation, cfg.gold)
-    update_id = require_completed_update(spark, cfg.publications, datasets)
+    update = require_completed_update(spark, cfg.publications, datasets)
     require_approved_versions(spark, cfg.validation, approved)
     gold = spark.sql(f"SELECT * FROM {cfg.gold}")
     results = run_queries(spark, sql_path, cfg.gold)
     checks = cross_check(results, gold, cfg)
     pickup_type = dict(gold.dtypes)["tpep_pickup_datetime"]
-    require_completed_update(spark, cfg.publications, datasets, expected_id=update_id)
-    provenance = f"SDP materialized view, update {update_id} visible before and after analysis"
-    return results, checks, provenance, pickup_type
+    require_completed_update(spark, cfg.publications, datasets, expected_id=update["id"])
+    return results, checks, update, pickup_type
+
+
+def title(cfg) -> str:
+    """Name the configured period, because every check also passes on a shorter one."""
+    last = cfg.end - timedelta(days=1)
+    return f"# NYC Yellow Taxi trips, {cfg.start:%B} to {last:%B %Y}"
+
+
+def utc(moment: datetime) -> str:
+    """PySpark returns a timestamp in the local time zone of the process, without saying so."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def source_notes(pending, retained: list[str]) -> list[str]:
+    """Tell the reader what the approved versions leave out."""
+    return [
+        f"- **Changed at the source**: staging rejected `{r['file_name']}` with SHA-256 `{r['sha256']}` on "
+        f"{utc(r['detected_at'])}. The manifest does not approve it, so this report does not include it."
+        for r in pending
+    ] + [f"- **Retained copy**: `{name}` was not compared with the source." for name in retained]
 
 
 def main(argv=None) -> None:
@@ -79,22 +98,24 @@ def main(argv=None) -> None:
     from report import render
 
     from sdp.config import approved_files, load_config, load_manifest
+    from sdp.monitoring import pending_versions
 
     spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config))
-    results, checks, provenance, pickup_type = analyze(
-        spark,
-        cfg,
-        os.path.join(args.root, "analysis", "answers.sql"),
-        approved_files(cfg, load_manifest(cfg.manifest)),
-    )
-    generated_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    manifest = load_manifest(cfg.manifest)
+    approved = approved_files(cfg, manifest)
+    sql_path = os.path.join(args.root, "analysis", "answers.sql")
+    results, checks, update, pickup_type = analyze(spark, cfg, sql_path, approved)
+    pending = pending_versions(spark, cfg.rejections, approved, update["started_at"])
+    retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
     md = [
-        "# NYC Yellow Taxi trips, January to May 2023",
+        title(cfg),
         "",
-        f"- **Source**: `{cfg.gold}` ({provenance}).",
+        f"- **Source**: `{cfg.gold}` (SDP materialized view, update {update['id']} visible before and after analysis).",
+        f"- **Last refresh**: {utc(update['ended_at'])}.",
+        *source_notes(pending, retained),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
-        f"- **Run**: {args.run_id or 'no identifier'}, generated at {generated_at}.",
+        f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
         f"- **Time**: month and hour follow the local pickup time in `tpep_pickup_datetime` (`{pickup_type}`).",
         "- **Fleet**: both analyses cover Yellow taxis only.",
         "",

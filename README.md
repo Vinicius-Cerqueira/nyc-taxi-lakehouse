@@ -48,7 +48,7 @@ Each module has one responsibility, and the transformations are functions from D
 | [bronze.py](src/sdp/bronze.py), [silver.py](src/sdp/silver.py), [gold.py](src/sdp/gold.py) | Hold the schema and transformation of one layer each. |
 | [quality.py](src/sdp/quality.py), [guards.py](src/sdp/guards.py) | Reconcile the layers and stop an invalid result. |
 | [pipeline.py](src/sdp/pipeline.py) | Declare the tables and connect the modules. |
-| [monitoring.py](src/sdp/monitoring.py) | Read the update status from the event log. |
+| [monitoring.py](src/sdp/monitoring.py) | Decide whether Gold can be reported and list source files that await a review. |
 
 ### What a consumer can rely on
 
@@ -58,11 +58,11 @@ Each module has one responsibility, and the transformations are functions from D
 | --- | --- | --- |
 | `VendorID` | `BIGINT` | Technology provider code. |
 | `passenger_count` | `BIGINT` | As recorded. `NULL` is missing, and zero can also mean missing. |
-| `total_amount` | `DOUBLE` | Charge in US dollars, including negative records. Cast to `DECIMAL` before summing. |
+| `total_amount` | `DOUBLE` | Charge in US dollars, including negative records. `NULL` would be a missing charge, and the current files have none. Cast to `DECIMAL` before summing. |
 | `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
 | `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
 
-Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [report job](analysis/run_analysis.py) checks that it is current. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
+Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [report job](analysis/run_analysis.py) checks that it holds the approved versions. The report also gives the time of the last refresh and names any source file that staging rejected since then. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
 
 ## What the data shows
 

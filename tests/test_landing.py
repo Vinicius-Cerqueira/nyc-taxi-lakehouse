@@ -13,7 +13,7 @@ from pyspark.sql import types as T
 
 import landing
 from sdp.bronze import RESCUED_COLUMN, plan_bronze_casts
-from sdp.config import PublicationBlocked
+from sdp.config import PublicationBlocked, load_manifest
 from sdp.versions import staged_versions
 
 
@@ -121,6 +121,43 @@ def test_restoring_the_manifest_recovers_from_an_incompatible_version(april):
     path.write_bytes(good_bytes)
     env.write_manifest({"2023-04": path})
     assert landing.stage_approved_files(None, cfg) == [good]
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"use_deprecated_int96_timestamps": True}], ids=["nanoseconds", "int96"]
+)
+def test_timestamp_that_bronze_cannot_load_is_never_staged(april, options):
+    """A newer PyArrow keeps nanoseconds by default. Spark would fail on every later refresh."""
+    env, path = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    table = pq.read_table(path)
+    fields = [f.with_type(pa.timestamp("ns")) if pa.types.is_timestamp(f.type) else f for f in table.schema]
+    pq.write_table(table.cast(pa.schema(fields)), path, **options)
+    env.write_manifest({"2023-04": path})  # Approve the unreadable file by mistake.
+    with pytest.raises(PublicationBlocked, match=r"type in tpep_pickup_datetime: timestamp\[ns\]"):
+        landing.stage_approved_files(None, cfg)
+    assert not staged_versions(cfg)
+
+
+def test_staging_does_not_rely_on_the_client_default_for_local_timestamps(april, monkeypatch):
+    """PySpark clients before 4.2 read a timestamp without a time zone as TIMESTAMP by default."""
+    env, _ = april
+    convert = landing.from_arrow_schema
+
+    def older_client(schema, prefer_timestamp_ntz=False):
+        return convert(schema, prefer_timestamp_ntz=prefer_timestamp_ntz)
+
+    monkeypatch.setattr(landing, "from_arrow_schema", older_client)
+    [staged] = landing.stage_approved_files(None, env.config("2023-04-01", "2023-05-01"))
+    assert staged.file_rows == 1
+
+
+def test_manifest_rejects_the_same_bytes_for_two_months(april):
+    """A copied entry would double one month, lose the other and still reconcile file by file."""
+    env, path = april
+    env.write_manifest({"2023-03": path, "2023-04": path})
+    with pytest.raises(ValueError, match="2023-04.parquet has the same SHA-256 as .*2023-03.parquet"):
+        load_manifest(env.manifest)
 
 
 @pytest.fixture
