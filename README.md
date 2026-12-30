@@ -1,5 +1,19 @@
 # NYC Taxi Lakehouse
 
+**Which shifts should a fleet operator study before moving taxis into Midtown Center?**
+
+On **107 of 108 weekdays** from January through May 2023, yellow taxi drop-offs outnumbered pickups in Midtown Center in the morning. Pickups outnumbered drop-offs that same evening.
+
+**Measure passenger waits and empty miles on weekday evenings first.** Compare weekends separately. Trip records alone cannot tell us whether moving taxis would help.
+
+[![Daily taxi flow reversals in Midtown Center: 107 of 108 weekdays and 14 of 43 weekend days in Jan–May 2023 (only May 29, Memorial Day, did not reverse), and 45 of 45 weekdays versus 13 of 17 weekend days in Dec 2024–Jan 2025.](docs/midtown-reversals.svg)](analysis/midtown.md#the-daily-evidence)
+
+In December 2024 alone, **8 of 9 weekend days** followed the pattern. Each event uses its own New York time in zone 161, 07:00–10:00 and 19:00–22:00, end times excluded. This exploratory DuckDB analysis reads the two samples separately from TLC files. The five-column Gold table omits zone IDs.
+
+[Check the counts and exceptions](analysis/midtown.md#the-daily-evidence) · [Read the SQL](analysis/midtown.sql) · [Reproduce locally](analysis/midtown.md#reproduce-the-counts) · [See why staging blocked January 2025](docs/operations.md#reproduce-the-schema-change)
+
+## Lakehouse design
+
 A **Spark Declarative Pipelines (SDP)** project on Databricks that turns five monthly NYC Yellow Taxi files into a queryable Delta Lake dataset. It covers **16,186,282 trips** with pickups from January through May 2023.
 
 **The problem.** Suppose TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current.
@@ -81,6 +95,7 @@ From the project root, use a Python 3.12 virtual environment. The report require
 ```bash
 python -m pip install duckdb==1.5.5
 python -m analysis.reproduce
+python -m analysis.midtown reference
 ```
 
 The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares all three tables against the [reference results](analysis/answers.md) at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.

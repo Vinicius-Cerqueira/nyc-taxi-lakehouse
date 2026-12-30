@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="236" viewBox="0 0 960 236" role="img" aria-labelledby="title desc">
+  <title id="title">Midtown Center daily taxi flow reversals: weekdays versus weekends</title>
+  <desc id="desc">Each bar is one calendar day in zone 161 (morning drop-off surplus 07:00-10:00 and evening pickup surplus 19:00-22:00, New York time). Jan-May 2023: 107 of 108 weekdays reversed (only May 29, Memorial Day, did not: +61 AM, +218 PM) versus 14 of 43 weekend days. Dec 2024-Jan 2025: 45 of 45 weekdays versus 13 of 17 weekend days (8 of 9 in December).</desc>
+  <rect width="960" height="236" rx="16" fill="#0e1e2c"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <path d="M626 24 L626 212" stroke="#2b3f52" stroke-width="1.5"/>
+    <rect fill="#ffcc4b" x="36" y="23" width="10" height="10" rx="2"/>
+    <text x="54" y="33" font-size="16" font-weight="700" fill="#ffcc4b" letter-spacing="1.3">MON–FRI · 1 BAR = 1 CALENDAR DAY</text>
+    <rect fill="#5be4c1" x="654" y="23" width="10" height="10" rx="2"/>
+    <text x="672" y="33" font-size="16" font-weight="700" fill="#5be4c1" letter-spacing="1.3">SAT–SUN</text>
+    <text x="36" y="64" font-size="17" font-weight="600" fill="#f7fafc">Jan–May 2023</text>
+    <text x="164" y="64" font-size="18" font-weight="700" fill="#ffcc4b">107 / 108</text>
+    <text x="262" y="64" font-size="15" fill="#c1ceda">median −752 AM, +805.5 PM</text>
+    <g id="ref-weekdays">
+      <rect x="36.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-02" data-reversal="true"><title>2023-01-02 · AM -51, PM +94</title></rect>
+      <rect x="41.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-03" data-reversal="true"><title>2023-01-03 · AM -780, PM +418</title></rect>
+      <rect x="46.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-04" data-reversal="true"><title>2023-01-04 · AM -851, PM +580</title></rect>
+      <rect x="51.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-05" data-reversal="true"><title>2023-01-05 · AM -849, PM +709</title></rect>
+      <rect x="56.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-06" data-reversal="true"><title>2023-01-06 · AM -573, PM +387</title></rect>
+      <rect x="61.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-09" data-reversal="true"><title>2023-01-09 · AM -775, PM +540</title></rect>
+      <rect x="66.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-10" data-reversal="true"><title>2023-01-10 · AM -953, PM +892</title></rect>
+      <rect x="71.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-11" data-reversal="true"><title>2023-01-11 · AM -911, PM +910</title></rect>
+      <rect x="76.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-12" data-reversal="true"><title>2023-01-12 · AM -998, PM +813</title></rect>
+      <rect x="81.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-13" data-reversal="true"><title>2023-01-13 · AM -529, PM +342</title></rect>
+      <rect x="86.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-16" data-reversal="true"><title>2023-01-16 · AM -77, PM +196</title></rect>
+      <rect x="91.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-17" data-reversal="true"><title>2023-01-17 · AM -867, PM +834</title></rect>
+      <rect x="96.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-18" data-reversal="true"><title>2023-01-18 · AM -896, PM +920</title></rect>
+      <rect x="101.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-19" data-reversal="true"><title>2023-01-19 · AM -971, PM +930</title></rect>
+      <rect x="106.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-20" data-reversal="true"><title>2023-01-20 · AM -542, PM +396</title></rect>
+      <rect x="111.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-23" data-reversal="true"><title>2023-01-23 · AM -890, PM +611</title></rect>
+      <rect x="116.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-24" data-reversal="true"><title>2023-01-24 · AM -914, PM +996</title></rect>
+      <rect x="121.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-25" data-reversal="true"><title>2023-01-25 · AM -940, PM +885</title></rect>
+      <rect x="126.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-26" data-reversal="true"><title>2023-01-26 · AM -945, PM +927</title></rect>
+      <rect x="131.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-27" data-reversal="true"><title>2023-01-27 · AM -540, PM +386</title></rect>
+      <rect x="136.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-30" data-reversal="true"><title>2023-01-30 · AM -821, PM +528</title></rect>
+      <rect x="141.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-01-31" data-reversal="true"><title>2023-01-31 · AM -1052, PM +1056</title></rect>
+      <rect x="146.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-01" data-reversal="true"><title>2023-02-01 · AM -910, PM +1117</title></rect>
+      <rect x="151.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-02" data-reversal="true"><title>2023-02-02 · AM -867, PM +966</title></rect>
+      <rect x="156.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-03" data-reversal="true"><title>2023-02-03 · AM -553, PM +468</title></rect>
+      <rect x="161.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-06" data-reversal="true"><title>2023-02-06 · AM -733, PM +674</title></rect>
+      <rect x="166.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-07" data-reversal="true"><title>2023-02-07 · AM -926, PM +1025</title></rect>
+      <rect x="171.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-08" data-reversal="true"><title>2023-02-08 · AM -881, PM +924</title></rect>
+      <rect x="176.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-09" data-reversal="true"><title>2023-02-09 · AM -867, PM +999</title></rect>
+      <rect x="181.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-10" data-reversal="true"><title>2023-02-10 · AM -506, PM +381</title></rect>
+      <rect x="186.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-13" data-reversal="true"><title>2023-02-13 · AM -767, PM +639</title></rect>
+      <rect x="191.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-14" data-reversal="true"><title>2023-02-14 · AM -823, PM +649</title></rect>
+      <rect x="196.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-15" data-reversal="true"><title>2023-02-15 · AM -802, PM +919</title></rect>
+      <rect x="201.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-16" data-reversal="true"><title>2023-02-16 · AM -816, PM +965</title></rect>
+      <rect x="206.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-17" data-reversal="true"><title>2023-02-17 · AM -527, PM +359</title></rect>
+      <rect x="211.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-20" data-reversal="true"><title>2023-02-20 · AM -32, PM +75</title></rect>
+      <rect x="216.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-21" data-reversal="true"><title>2023-02-21 · AM -753, PM +819</title></rect>
+      <rect x="221.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-22" data-reversal="true"><title>2023-02-22 · AM -775, PM +978</title></rect>
+      <rect x="226.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-23" data-reversal="true"><title>2023-02-23 · AM -772, PM +985</title></rect>
+      <rect x="231.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-24" data-reversal="true"><title>2023-02-24 · AM -526, PM +421</title></rect>
+      <rect x="236.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-27" data-reversal="true"><title>2023-02-27 · AM -713, PM +677</title></rect>
+      <rect x="241.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-02-28" data-reversal="true"><title>2023-02-28 · AM -803, PM +853</title></rect>
+      <rect x="246.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-01" data-reversal="true"><title>2023-03-01 · AM -822, PM +1130</title></rect>
+      <rect x="251.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-02" data-reversal="true"><title>2023-03-02 · AM -862, PM +949</title></rect>
+      <rect x="256.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-03" data-reversal="true"><title>2023-03-03 · AM -556, PM +407</title></rect>
+      <rect x="261.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-06" data-reversal="true"><title>2023-03-06 · AM -590, PM +598</title></rect>
+      <rect x="266.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-07" data-reversal="true"><title>2023-03-07 · AM -791, PM +1064</title></rect>
+      <rect x="271.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-08" data-reversal="true"><title>2023-03-08 · AM -773, PM +979</title></rect>
+      <rect x="276.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-09" data-reversal="true"><title>2023-03-09 · AM -792, PM +1069</title></rect>
+      <rect x="281.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-10" data-reversal="true"><title>2023-03-10 · AM -529, PM +544</title></rect>
+      <rect x="286.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-13" data-reversal="true"><title>2023-03-13 · AM -820, PM +839</title></rect>
+      <rect x="291.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-14" data-reversal="true"><title>2023-03-14 · AM -833, PM +941</title></rect>
+      <rect x="296.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-15" data-reversal="true"><title>2023-03-15 · AM -890, PM +1005</title></rect>
+      <rect x="301.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-16" data-reversal="true"><title>2023-03-16 · AM -829, PM +834</title></rect>
+      <rect x="306.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-17" data-reversal="true"><title>2023-03-17 · AM -373, PM +363</title></rect>
+      <rect x="311.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-20" data-reversal="true"><title>2023-03-20 · AM -621, PM +595</title></rect>
+      <rect x="316.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-21" data-reversal="true"><title>2023-03-21 · AM -762, PM +766</title></rect>
+      <rect x="321.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-22" data-reversal="true"><title>2023-03-22 · AM -760, PM +924</title></rect>
+      <rect x="326.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-23" data-reversal="true"><title>2023-03-23 · AM -680, PM +823</title></rect>
+      <rect x="331.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-24" data-reversal="true"><title>2023-03-24 · AM -361, PM +384</title></rect>
+      <rect x="336.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-27" data-reversal="true"><title>2023-03-27 · AM -618, PM +690</title></rect>
+      <rect x="341.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-28" data-reversal="true"><title>2023-03-28 · AM -643, PM +985</title></rect>
+      <rect x="346.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-29" data-reversal="true"><title>2023-03-29 · AM -677, PM +886</title></rect>
+      <rect x="351.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-30" data-reversal="true"><title>2023-03-30 · AM -740, PM +868</title></rect>
+      <rect x="356.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-03-31" data-reversal="true"><title>2023-03-31 · AM -421, PM +374</title></rect>
+      <rect x="361.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-03" data-reversal="true"><title>2023-04-03 · AM -677, PM +692</title></rect>
+      <rect x="366.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-04" data-reversal="true"><title>2023-04-04 · AM -654, PM +841</title></rect>
+      <rect x="371.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-05" data-reversal="true"><title>2023-04-05 · AM -701, PM +798</title></rect>
+      <rect x="376.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-06" data-reversal="true"><title>2023-04-06 · AM -540, PM +622</title></rect>
+      <rect x="381.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-07" data-reversal="true"><title>2023-04-07 · AM -204, PM +169</title></rect>
+      <rect x="386.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-10" data-reversal="true"><title>2023-04-10 · AM -554, PM +508</title></rect>
+      <rect x="391.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-11" data-reversal="true"><title>2023-04-11 · AM -627, PM +900</title></rect>
+      <rect x="396.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-12" data-reversal="true"><title>2023-04-12 · AM -704, PM +782</title></rect>
+      <rect x="401.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-13" data-reversal="true"><title>2023-04-13 · AM -679, PM +749</title></rect>
+      <rect x="406.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-14" data-reversal="true"><title>2023-04-14 · AM -431, PM +351</title></rect>
+      <rect x="411.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-17" data-reversal="true"><title>2023-04-17 · AM -653, PM +588</title></rect>
+      <rect x="416.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-18" data-reversal="true"><title>2023-04-18 · AM -764, PM +818</title></rect>
+      <rect x="421.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-19" data-reversal="true"><title>2023-04-19 · AM -761, PM +898</title></rect>
+      <rect x="426.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-20" data-reversal="true"><title>2023-04-20 · AM -763, PM +562</title></rect>
+      <rect x="431.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-21" data-reversal="true"><title>2023-04-21 · AM -404, PM +412</title></rect>
+      <rect x="436.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-24" data-reversal="true"><title>2023-04-24 · AM -647, PM +612</title></rect>
+      <rect x="441.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-25" data-reversal="true"><title>2023-04-25 · AM -750, PM +933</title></rect>
+      <rect x="446.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-26" data-reversal="true"><title>2023-04-26 · AM -824, PM +1035</title></rect>
+      <rect x="451.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-27" data-reversal="true"><title>2023-04-27 · AM -814, PM +862</title></rect>
+      <rect x="456.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-04-28" data-reversal="true"><title>2023-04-28 · AM -409, PM +388</title></rect>
+      <rect x="461.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-01" data-reversal="true"><title>2023-05-01 · AM -606, PM +571</title></rect>
+      <rect x="466.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-02" data-reversal="true"><title>2023-05-02 · AM -862, PM +948</title></rect>
+      <rect x="471.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-03" data-reversal="true"><title>2023-05-03 · AM -790, PM +1024</title></rect>
+      <rect x="476.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-04" data-reversal="true"><title>2023-05-04 · AM -891, PM +903</title></rect>
+      <rect x="481.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-05" data-reversal="true"><title>2023-05-05 · AM -486, PM +419</title></rect>
+      <rect x="486.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-08" data-reversal="true"><title>2023-05-08 · AM -643, PM +614</title></rect>
+      <rect x="491.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-09" data-reversal="true"><title>2023-05-09 · AM -778, PM +976</title></rect>
+      <rect x="496.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-10" data-reversal="true"><title>2023-05-10 · AM -751, PM +829</title></rect>
+      <rect x="501.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-11" data-reversal="true"><title>2023-05-11 · AM -788, PM +926</title></rect>
+      <rect x="506.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-12" data-reversal="true"><title>2023-05-12 · AM -402, PM +342</title></rect>
+      <rect x="511.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-15" data-reversal="true"><title>2023-05-15 · AM -708, PM +749</title></rect>
+      <rect x="516.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-16" data-reversal="true"><title>2023-05-16 · AM -782, PM +888</title></rect>
+      <rect x="521.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-17" data-reversal="true"><title>2023-05-17 · AM -819, PM +922</title></rect>
+      <rect x="526.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-18" data-reversal="true"><title>2023-05-18 · AM -809, PM +840</title></rect>
+      <rect x="531.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-19" data-reversal="true"><title>2023-05-19 · AM -434, PM +336</title></rect>
+      <rect x="536.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-22" data-reversal="true"><title>2023-05-22 · AM -664, PM +712</title></rect>
+      <rect x="541.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-23" data-reversal="true"><title>2023-05-23 · AM -728, PM +1073</title></rect>
+      <rect x="546.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-24" data-reversal="true"><title>2023-05-24 · AM -791, PM +866</title></rect>
+      <rect x="551.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-25" data-reversal="true"><title>2023-05-25 · AM -744, PM +750</title></rect>
+      <rect x="556.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-26" data-reversal="true"><title>2023-05-26 · AM -306, PM +193</title></rect>
+      <rect x="561.0" y="74" width="3.6" height="22" rx="1" fill="#0e1e2c" stroke="#ff7b72" stroke-width="1.5" data-date="2023-05-29" data-reversal="false"><title>2023-05-29 · AM +61, PM +218</title></rect>
+      <rect x="566.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-30" data-reversal="true"><title>2023-05-30 · AM -738, PM +707</title></rect>
+      <rect x="571.0" y="74" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2023-05-31" data-reversal="true"><title>2023-05-31 · AM -747, PM +885</title></rect>
+    </g>
+    <path d="M562.8 99 L562.8 111" stroke="#ff7b72" stroke-width="1.8"/>
+    <text x="566.8" y="125" font-size="14.5" font-weight="600" fill="#ffb4ae" text-anchor="end">May 29 (Memorial Day): +61 AM, +218 PM</text>
+    <text x="654" y="64" font-size="18" font-weight="700" fill="#5be4c1">14 / 43</text>
+    <text x="730" y="64" font-size="15" fill="#c1ceda">Jan 5/9 → May 1/8</text>
+    <g id="ref-weekends">
+      <rect x="654.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-01-01" data-reversal="false"><title>2023-01-01 · AM +19, PM +53</title></rect>
+      <rect x="659.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-01-07" data-reversal="true"><title>2023-01-07 · AM -20, PM +76</title></rect>
+      <rect x="664.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-01-08" data-reversal="false"><title>2023-01-08 · AM +5, PM +64</title></rect>
+      <rect x="669.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-01-14" data-reversal="true"><title>2023-01-14 · AM -45, PM +172</title></rect>
+      <rect x="674.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-01-15" data-reversal="false"><title>2023-01-15 · AM +27, PM +99</title></rect>
+      <rect x="679.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-01-21" data-reversal="true"><title>2023-01-21 · AM -61, PM +162</title></rect>
+      <rect x="684.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-01-22" data-reversal="false"><title>2023-01-22 · AM +6, PM +42</title></rect>
+      <rect x="689.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-01-28" data-reversal="true"><title>2023-01-28 · AM -34, PM +98</title></rect>
+      <rect x="694.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-01-29" data-reversal="true"><title>2023-01-29 · AM -10, PM +84</title></rect>
+      <rect x="699.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-02-04" data-reversal="true"><title>2023-02-04 · AM -55, PM +73</title></rect>
+      <rect x="704.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-05" data-reversal="false"><title>2023-02-05 · AM +5, PM +95</title></rect>
+      <rect x="709.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-02-11" data-reversal="true"><title>2023-02-11 · AM -5, PM +42</title></rect>
+      <rect x="714.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-12" data-reversal="false"><title>2023-02-12 · AM +11, PM +25</title></rect>
+      <rect x="719.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-18" data-reversal="false"><title>2023-02-18 · AM +19, PM +173</title></rect>
+      <rect x="724.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-19" data-reversal="false"><title>2023-02-19 · AM +61, PM +106</title></rect>
+      <rect x="729.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-25" data-reversal="false"><title>2023-02-25 · AM +11, PM +114</title></rect>
+      <rect x="734.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-02-26" data-reversal="false"><title>2023-02-26 · AM +20, PM +61</title></rect>
+      <rect x="739.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-03-04" data-reversal="true"><title>2023-03-04 · AM -16, PM +125</title></rect>
+      <rect x="744.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-03-05" data-reversal="false"><title>2023-03-05 · AM +75, PM +67</title></rect>
+      <rect x="749.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-03-11" data-reversal="true"><title>2023-03-11 · AM -11, PM +115</title></rect>
+      <rect x="754.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-03-12" data-reversal="false"><title>2023-03-12 · AM +14, PM +94</title></rect>
+      <rect x="759.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-03-18" data-reversal="false"><title>2023-03-18 · AM +4, PM +119</title></rect>
+      <rect x="764.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-03-19" data-reversal="false"><title>2023-03-19 · AM +72, PM +110</title></rect>
+      <rect x="769.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-03-25" data-reversal="true"><title>2023-03-25 · AM -45, PM +112</title></rect>
+      <rect x="774.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-03-26" data-reversal="false"><title>2023-03-26 · AM +43, PM +69</title></rect>
+      <rect x="779.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-01" data-reversal="false"><title>2023-04-01 · AM +10, PM +92</title></rect>
+      <rect x="784.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-02" data-reversal="false"><title>2023-04-02 · AM 0, PM +104</title></rect>
+      <rect x="789.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-04-08" data-reversal="true"><title>2023-04-08 · AM -7, PM +127</title></rect>
+      <rect x="794.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-04-09" data-reversal="true"><title>2023-04-09 · AM -82, PM +177</title></rect>
+      <rect x="799.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-15" data-reversal="false"><title>2023-04-15 · AM +5, PM +108</title></rect>
+      <rect x="804.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-16" data-reversal="false"><title>2023-04-16 · AM +18, PM +110</title></rect>
+      <rect x="809.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-04-22" data-reversal="true"><title>2023-04-22 · AM -3, PM +211</title></rect>
+      <rect x="814.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-23" data-reversal="false"><title>2023-04-23 · AM +49, PM +50</title></rect>
+      <rect x="819.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-29" data-reversal="false"><title>2023-04-29 · AM +28, PM +131</title></rect>
+      <rect x="824.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-04-30" data-reversal="false"><title>2023-04-30 · AM +65, PM +73</title></rect>
+      <rect x="829.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-06" data-reversal="false"><title>2023-05-06 · AM +44, PM -15</title></rect>
+      <rect x="834.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-07" data-reversal="false"><title>2023-05-07 · AM +11, PM +136</title></rect>
+      <rect x="839.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-13" data-reversal="false"><title>2023-05-13 · AM +9, PM +125</title></rect>
+      <rect x="844.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-14" data-reversal="false"><title>2023-05-14 · AM +17, PM +239</title></rect>
+      <rect x="849.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-20" data-reversal="false"><title>2023-05-20 · AM +29, PM +211</title></rect>
+      <rect x="854.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-21" data-reversal="false"><title>2023-05-21 · AM +17, PM +133</title></rect>
+      <rect x="859.0" y="74" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2023-05-27" data-reversal="true"><title>2023-05-27 · AM -43, PM +103</title></rect>
+      <rect x="864.0" y="74" width="3.6" height="22" rx="1" fill="#22384a" data-date="2023-05-28" data-reversal="false"><title>2023-05-28 · AM +29, PM +135</title></rect>
+    </g>
+    <text x="36" y="155" font-size="17" font-weight="600" fill="#f7fafc">Dec 2024–Jan 2025</text>
+    <text x="206" y="155" font-size="18" font-weight="700" fill="#ffcc4b">45 / 45</text>
+    <text x="284" y="155" font-size="15" fill="#c1ceda">median −756 AM, +775 PM</text>
+    <g id="pilot-weekdays">
+      <rect x="36.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-02" data-reversal="true"><title>2024-12-02 · AM -685, PM +873</title></rect>
+      <rect x="41.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-03" data-reversal="true"><title>2024-12-03 · AM -867, PM +1251</title></rect>
+      <rect x="46.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-04" data-reversal="true"><title>2024-12-04 · AM -844, PM +628</title></rect>
+      <rect x="51.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-05" data-reversal="true"><title>2024-12-05 · AM -858, PM +775</title></rect>
+      <rect x="56.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-06" data-reversal="true"><title>2024-12-06 · AM -593, PM +414</title></rect>
+      <rect x="61.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-09" data-reversal="true"><title>2024-12-09 · AM -770, PM +1062</title></rect>
+      <rect x="66.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-10" data-reversal="true"><title>2024-12-10 · AM -828, PM +777</title></rect>
+      <rect x="71.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-11" data-reversal="true"><title>2024-12-11 · AM -892, PM +592</title></rect>
+      <rect x="76.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-12" data-reversal="true"><title>2024-12-12 · AM -912, PM +363</title></rect>
+      <rect x="81.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-13" data-reversal="true"><title>2024-12-13 · AM -620, PM +371</title></rect>
+      <rect x="86.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-16" data-reversal="true"><title>2024-12-16 · AM -848, PM +1030</title></rect>
+      <rect x="91.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-17" data-reversal="true"><title>2024-12-17 · AM -853, PM +1162</title></rect>
+      <rect x="96.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-18" data-reversal="true"><title>2024-12-18 · AM -811, PM +936</title></rect>
+      <rect x="101.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-19" data-reversal="true"><title>2024-12-19 · AM -838, PM +976</title></rect>
+      <rect x="106.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-20" data-reversal="true"><title>2024-12-20 · AM -486, PM +454</title></rect>
+      <rect x="111.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-23" data-reversal="true"><title>2024-12-23 · AM -274, PM +399</title></rect>
+      <rect x="116.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-24" data-reversal="true"><title>2024-12-24 · AM -216, PM +173</title></rect>
+      <rect x="121.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-25" data-reversal="true"><title>2024-12-25 · AM -50, PM +112</title></rect>
+      <rect x="126.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-26" data-reversal="true"><title>2024-12-26 · AM -118, PM +300</title></rect>
+      <rect x="131.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-27" data-reversal="true"><title>2024-12-27 · AM -122, PM +230</title></rect>
+      <rect x="136.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-30" data-reversal="true"><title>2024-12-30 · AM -202, PM +190</title></rect>
+      <rect x="141.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2024-12-31" data-reversal="true"><title>2024-12-31 · AM -116, PM +121</title></rect>
+      <rect x="146.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-01" data-reversal="true"><title>2025-01-01 · AM -31, PM +159</title></rect>
+      <rect x="151.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-02" data-reversal="true"><title>2025-01-02 · AM -307, PM +252</title></rect>
+      <rect x="156.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-03" data-reversal="true"><title>2025-01-03 · AM -214, PM +213</title></rect>
+      <rect x="161.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-06" data-reversal="true"><title>2025-01-06 · AM -604, PM +709</title></rect>
+      <rect x="166.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-07" data-reversal="true"><title>2025-01-07 · AM -743, PM +1285</title></rect>
+      <rect x="171.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-08" data-reversal="true"><title>2025-01-08 · AM -868, PM +1410</title></rect>
+      <rect x="176.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-09" data-reversal="true"><title>2025-01-09 · AM -802, PM +1254</title></rect>
+      <rect x="181.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-10" data-reversal="true"><title>2025-01-10 · AM -620, PM +428</title></rect>
+      <rect x="186.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-13" data-reversal="true"><title>2025-01-13 · AM -756, PM +1001</title></rect>
+      <rect x="191.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-14" data-reversal="true"><title>2025-01-14 · AM -825, PM +1350</title></rect>
+      <rect x="196.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-15" data-reversal="true"><title>2025-01-15 · AM -1151, PM +1569</title></rect>
+      <rect x="201.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-16" data-reversal="true"><title>2025-01-16 · AM -994, PM +1418</title></rect>
+      <rect x="206.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-17" data-reversal="true"><title>2025-01-17 · AM -708, PM +282</title></rect>
+      <rect x="211.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-20" data-reversal="true"><title>2025-01-20 · AM -98, PM +226</title></rect>
+      <rect x="216.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-21" data-reversal="true"><title>2025-01-21 · AM -1080, PM +1536</title></rect>
+      <rect x="221.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-22" data-reversal="true"><title>2025-01-22 · AM -1118, PM +1728</title></rect>
+      <rect x="226.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-23" data-reversal="true"><title>2025-01-23 · AM -1003, PM +1640</title></rect>
+      <rect x="231.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-24" data-reversal="true"><title>2025-01-24 · AM -638, PM +501</title></rect>
+      <rect x="236.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-27" data-reversal="true"><title>2025-01-27 · AM -756, PM +1096</title></rect>
+      <rect x="241.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-28" data-reversal="true"><title>2025-01-28 · AM -890, PM +1546</title></rect>
+      <rect x="246.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-29" data-reversal="true"><title>2025-01-29 · AM -737, PM +1419</title></rect>
+      <rect x="251.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-30" data-reversal="true"><title>2025-01-30 · AM -968, PM +1485</title></rect>
+      <rect x="256.0" y="165" width="3.6" height="22" rx="1" fill="#ffcc4b" data-date="2025-01-31" data-reversal="true"><title>2025-01-31 · AM -602, PM +484</title></rect>
+    </g>
+    <text x="654" y="155" font-size="18" font-weight="700" fill="#5be4c1">13 / 17</text>
+    <text x="730" y="155" font-size="15" fill="#c1ceda">Dec 8/9 · Jan 5/8</text>
+    <g id="pilot-weekends">
+      <rect x="654.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-01" data-reversal="true"><title>2024-12-01 · AM -12, PM +220</title></rect>
+      <rect x="659.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-07" data-reversal="true"><title>2024-12-07 · AM -86, PM +56</title></rect>
+      <rect x="664.0" y="165" width="3.6" height="22" rx="1" fill="#22384a" data-date="2024-12-08" data-reversal="false"><title>2024-12-08 · AM +43, PM +145</title></rect>
+      <rect x="669.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-14" data-reversal="true"><title>2024-12-14 · AM -36, PM +79</title></rect>
+      <rect x="674.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-15" data-reversal="true"><title>2024-12-15 · AM -73, PM +134</title></rect>
+      <rect x="679.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-21" data-reversal="true"><title>2024-12-21 · AM -50, PM +145</title></rect>
+      <rect x="684.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-22" data-reversal="true"><title>2024-12-22 · AM -58, PM +182</title></rect>
+      <rect x="689.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-28" data-reversal="true"><title>2024-12-28 · AM -63, PM +220</title></rect>
+      <rect x="694.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2024-12-29" data-reversal="true"><title>2024-12-29 · AM -47, PM +68</title></rect>
+      <rect x="699.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2025-01-04" data-reversal="true"><title>2025-01-04 · AM -9, PM +258</title></rect>
+      <rect x="704.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2025-01-05" data-reversal="true"><title>2025-01-05 · AM -25, PM +214</title></rect>
+      <rect x="709.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2025-01-11" data-reversal="true"><title>2025-01-11 · AM -20, PM +163</title></rect>
+      <rect x="714.0" y="165" width="3.6" height="22" rx="1" fill="#22384a" data-date="2025-01-12" data-reversal="false"><title>2025-01-12 · AM +28, PM +87</title></rect>
+      <rect x="719.0" y="165" width="3.6" height="22" rx="1" fill="#22384a" data-date="2025-01-18" data-reversal="false"><title>2025-01-18 · AM 0, PM +105</title></rect>
+      <rect x="724.0" y="165" width="3.6" height="22" rx="1" fill="#22384a" data-date="2025-01-19" data-reversal="false"><title>2025-01-19 · AM +43, PM +174</title></rect>
+      <rect x="729.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2025-01-25" data-reversal="true"><title>2025-01-25 · AM -44, PM +127</title></rect>
+      <rect x="734.0" y="165" width="3.6" height="22" rx="1" fill="#5be4c1" data-date="2025-01-26" data-reversal="true"><title>2025-01-26 · AM -11, PM +92</title></rect>
+    </g>
+    <text x="36" y="215" font-size="14.5" fill="#a8bac9">Zone 161 · Reversal = balance &lt; 0 in 07:00–10:00 and &gt; 0 in 19:00–22:00 NY time · Outlined/dark bar = non-reversal</text>
+  </g>
+</svg>
