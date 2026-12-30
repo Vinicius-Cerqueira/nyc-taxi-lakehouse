@@ -1,5 +1,5 @@
 # Local checks only. No secrets, Databricks workspace or TLC download.
-# The end-to-end pipeline tests and the real-file snapshot test skip here.
+# The end-to-end pipeline tests and the real-file snapshot tests skip here.
 name: checks
 
 on:

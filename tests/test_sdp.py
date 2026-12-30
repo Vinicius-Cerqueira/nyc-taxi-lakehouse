@@ -73,7 +73,7 @@ def test_normalization_yields_the_bronze_contract(spark, test_env, style):
         ],
         style=style,
     )
-    source = spark.read.parquet(str(path))
+    source = spark.read.parquet(str(path)).drop("trip_distance")
     file_name = f"yellow_tripdata_{month}.parquet"
 
     bronze = normalize_stream(source, file_name, NO_HASH)

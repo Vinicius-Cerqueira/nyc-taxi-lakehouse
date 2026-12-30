@@ -12,7 +12,7 @@ from conftest import trip
 from pyspark.sql import types as T
 
 import landing
-from sdp.bronze import RESCUED_COLUMN, plan_bronze_casts
+from sdp.bronze import BRONZE_COLUMNS, RESCUED_COLUMN, plan_bronze_casts
 from sdp.config import PublicationBlocked, load_manifest
 from sdp.versions import staged_versions
 
@@ -121,6 +121,54 @@ def test_restoring_the_manifest_recovers_from_an_incompatible_version(april):
     path.write_bytes(good_bytes)
     env.write_manifest({"2023-04": path})
     assert landing.stage_approved_files(None, cfg) == [good]
+
+
+@pytest.mark.parametrize("column", BRONZE_COLUMNS)
+def test_file_that_lost_a_known_column_is_never_staged(april, column):
+    """Bronze would fill the column with NULL, as if TLC had recorded no value."""
+    env, path = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    table = pq.read_table(path)
+    [name] = [name for name in table.column_names if name.lower() == column.lower()]
+    pq.write_table(table.drop_columns([name]), path)
+    env.write_manifest({"2023-04": path})  # Approve the incomplete file by mistake.
+    with pytest.raises(PublicationBlocked, match=f"2023-04.parquet: missing required column: {column}$"):
+        landing.stage_approved_files(None, cfg)
+    assert not staged_versions(cfg)
+    assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+
+def test_incomplete_replacement_reports_all_missing_columns_and_keeps_the_old_version(april):
+    env, path = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    original = env.manifest.read_text(encoding="utf-8")
+    [good] = landing.stage_approved_files(None, cfg)
+
+    # A correction under the same name loses a Gold column and a Bronze-only column.
+    pq.write_table(pq.read_table(path).drop_columns(["VendorID", "trip_distance"]), path)
+    env.write_manifest({"2023-04": path})
+    with pytest.raises(PublicationBlocked) as error:
+        landing.stage_approved_files(None, cfg)
+    for name in ("VendorID", "trip_distance"):
+        assert f"missing required column: {name}" in str(error.value)
+    assert [v.sha256 for v in staged_versions(cfg)] == [good.sha256]
+    assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+    env.restore_manifest(original, retained=("2023-04",))
+    assert landing.stage_approved_files(None, cfg) == [good]
+
+
+def test_january_2025_stops_at_the_column_that_bronze_does_not_know(tmp_path):
+    """TLC added cbd_congestion_fee in January 2025. Staging names it instead of dropping it."""
+    env = Environment(tmp_path, "default", "local")
+    cfg = env.config("2024-12-01", "2025-02-01")
+    december = env.source("2024-12", [trip("2024-12-31 23:59:59", 10.0)])
+    january = env.source("2025-01", [trip("2025-01-01 00:00:00", 20.0)], style="2025")
+    env.write_manifest({"2024-12": december, "2025-01": january})
+    with pytest.raises(PublicationBlocked) as blocked:
+        landing.stage_approved_files(None, cfg)
+    assert blocked.value.reasons == ["yellow_tripdata_2025-01.parquet: unexpected column: cbd_congestion_fee"]
+    assert [version.file_name for version in staged_versions(cfg)] == ["yellow_tripdata_2024-12.parquet"]
 
 
 @pytest.mark.parametrize(

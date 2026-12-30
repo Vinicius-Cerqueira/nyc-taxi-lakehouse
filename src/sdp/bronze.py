@@ -38,6 +38,7 @@ BRONZE_COLUMNS: dict[str, str] = {
     "congestion_surcharge": "DOUBLE",
     "airport_fee": "DOUBLE",
 }
+# No version loads without these. Staging requires every column, but only in files it has not stored yet.
 REQUIRED_COLUMNS = [
     "VendorID",
     "passenger_count",
@@ -65,7 +66,9 @@ class BronzeCast:
     check_precision: bool  # Check the exact integer range before casting to DOUBLE.
 
 
-def plan_bronze_casts(schema: T.StructType, ignore: tuple[str, ...] = ()) -> list[BronzeCast]:
+def plan_bronze_casts(
+    schema: T.StructType, ignore: tuple[str, ...] = (), *, require_all_columns: bool = False
+) -> list[BronzeCast]:
     """Plan compatible casts from schema metadata alone.
 
     Reject unexpected fields, missing required fields, case collisions, timestamps with
@@ -81,7 +84,8 @@ def plan_bronze_casts(schema: T.StructType, ignore: tuple[str, ...] = ()) -> lis
 
     allowed = {c.lower() for c in BRONZE_COLUMNS}
     reasons = [f"unexpected column: {c.name}" for k, c in by_name.items() if k not in allowed]
-    reasons += [f"missing required column: {c}" for c in REQUIRED_COLUMNS if c.lower() not in by_name]
+    required = BRONZE_COLUMNS if require_all_columns else REQUIRED_COLUMNS
+    reasons += [f"missing required column: {c}" for c in required if c.lower() not in by_name]
 
     plan = []
     for name, data_type in BRONZE_COLUMNS.items():
