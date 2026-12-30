@@ -2,13 +2,13 @@
 
 **Which shifts should a fleet operator study before moving taxis into Midtown Center?**
 
-On **107 of 108 weekdays** from January through May 2023, yellow taxi drop-offs outnumbered pickups in Midtown Center in the morning. Pickups outnumbered drop-offs that same evening.
+On **107 of 108 weekdays** from January through May 2023, yellow taxi drop-offs outnumbered pickups in Midtown Center in the morning. Pickups outnumbered drop-offs that same evening. The pattern held on **42 of 43 weekdays** in May and June 2026.
 
 **Measure passenger waits and empty miles on weekday evenings first.** Compare weekends separately. Trip records alone cannot tell us whether moving taxis would help.
 
-[![Daily taxi flow reversals in Midtown Center: 107 of 108 weekdays and 14 of 43 weekend days in Jan–May 2023 (only May 29, Memorial Day, did not reverse), and 45 of 45 weekdays versus 13 of 17 weekend days in Dec 2024–Jan 2025.](docs/midtown-reversals.svg)](analysis/midtown.md#the-daily-evidence)
+[![Days when the taxi flow reversed in Midtown Center. January to May 2023: 107 of 108 weekdays and 14 of 43 weekend days. December 2024 and January 2025: 45 of 45 weekdays and 13 of 17 weekend days. May and June 2026: 42 of 43 weekdays and 11 of 18 weekend days. The only weekday exceptions were Memorial Day in 2023 and in 2026.](docs/midtown-reversals.svg)](analysis/midtown.md#the-daily-evidence)
 
-In December 2024 alone, **8 of 9 weekend days** followed the pattern. Each event uses its own New York time in zone 161, 07:00–10:00 and 19:00–22:00, end times excluded. This exploratory DuckDB analysis reads the two samples separately from TLC files. The five-column Gold table omits zone IDs.
+Weekends vary too much for one rule. Each event uses its own New York time in zone 161, 07:00–10:00 and 19:00–22:00, end times excluded. This exploratory DuckDB analysis reads the three samples separately from TLC files. The five-column Gold table omits zone IDs.
 
 [Check the counts and exceptions](analysis/midtown.md#the-daily-evidence) · [Read the SQL](analysis/midtown.sql) · [Reproduce locally](analysis/midtown.md#reproduce-the-counts) · [See why staging blocked January 2025](docs/operations.md#reproduce-the-schema-change)
 
