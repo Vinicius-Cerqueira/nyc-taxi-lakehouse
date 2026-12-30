@@ -2,7 +2,7 @@
 
 A **Spark Declarative Pipelines (SDP)** project on Databricks that turns five monthly NYC Yellow Taxi files into a queryable Delta Lake dataset. It covers **16,186,282 trips** with pickups from January through May 2023.
 
-**The problem.** TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current.
+**The problem.** Suppose TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current.
 
 **The decision.** The unit of replacement is a reviewed file version, identified by its SHA-256. Trips are never deduplicated, and each one counts in its local pickup month.
 
@@ -22,7 +22,7 @@ The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TL
 
 | Layer | Responsibility | Failure or replay behavior |
 | --- | --- | --- |
-| Landing | Store each approved file under its name and content hash. | A hash mismatch or incompatible schema stops staging before the file is stored. |
+| Landing | Store each approved file under its name and content hash. | New versions must include all 19 source columns. See [why January 2025 is blocked](docs/operations.md#reproduce-the-schema-change) and [how historical replay works](docs/operations.md#source-schema-and-replay). |
 | Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
 | Silver | Select the [approved versions](config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
 | Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/quality.py) before releasing the result. |
@@ -62,7 +62,7 @@ Each module has one responsibility, and the transformations are functions from D
 | `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
 | `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
 
-Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check that it holds the approved versions. The report also gives the time of the last refresh and names any source file that staging rejected since then. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
+Identical rows are legitimate. After a failed refresh, we expect direct queries to return the last published Gold. This version still needs a Databricks run to confirm that behavior. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
 
 ## What the data shows
 

@@ -101,11 +101,13 @@ def trip(pickup: str, total: float, passengers=1, vendor=1, ratecode=1, airport_
         "tpep_pickup_datetime": start,
         "tpep_dropoff_datetime": start + timedelta(minutes=10),
         "passenger_count": passengers,
+        "trip_distance": 1.5,
         "RatecodeID": ratecode,
         "PULocationID": 161,
         "DOLocationID": 236,
         "payment_type": 1,
         "total_amount": total,
+        "congestion_surcharge": 2.5,
         "airport_fee": airport_fee,  # Spelling depends on the source month.
     }
 
@@ -113,17 +115,29 @@ def trip(pickup: str, total: float, passengers=1, vendor=1, ratecode=1, airport_
 # Mirror January and the later physical schemas, including airport fee capitalization.
 
 _TS = pa.timestamp("us")  # Local timestamps without time zone
+_CHARGES = [
+    ("fare_amount", pa.float64()),
+    ("extra", pa.float64()),
+    ("mta_tax", pa.float64()),
+    ("tip_amount", pa.float64()),
+    ("tolls_amount", pa.float64()),
+    ("improvement_surcharge", pa.float64()),
+    ("total_amount", pa.float64()),
+    ("congestion_surcharge", pa.float64()),
+]
 SOURCE_SCHEMAS = {
     "january": [
         ("VendorID", pa.int64()),
         ("tpep_pickup_datetime", _TS),
         ("tpep_dropoff_datetime", _TS),
         ("passenger_count", pa.float64()),
+        ("trip_distance", pa.float64()),
         ("RatecodeID", pa.float64()),
+        ("store_and_fwd_flag", pa.string()),
         ("PULocationID", pa.int64()),
         ("DOLocationID", pa.int64()),
         ("payment_type", pa.int64()),
-        ("total_amount", pa.float64()),
+        *_CHARGES,
         ("airport_fee", pa.float64()),
     ],
     "standard": [
@@ -131,14 +145,18 @@ SOURCE_SCHEMAS = {
         ("tpep_pickup_datetime", _TS),
         ("tpep_dropoff_datetime", _TS),
         ("passenger_count", pa.int64()),
+        ("trip_distance", pa.float64()),
         ("RatecodeID", pa.int64()),
+        ("store_and_fwd_flag", pa.large_string()),
         ("PULocationID", pa.int32()),
         ("DOLocationID", pa.int32()),
         ("payment_type", pa.int64()),
-        ("total_amount", pa.float64()),
+        *_CHARGES,
         ("Airport_fee", pa.float64()),
     ],
 }
+# TLC added a column to the same layout in January 2025.
+SOURCE_SCHEMAS["2025"] = [*SOURCE_SCHEMAS["standard"], ("cbd_congestion_fee", pa.float64())]
 
 
 @dataclass
@@ -168,7 +186,9 @@ class TestEnvironment:
         )
 
     def source(self, month: str, rows: list[dict], style: str = "standard") -> Path:
-        """Write a synthetic monthly Parquet file using the corresponding source schema."""
+        """Write a synthetic monthly Parquet file using the corresponding source schema.
+
+        Columns that trip() leaves out are present and NULL."""
         fields = SOURCE_SCHEMAS[style]
         names = [n for n, _ in fields]
         data = {n: [row.get("airport_fee" if n == "Airport_fee" else n) for row in rows] for n in names}
