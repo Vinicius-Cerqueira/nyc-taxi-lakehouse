@@ -92,4 +92,4 @@ SQL and PySpark use the same input rows. For passenger averages, daily volume an
 - [OK] Counts, passengers per trip, daily volume and coverage per hour in May
 - [OK] May daily volume and passenger average counting zeros
 
-The [acceptance checks](../validation/check_acceptance.py) cover the primary metrics. The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures.
+For the original five files, the [acceptance checks](../validation/check_acceptance.py) compare the primary metrics with fixed values. The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures.

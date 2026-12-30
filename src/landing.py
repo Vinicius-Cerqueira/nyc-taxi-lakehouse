@@ -12,6 +12,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -113,10 +114,20 @@ def reuse_retained_version(entry: ManifestEntry, landing: str) -> StagedFile | R
 def readable_rows(entry: ManifestEntry, path: str | Path) -> int | Rejection:
     """Return the footer row count if Bronze can read the schema."""
     metadata = pq.read_metadata(path)
+    schema = metadata.schema.to_arrow_schema()
+    # Spark cannot read nanoseconds and reads INT96 as an instant. PyArrow reports both as ns.
+    reasons = [
+        f"unsupported type in {field.name}: {field.type}"
+        for field in schema
+        if pa.types.is_timestamp(field.type) and field.type.unit == "ns"
+    ]
     try:
-        plan_bronze_casts(from_arrow_schema(metadata.schema.to_arrow_schema()))
+        # Clients before Spark 4.2 read timestamps without a time zone as TIMESTAMP by default.
+        plan_bronze_casts(from_arrow_schema(schema, prefer_timestamp_ntz=True))
     except PublicationBlocked as error:
-        return Rejection(f"{entry.file_name}: {'; '.join(error.reasons)}")
+        reasons += error.reasons
+    if reasons:
+        return Rejection(f"{entry.file_name}: {'; '.join(reasons)}")
     return metadata.num_rows
 
 

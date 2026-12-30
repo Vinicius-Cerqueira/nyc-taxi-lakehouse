@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -9,9 +10,10 @@ from pathlib import Path
 
 import pytest
 import report
-from run_analysis import cross_check, run_queries
+from answers import require_period
+from run_analysis import cross_check, run_queries, utc
 
-from sdp.config import Config
+from sdp.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -158,6 +160,23 @@ def test_checks_compare_nulls_explicitly():
     assert not report.hourly_results_match({8: dict(HOUR_08, recorded_passengers_per_day=0)}, expected)
     assert report.format_average(None) == report.NO_OBSERVATIONS
     assert report.format_hour_row(HOUR_08) == ROW_08
+
+
+def test_project_window_is_the_period_of_the_answers():
+    """Another month in config/sdp.json also needs new dates in the SQL and a decision about May."""
+    require_period(load_config(ROOT / "config" / "sdp.json"))
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows cannot change the time zone of a process")
+def test_report_times_are_converted_to_utc(monkeypatch):
+    """A machine in UTC, such as a CI runner, would hide a missing conversion."""
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        assert utc(datetime(2026, 12, 18, 5, 3)) == "2026-12-18 10:03 UTC"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_coverage_range_shows_ties():

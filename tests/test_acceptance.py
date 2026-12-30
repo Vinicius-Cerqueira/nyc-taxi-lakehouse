@@ -71,6 +71,21 @@ def test_acceptance_script_ends_with_finish():
     assert "json.dump" not in calls and "open" not in calls
 
 
+@pytest.mark.parametrize(
+    "same_versions, observed, mismatches, inconclusive",
+    [(True, 5, [], 0), (True, 6, ["rows"], 0), (False, 6, [], 1)],
+    ids=["match", "mismatch", "other_versions"],
+)
+def test_fixed_reference_applies_only_to_the_versions_it_was_computed_on(
+    same_versions, observed, mismatches, inconclusive
+):
+    """An approved correction may change a total. A different total on the same bytes is a defect."""
+    report = AcceptanceReport()
+    report.check_reference("rows", 5, observed, same_versions)
+    assert report.mismatches() == mismatches
+    assert len(report.result["inconclusive"]) == inconclusive
+
+
 # Selecting runs for idempotency checks
 
 A, B = "bronze_2023_01_aaaaaaaaaaaa_1", "bronze_2023_01_bbbbbbbbbbbb_2"

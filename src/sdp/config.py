@@ -91,9 +91,9 @@ def load_config(path: str | Path, root: str | Path | None = None) -> Config:
 
 
 def load_manifest(path: str | Path) -> list[ManifestEntry]:
-    """Reject malformed entries and duplicate file names before processing any files."""
+    """Reject malformed entries and repeated names or approved bytes before processing any files."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    entries, seen = [], set()
+    entries, seen, approved = [], set(), {}
     for item in data["files"]:
         entry = ManifestEntry(
             file_name=item["file_name"],
@@ -111,6 +111,10 @@ def load_manifest(path: str | Path) -> list[ManifestEntry]:
             raise ValueError(f"Invalid status in the manifest for {entry.file_name}: {entry.status}")
         if not isinstance(entry.use_retained_copy, bool):
             raise ValueError(f"use_retained_copy must be true or false for {entry.file_name}")
+        if entry.approved:
+            other = approved.setdefault(entry.sha256, entry.file_name)
+            if other != entry.file_name:
+                raise ValueError(f"{entry.file_name} has the same SHA-256 as {other}")
         seen.add(entry.file_name)
         entries.append(entry)
     return entries

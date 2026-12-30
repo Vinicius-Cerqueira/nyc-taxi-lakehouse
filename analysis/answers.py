@@ -16,6 +16,20 @@ from sdp.config import Config, PublicationBlocked
 from sdp.quality import SUM_TYPE
 from sdp.silver import pickup_between, pickup_window
 
+# The dates in answers.sql. Q1 averages these five months, and Q2 covers the last one.
+PERIOD = (date(2023, 1, 1), date(2023, 6, 1))
+
+
+def require_period(cfg: Config) -> None:
+    """Block any other window, because the queries would still answer for this one."""
+    if (cfg.start, cfg.end) != PERIOD:
+        raise PublicationBlocked(
+            [
+                f"the configured window is {cfg.start} to {cfg.end} (end excluded), "
+                f"but the answers cover {PERIOD[0]} to {PERIOD[1]}"
+            ]
+        )
+
 
 def monthly_metrics(gold: DataFrame, cfg: Config) -> dict[str, dict]:
     """Use one aggregation for the fleet total and the mean charge per trip in each month."""

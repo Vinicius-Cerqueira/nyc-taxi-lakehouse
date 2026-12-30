@@ -62,6 +62,35 @@ def spark():
     return configure_spark_with_delta_pip(builder).getOrCreate()
 
 
+# Simulated pipeline event log
+
+EVENTS_VIEW = """
+    SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
+           timestamp_seconds(ts) AS timestamp, level, event_type,
+           to_json(named_struct('update_progress', named_struct('state', state),
+                                'flow_progress', named_struct('status', status))) AS details
+    FROM VALUES {rows} AS events(id, ts, level, event_type, state, flow, status)
+"""
+
+
+@pytest.fixture
+def event_log(spark):
+    """Expose rows of (id, ts, level, event_type, state, flow, status) as a published event log.
+
+    ts is in seconds since 1970, in UTC."""
+    name = "events_" + uuid.uuid4().hex
+
+    def create(*rows):
+        literals = ", ".join(
+            "(" + ", ".join("NULL" if v is None else repr(v) for v in row) + ")" for row in rows
+        )
+        spark.sql(EVENTS_VIEW.format(rows=literals)).createOrReplaceTempView(name)
+        return name
+
+    yield create
+    spark.catalog.dropTempView(name)
+
+
 # Test data
 
 
@@ -163,7 +192,7 @@ class TestEnvironment:
                         "status": status,
                     }
                 )
-        self.manifest.write_text(json.dumps({"format_version": 1, "files": entries}), encoding="utf-8")
+        self.manifest.write_text(json.dumps({"files": entries}), encoding="utf-8")
 
     def restore_manifest(self, previous: str, retained: tuple[str, ...] = ()) -> None:
         """Approve an earlier manifest again without touching the source files.
