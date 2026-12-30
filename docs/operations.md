@@ -117,13 +117,12 @@ The [local test](../tests/test_schema_pilot.py) pins both files by size and SHA-
 After installing the [local test dependencies](#local-tests), run from the repository root in Bash. The two downloads total about 121 MB. Without the cache, pytest skips this test. A partial cache or a changed file fails the test.
 
 ```bash
-set -e
 mkdir -p artifacts/schema-pilot
 for month in 2024-12 2025-01; do
   file="yellow_tripdata_${month}.parquet"
   if [ ! -f "artifacts/schema-pilot/$file" ]; then
-    curl -fsS "https://d37ci6vzurychx.cloudfront.net/trip-data/$file" -o "artifacts/schema-pilot/$file.part"
-    mv "artifacts/schema-pilot/$file.part" "artifacts/schema-pilot/$file"
+    curl -fsS "https://d37ci6vzurychx.cloudfront.net/trip-data/$file" -o "artifacts/schema-pilot/$file.part" &&
+      mv "artifacts/schema-pilot/$file.part" "artifacts/schema-pilot/$file"
   fi
 done
 python -m pytest -q -rs tests/test_schema_pilot.py
