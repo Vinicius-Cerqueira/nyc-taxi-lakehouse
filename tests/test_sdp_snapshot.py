@@ -1,14 +1,16 @@
-"""Replay the SDP transformations in local Spark against the five verified source files.
+"""Stage the five verified source files and replay the SDP transformations on them in local Spark.
 
 Only run when the local cache is present. File reads replace Auto Loader, and two
-sets of synthetic events stand in for the managed pipeline log. This test has no network writes.
+sets of synthetic events stand in for the managed pipeline log. These tests have no network writes.
 """
 
 import hashlib
+import json
 import uuid
 from dataclasses import replace
 from functools import reduce
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pyarrow.parquet as pq
 import pytest
@@ -17,6 +19,7 @@ from pyspark.sql import DataFrame
 from report import render_answers
 from run_analysis import analyze
 
+import landing
 from sdp.bronze import normalize_stream
 from sdp.config import approved_files, load_config, load_manifest
 from sdp.gold import build_gold
@@ -25,12 +28,32 @@ from sdp.silver import build_silver
 from sdp.versions import ExpectedBatch, approved_versions
 
 ROOT = Path(__file__).resolve().parents[1]
+needs_tlc_files = pytest.mark.skipif(
+    not (ROOT / "data").is_dir(), reason="Run python -m analysis.reproduce to cache TLC files"
+)
+
+
+@needs_tlc_files
+def test_approved_files_pass_staging(monkeypatch):
+    """Stage the cached copies with the hashes and sizes in the committed manifest."""
+    # A stale cache must report the mismatch even without a Spark session for the audit table.
+    audit = []
+    monkeypatch.setattr(landing, "record_rejections", lambda spark, table, rows: audit.extend(rows))
+    manifest = json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))
+    for entry in manifest["files"]:
+        entry["url"] = (ROOT / "data" / entry["file_name"]).as_uri()
+    with TemporaryDirectory() as tmp:  # Remove the 264 MB that tmp_path would keep.
+        local = Path(tmp) / "manifest.json"
+        local.write_text(json.dumps(manifest), encoding="utf-8")
+        cfg = replace(load_config(ROOT / "config/sdp.json"), manifest=str(local), landing=f"{tmp}/landing")
+        staged = landing.stage_approved_files(None, cfg)
+        assert len(staged) == 5 and sum(file.file_rows for file in staged) == 16_186_386
+        assert landing.stage_approved_files(None, cfg) == staged
+        assert not audit
 
 
 @pytest.mark.spark
-@pytest.mark.skipif(
-    not (ROOT / "data").is_dir(), reason="Run python -m analysis.reproduce to cache TLC files"
-)
+@needs_tlc_files
 def test_sdp_snapshot(spark):
     suffix = uuid.uuid4().hex
     cfg = replace(

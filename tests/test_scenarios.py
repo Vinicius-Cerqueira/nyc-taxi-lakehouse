@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import runpy
+import shutil
 import sys
 import time
 from dataclasses import dataclass, replace
@@ -28,7 +29,7 @@ from conftest import trip
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files
+from landing import stage_approved_files, version_path
 from sdp.bronze import normalize_stream
 from sdp.config import PublicationBlocked, approved_files, load_manifest
 from sdp.gold import build_gold
@@ -231,6 +232,57 @@ def test_restored_manifest_rebuilds_gold_after_an_incompatible_version(spark, te
     recovered = run_locally(spark, cfg)
     show("Recovery from the retained version", recovered, cfg)
     assert monthly_totals(recovered.gold, cfg) == {"2023-04": Decimal("40")}
+
+
+def test_version_stored_without_a_column_still_loads_and_can_be_restored(spark, test_env):
+    """Landing may hold a version from before staging required every column. It must stay usable."""
+    cfg = test_env.config("2023-04-01", "2023-05-01")
+    apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
+    complete = pq.read_table(apr)
+    pq.write_table(complete.drop_columns(["congestion_surcharge"]), apr)
+    test_env.write_manifest({"2023-04": apr})
+    first_manifest = test_env.manifest.read_text(encoding="utf-8")
+    [version] = approved_files(cfg, load_manifest(cfg.manifest))
+    stored = Path(version_path(cfg.landing, *version))
+    stored.parent.mkdir(parents=True)
+    shutil.copy(apr, stored)
+
+    def surcharge(run: LocalRun):
+        [row] = run.silver.select("congestion_surcharge").collect()
+        return row[0]
+
+    assert surcharge(run_locally(spark, cfg)) is None
+    pq.write_table(complete, apr)
+    test_env.write_manifest({"2023-04": apr})
+    assert surcharge(run_locally(spark, cfg)) == 2.5
+    test_env.restore_manifest(first_manifest, retained=("2023-04",))
+    assert surcharge(run_locally(spark, cfg)) is None
+
+
+def test_leap_day_trip_in_the_march_file_counts_in_february(spark, test_env):
+    """February = 5 + the 29 February 22:00 trip that TLC delivered in the March file. March = 20."""
+    cfg = test_env.config("2024-02-01", "2024-04-01")
+    feb = test_env.source("2024-02", [trip("2024-02-29 23:59:59", 5.0)])
+    march = trip("2024-03-01 00:00:00", 20.0)
+    mar = test_env.source("2024-03", [trip("2024-02-29 22:00:00", 10.0), march])
+    test_env.write_manifest({"2024-02": feb, "2024-03": mar})
+    gold = run_locally(spark, cfg).gold
+    assert monthly_totals(gold, cfg) == {"2024-02": Decimal("15"), "2024-03": Decimal("20")}
+    hourly = passengers_by_hour(gold, date(2024, 2, 1), date(2024, 3, 1)).collect()
+    assert {r["pickup_hour"]: r["recorded_passengers_per_day"] for r in hourly} == {
+        22: pytest.approx(1 / 29),
+        23: pytest.approx(1 / 29),
+    }
+
+    test_env.source("2024-03", [trip("2024-02-29 22:00:00", 12.0), march])
+    test_env.write_manifest({"2024-02": feb, "2024-03": mar})
+    corrected = run_locally(spark, cfg).gold
+    assert monthly_totals(corrected, cfg) == {"2024-02": Decimal("17"), "2024-03": Decimal("20")}
+
+    # Without the March file, February would lose the late trip.
+    test_env.write_manifest({"2024-02": feb})
+    with pytest.raises(PublicationBlocked, match="2024-03.parquet: missing batch: not in the manifest"):
+        run_locally(spark, cfg)
 
 
 def test_pickup_time_defines_the_month_and_the_window(spark, test_env):
