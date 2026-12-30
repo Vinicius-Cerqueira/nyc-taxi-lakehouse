@@ -66,7 +66,7 @@ Each module has one responsibility, and the transformations are functions from D
 
 ### What a consumer can rely on
 
-`gold_trips` has one row per recorded trip with a pickup from January 1, 2023 inclusive to June 1, 2023 exclusive, in local New York time.
+`gold_trips` has one row for each trip in the five approved files with a pickup from January 1, 2023 inclusive to June 1, 2023 exclusive, in local New York time. Some trips arrive in a neighboring month's file. TLC's June 2023 file has [19 more pickups from May 31](analysis/exploration.md#3-file-month-and-pickup-month), worth US$ 738.36, that this table does not include. The December 2022 file was not examined.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
