@@ -121,23 +121,35 @@ def _svg_strips():
     ns = {"svg": "http://www.w3.org/2000/svg"}
     assert root.attrib.get("role") == "img"
     assert root.find("svg:title", ns) is not None and root.find("svg:desc", ns) is not None
+    labels = {text.text for text in root.iterfind(".//svg:text", ns)}
     strips = {}
     for group in root.findall(".//svg:g[@id]", ns):
-        strips[group.attrib["id"]] = [
-            (rect.attrib["data-date"], rect.attrib["data-reversal"] == "true")
-            for rect in group.findall("svg:rect", ns)
-        ]
+        name, days, fills = group.attrib["id"], [], {True: set(), False: set()}
+        for bar in group.findall("svg:rect", ns):
+            reversal = bar.attrib["data-reversal"] == "true"
+            days.append((bar.attrib["data-date"], reversal, bar.findtext("svg:title", namespaces=ns)))
+            fills[reversal].add(bar.attrib["fill"])
+        # Readers see the label and the fill, not the data attributes.
+        unit = "weekdays" if name.endswith("weekdays") else "weekend days"
+        assert f"{sum(day[1] for day in days)} of {len(days)} {unit}" in labels
+        assert fills[True] <= {"#c98500", "#1baf7a"}
+        assert fills[False] <= {"#41596d", "#0e1e2c"}  # Gray, or the background inside an outline
+        strips[name] = days
     return strips
 
 
 def test_svg_unit_strips_match_published_counts_and_accessibility():
     strips = _svg_strips()
-    assert set(strips) == {"ref-weekdays", "ref-weekends", "pilot-weekdays", "pilot-weekends"}
-    assert len(strips["ref-weekdays"]) == 108 and sum(r for _, r in strips["ref-weekdays"]) == 107
-    assert [d for d, r in strips["ref-weekdays"] if not r] == ["2023-05-29"]
-    assert len(strips["ref-weekends"]) == 43 and sum(r for _, r in strips["ref-weekends"]) == 14
-    assert len(strips["pilot-weekdays"]) == 45 and sum(r for _, r in strips["pilot-weekdays"]) == 45
-    assert len(strips["pilot-weekends"]) == 17 and sum(r for _, r in strips["pilot-weekends"]) == 13
+    assert {name: (sum(day[1] for day in days), len(days)) for name, days in strips.items()} == {
+        "ref-weekdays": (107, 108),
+        "ref-weekends": (14, 43),
+        "pilot-weekdays": (45, 45),
+        "pilot-weekends": (13, 17),
+        "recent-weekdays": (42, 43),
+        "recent-weekends": (11, 18),
+    }
+    weekdays = [day for name, days in strips.items() if name.endswith("weekdays") for day in days]
+    assert [day for day, reversal, _ in weekdays if not reversal] == ["2023-05-29", "2026-05-25"]
 
 
 def test_duration_filter_rechecks_coverage_and_each_event_can_stand_alone(db, tmp_path):
@@ -220,15 +232,50 @@ def test_file_replaced_after_its_hash_cannot_back_the_result(db, tmp_path, monke
         midtown.analyze(db, inputs)
 
 
+# Each count tuple holds dates, reversals and dates whose result differs from the base case.
+# Weekdays give the same counts in all four scenarios. An exception lists four event counts and two balances.
 @pytest.mark.parametrize(
-    ("inputs", "weekdays", "weekends", "shifted", "medians"),
+    ("inputs", "strip", "weekdays", "weekends", "medians", "exceptions", "weekend_months"),
     [
-        (midtown.REFERENCE, (108, 107, 0), (43, 14, 0), (43, 18, 10), (-752, 805.5)),
-        (midtown.PILOT, (45, 45, 0), (17, 13, 0), (17, 12, 3), (-756, 775)),
+        (
+            midtown.REFERENCE,
+            "ref",
+            (108, 107, 0),
+            {"base": (43, 14, 0), "earlier": (43, 18, 10), "later": (43, 18, 10), "positive": (43, 14, 0)},
+            (-752, 805.5),
+            [(date(2023, 5, 29), 168, 107, 467, 249, 61, 218)],
+            [
+                ("2023-01", 5, 9),
+                ("2023-02", 2, 8),
+                ("2023-03", 3, 8),
+                ("2023-04", 3, 10),
+                ("2023-05", 1, 8),
+            ],
+        ),
+        (
+            midtown.PILOT,
+            "pilot",
+            (45, 45, 0),
+            {"base": (17, 13, 0), "earlier": (17, 12, 3), "later": (17, 12, 3), "positive": (17, 13, 0)},
+            (-756, 775),
+            [],
+            [("2024-12", 8, 9), ("2025-01", 5, 8)],
+        ),
+        (
+            midtown.RECENT,
+            "recent",
+            (43, 42, 0),
+            {"base": (18, 11, 0), "earlier": (18, 11, 2), "later": (18, 13, 6), "positive": (18, 10, 1)},
+            (-782, 984),
+            [(date(2026, 5, 25), 169, 121, 422, 281, 48, 141)],
+            [("2026-05", 5, 10), ("2026-06", 6, 8)],
+        ),
     ],
-    ids=["reference", "pilot"],
+    ids=["reference", "pilot", "recent"],
 )
-def test_cached_daily_recount_and_published_counts(db, inputs, weekdays, weekends, shifted, medians):
+def test_cached_daily_recount_and_published_counts(
+    db, inputs, strip, weekdays, weekends, medians, exceptions, weekend_months
+):
     if not inputs.directory.exists():
         pytest.skip(f"Optional local sample, see analysis/midtown.md ({inputs.directory.name})")
     midtown.analyze(db, inputs)
@@ -237,39 +284,28 @@ def test_cached_daily_recount_and_published_counts(db, inputs, weekdays, weekend
         SELECT scenario, weekday, dates, reversals, changed_dates FROM summary WHERE month IS NULL
     """).fetchall()
     assert len(results) == 8
-    for scenario, weekday, dates, reversals, changed in results:
-        expected = weekends if scenario in ("base", "positive") else shifted
-        assert (dates, reversals, changed) == (weekdays if weekday else expected)
+    for scenario, weekday, *counts in results:
+        assert tuple(counts) == (weekdays if weekday else weekends[scenario])
     actual_medians = db.sql("""
         SELECT median_am, median_pm FROM summary WHERE scenario = 'base' AND weekday AND month IS NULL
     """).fetchone()
     assert actual_medians == medians
-    exceptions = db.sql("""
+    actual_exceptions = db.sql("""
         SELECT day, am_pickups, am_dropoffs, pm_pickups, pm_dropoffs, am, pm
         FROM daily WHERE scenario = 'base' AND weekday AND NOT reversal
     """).fetchall()
-    weekend_months = db.sql("""
+    assert actual_exceptions == exceptions
+    actual_weekends = db.sql("""
         SELECT month, reversals, dates FROM summary
         WHERE scenario = 'base' AND NOT weekday AND month IS NOT NULL ORDER BY month
     """).fetchall()
-    if inputs == midtown.REFERENCE:
-        assert exceptions == [(date(2023, 5, 29), 168, 107, 467, 249, 61, 218)]
-        assert weekend_months == [
-            ("2023-01", 5, 9),
-            ("2023-02", 2, 8),
-            ("2023-03", 3, 8),
-            ("2023-04", 3, 10),
-            ("2023-05", 1, 8),
-        ]
-        prefix = "ref"
-    else:
-        assert exceptions == []
-        assert weekend_months == [("2024-12", 8, 9), ("2025-01", 5, 8)]
-        prefix = "pilot"
+    assert actual_weekends == weekend_months
     strips = _svg_strips()
     for is_weekday, suffix in ((True, "weekdays"), (False, "weekends")):
-        expected_days = db.sql(
-            "SELECT day::VARCHAR, reversal FROM daily WHERE scenario = 'base' AND weekday = ? ORDER BY day",
+        days = db.sql(
+            "SELECT day::VARCHAR, reversal, am, pm FROM daily WHERE scenario = 'base' AND weekday = ? ORDER BY day",
             params=[is_weekday],
         ).fetchall()
-        assert strips[f"{prefix}-{suffix}"] == expected_days
+        assert strips[f"{strip}-{suffix}"] == [
+            (day, reversal, f"{day} · AM {am:+d}, PM {pm:+d}") for day, reversal, am, pm in days
+        ]

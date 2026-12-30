@@ -34,6 +34,16 @@ PILOT = Sample(
         "yellow_tripdata_2025-01.parquet": "9af277e4c0d3f9deb30644da822981e1e7df6af58313170fd3aa8a474485488a",
     },
 )
+# The zone and the windows were already fixed when these two files were first counted.
+RECENT = Sample(
+    ROOT / "artifacts/midtown-2026",
+    date(2026, 5, 1),
+    date(2026, 7, 1),
+    {
+        "yellow_tripdata_2026-05.parquet": "9aa5a1609e2bf07d9051b7d530de05b1019e12a560ecb2c59c137c8b3a8b6750",
+        "yellow_tripdata_2026-06.parquet": "f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b",
+    },
+)
 
 
 def analyze(db: duckdb.DuckDBPyConnection, sample: Sample) -> None:
@@ -105,7 +115,7 @@ def show(result: duckdb.DuckDBPyRelation) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    samples = {"reference": REFERENCE, "pilot": PILOT}
+    samples = {"reference": REFERENCE, "pilot": PILOT, "recent": RECENT}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sample", choices=samples, nargs="?", default="reference")
     parser.add_argument("--daily", action="store_true", help="Show all base dates and component counts")
