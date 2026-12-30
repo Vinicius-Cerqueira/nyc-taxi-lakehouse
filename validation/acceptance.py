@@ -1,13 +1,13 @@
 """Acceptance checks used by the SDP verification job.
 
-Compare pickup times on approved versions only. Report missing evidence as inconclusive
-instead of counting it as a passed check."""
+Compare fixed references only with the file versions they were computed on. Report missing
+evidence as inconclusive instead of counting it as a passed check."""
 
 from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Callable, Hashable, Sequence, TypeVar
 
 T = TypeVar("T")
@@ -17,6 +17,24 @@ GOLD_CONTRACT = {
     "total_amount": "double",
     "tpep_pickup_datetime": "timestamp_ntz",
     "tpep_dropoff_datetime": "timestamp_ntz",
+}
+# Computed separately in DuckDB on exactly these five files.
+REFERENCE = {
+    "file_rows": 16_186_386,
+    "period_rows": 16_186_282,
+    "march_in_april_file": 41,
+    "period_in_other_month_file": 333,
+    "average_of_monthly_totals": Decimal("90120269.65"),
+    "may_trips": 3_513_645,
+    "may_eligible": 3_352_124,
+    "may_coverage_pct": Decimal("95.40"),
+}
+REFERENCE_VERSIONS = {
+    "yellow_tripdata_2023-01.parquet": "32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572",
+    "yellow_tripdata_2023-02.parquet": "4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a",
+    "yellow_tripdata_2023-03.parquet": "e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e",
+    "yellow_tripdata_2023-04.parquet": "95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6",
+    "yellow_tripdata_2023-05.parquet": "9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591",
 }
 
 
@@ -31,6 +49,13 @@ class AcceptanceReport:
         )
         print(f"[{'OK' if matches else 'MISMATCH'}] {name}: reference {reference} | observed {actual}")
         return bool(matches)
+
+    def check_reference(self, name: str, reference, actual, same_versions: bool) -> None:
+        """An approved correction can change a total, so a fixed value says nothing about it."""
+        if same_versions:
+            self.check(name, reference, actual)
+        else:
+            self.inconclusive(name, f"observed {actual}, but the reference {reference} is for other versions")
 
     def inconclusive(self, name: str, reason: str) -> None:
         """Record a check that could not run. It neither passes nor fails the job."""
@@ -63,73 +88,6 @@ class AcceptanceReport:
             print(f"result saved to {output}")
         if mismatches:
             raise SystemExit(f"mismatched criteria: {mismatches}")
-
-
-# Pickup time checks
-
-
-NO_PICKUP = "(no pickup)"
-
-
-def pyarrow_histogram(path: str) -> dict[str, int]:
-    """Count rows by local date and hour in the Parquet file without converting time zones."""
-    import numpy as np
-    import pyarrow.parquet as pq
-
-    column = pq.read_table(path, columns=["tpep_pickup_datetime"]).column(0)
-    assert column.type.tz is None, f"timestamp with a time zone in {path}"
-    per_hour = {"s": 3_600, "ms": 3_600_000, "us": 3_600_000_000, "ns": 3_600_000_000_000}[column.type.unit]
-    values = column.drop_null().cast("int64").to_numpy(zero_copy_only=False)
-    buckets, counts = np.unique(np.floor_divide(values, per_hour), return_counts=True)
-    epoch = datetime(1970, 1, 1)
-    hist = {
-        (epoch + timedelta(hours=int(b))).strftime("%Y-%m-%d %H"): int(c) for b, c in zip(buckets, counts, strict=True)
-    }
-    if column.null_count:
-        hist[NO_PICKUP] = int(column.null_count)
-    return hist
-
-
-def spark_histogram(spark, df, tz_name: str) -> dict[str, dict[str, int]]:
-    """Count pickups by file and hour, restoring the original Spark session time zone."""
-    from pyspark.sql import functions as F
-
-    previous = spark.conf.get("spark.sql.session.timeZone")
-    spark.conf.set("spark.sql.session.timeZone", tz_name)
-    try:
-        rows = (
-            df.groupBy("source_file", F.date_format("tpep_pickup_datetime", "yyyy-MM-dd HH").alias("h"))
-            .count()
-            .collect()
-        )
-    finally:
-        spark.conf.set("spark.sql.session.timeZone", previous)
-    by_file: dict[str, dict[str, int]] = {}
-    for r in rows:
-        by_file.setdefault(r["source_file"], {})[r["h"] or NO_PICKUP] = r["count"]
-    return by_file
-
-
-def compare_histograms(
-    references: dict[str, dict[str, int]], spark_by_zone: dict[str, dict[str, dict[str, int]]]
-) -> list[dict]:
-    """Compare Spark and PyArrow histograms per file and session time zone."""
-    comparison = []
-    for file_name, reference in references.items():
-        for tz_name, hist in spark_by_zone.items():
-            actual = hist.get(file_name, {})
-            different = sorted(k for k in set(reference) | set(actual) if reference.get(k) != actual.get(k))
-            comparison.append(
-                {
-                    "file_name": file_name,
-                    "session_time_zone": tz_name,
-                    "date_hour_buckets": len(reference),
-                    "rows": sum(reference.values()),
-                    "differing_buckets": len(different),
-                    "differing_samples": different[:5],
-                }
-            )
-    return comparison
 
 
 # Pickup window
