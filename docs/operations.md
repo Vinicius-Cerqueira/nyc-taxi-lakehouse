@@ -81,12 +81,52 @@ Keep the other fields. Staging then verifies the hash, size and schema of the co
 
 Remove the flag once the source serves an approved version again. While it is set, changes to that file at the source go unnoticed, and the report says so. That notice follows the current manifest and does not record how the last run read the file. Check counts and totals by **pickup month**, including neighboring months. Bronze is append-only and reset is disabled.
 
-Staging checks the Parquet schema before storing a file, so an approved version with an unexpected, missing or incompatible column never reaches landing. That includes timestamps in nanoseconds, which Spark cannot read. Restoring the manifest as above is then enough to recover. Two cases still need an operator because the pipeline keeps a flow for every staged version:
+### Source schema and replay
+
+Staging reads the Parquet footer before storing a new version. A missing column and a column full of nulls have different meanings. The first changes the schema. The second passes this check if its type is compatible.
+
+| File version | Required columns | Result |
+| --- | --- | --- |
+| First load or a correction with a new hash | All 19 [source columns](../src/sdp/bronze.py) | A missing column stops staging before that version is stored. |
+| Exact name and hash already in landing, including a rollback | The five [Gold columns](../README.md#what-a-consumer-can-rely-on) | Bronze fills missing historical fields outside Gold with typed nulls. The retained file must still match its approved hash. |
+
+Both paths reject unknown columns, incompatible types, ambiguous names and unsupported timestamps such as nanoseconds. The [synthetic test](../tests/test_landing.py) and [two real files](#reproduce-the-schema-change) exercise the same change at the start of 2025.
+
+For a schema failure, inspect the staging task log for the file and column names. Other verified files in that batch can remain in landing, but the workflow stops before refresh. Restore the previous approval and use its retained copy if necessary, then rerun the workflow and checks. Keep that copy available. If a legacy file disappears from landing, downloading it again subjects it to the full 19-column check.
+
+Two cases still need an operator because the pipeline keeps a flow for every staged version:
 
 - An integer too large for an exact DOUBLE is only found when Bronze reads the rows.
 - An incompatible file may have been staged before this check existed.
 
 In both cases, restore the manifest and move that version's `sha256_<hash>` directory out of the landing Volume, keeping a copy for the investigation. This procedure has not been exercised on Databricks.
+
+### Reproduce the schema change
+
+**Which month decides the schema?** The January 2025 file contains 21 December pickups. The December file contains two January pickups. Checking the schema by pickup date would apply different rules to rows from the same file. Use the delivery month to review the schema and the local pickup time to assign each trip to a reporting month.
+
+| Yellow Taxi file | Rows | December pickups | January pickups | Outside both months | Local staging |
+| --- | ---: | ---: | ---: | ---: | --- |
+| December 2024 | 3,668,371 | 3,668,337 | 2 | 32 | Accepted and replayed |
+| January 2025 | 3,475,226 | 21 | 3,475,204 | 1 | Blocked before storage |
+
+[NYC TLC](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) added `cbd_congestion_fee` in 2025. The [data dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) distinguishes this charge from `congestion_surcharge`. The January file adds a DOUBLE field. The 19-column contract rejects it. Requiring 20 columns for every new file would also reject December.
+
+The [local test](../tests/test_schema_pilot.py) pins both files by size and SHA-256, simulates their approval in a temporary directory and checks the pickup counts directly in DuckDB. It leaves the five-file manifest and Gold unchanged. The 7,143,564 pickups inside this two-month window cover only these two files. Other deliveries may contain additional trips.
+
+After installing the [local test dependencies](#local-tests), run from the repository root in Bash. The two downloads total about 121 MB. Without the cache, pytest skips this test. A partial cache or a changed file fails the test.
+
+```bash
+mkdir -p artifacts/schema-pilot
+for month in 2024-12 2025-01; do
+  file="yellow_tripdata_${month}.parquet"
+  if [ ! -f "artifacts/schema-pilot/$file" ]; then
+    curl -fsS "https://d37ci6vzurychx.cloudfront.net/trip-data/$file" -o "artifacts/schema-pilot/$file.part" &&
+      mv "artifacts/schema-pilot/$file.part" "artifacts/schema-pilot/$file"
+  fi
+done
+python -m pytest -q -rs tests/test_schema_pilot.py
+```
 
 ## Validation history
 
@@ -98,6 +138,7 @@ In both cases, restore the manifest and move that version's `sha256_<hash>` dire
 | Local Spark 4.2.0 and DuckDB 1.5.5 | [Spark](../tests/test_sdp_snapshot.py) checked seven rules on each of five files, counted 16,186,282 Gold rows and passed all five SQL/PySpark comparisons. Both engines reproduced all three reference tables. File reads and simulated events stand in for the managed services. |
 | Local review, December 29, 2026 | On the five real files, Gold and the source Parquets had equal row multisets for all 16,186,282 trips. The full acceptance script ran in local Spark on Delta tables with simulated events and passed 22 criteria. After one April trip was replaced with a copy of another US$ 20 trip, only the row comparison failed. That run used a temporary harness that is not in the repository. |
 | Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 23 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 13 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
+| [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
 | Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
@@ -111,4 +152,10 @@ python -m pip install -r requirements.txt
 python -m pytest -q -m "not spark"
 ```
 
-The [demonstration](demo.md) is the shortest way to see the pipeline logic run. For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot test](../tests/test_sdp_snapshot.py) additionally uses the five real Parquets if the local data directory exists. Cache all five with the local runner before testing that path. Review the test schema after managed runs because pipeline-owned tables can remain there.
+These synthetic cases cover missing columns, a rejected correction and a new field. They run without starting a JVM or downloading TLC files.
+
+```bash
+python -m pytest -q tests/test_landing.py -k "lost_a_known_column or incomplete_replacement or january_2025"
+```
+
+The [demonstration](demo.md) is the shortest way to see the pipeline logic run. For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot tests](../tests/test_sdp_snapshot.py) additionally use the five real Parquets if the local data directory exists. Cache all five with the local runner before testing that path. Review the test schema after managed runs because pipeline-owned tables can remain there.

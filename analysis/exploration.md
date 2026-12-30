@@ -95,7 +95,7 @@ Read across a row to see where one file’s trips belong. Read down a column to 
 - **333 in-window trips** came from another month’s file. Moving them between months preserves the five-month sum. A check of the final average alone would miss incorrect monthly totals.
 - **104 out-of-window trips** account for US$ 4,164.79. Applying the pickup window reduces recorded charges from US$ 450,605,513.02 to US$ 450,601,348.23.
 
-[Silver](../src/sdp/silver.py) selects approved file versions and filters pickups from January 1 inclusive to June 1 exclusive. A [correction in April’s file](../tests/test_scenarios.py) can therefore update March. Files outside this five-file set were not examined, so the boundary months may have additional pickups elsewhere.
+[Silver](../src/sdp/silver.py) selects approved file versions and filters pickups from January 1 inclusive to June 1 exclusive. A [correction in April’s file](../tests/test_scenarios.py) can therefore update March. The five files do not complete the last month. **TLC's June 2023 file, which is not approved here, has 19 more pickups from May 31, worth US$ 738.36.** None of them matches an approved trip by pickup time and zone. The December 2022 file was not examined and may hold January pickups.
 
 <details>
 <summary>SQL · Rebuild the month matrix and reconcile charges</summary>
@@ -118,6 +118,19 @@ SELECT count(*) AS raw_rows, sum(amount) AS raw_amount,
        (SELECT count(*) FROM trips WHERE file_month <> pickup_month) AS other_file,
        (SELECT sum(amount) FROM trips) AS kept_amount
 FROM source_trips;
+
+-- Late May pickups. This file is outside the approved set, so download it to artifacts/ first.
+-- https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2023-06.parquet
+-- SHA-256 3e60e29b5df45683948b68acbfb503aa459d14162c610622585c6580fdbfc73a
+CREATE TEMP VIEW late_trips AS
+SELECT * FROM read_parquet('artifacts/yellow_tripdata_2023-06.parquet')
+WHERE tpep_pickup_datetime >= '2023-01-01' AND tpep_pickup_datetime < '2023-06-01';
+
+SELECT count(*) AS trips, sum(total_amount::DECIMAL(18, 2)) AS amount,
+       min(tpep_pickup_datetime) AS first_pickup, max(tpep_pickup_datetime) AS last_pickup,
+       (SELECT count(*) FROM late_trips
+        SEMI JOIN source_trips USING (tpep_pickup_datetime, PULocationID)) AS already_approved
+FROM late_trips;
 ```
 
 </details>
@@ -245,7 +258,7 @@ FROM collisions;
 
 | Where | Decision | Evidence to check |
 |:--|:--|:--|
-| [Landing](../src/landing.py#L63-L98) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
+| [Landing](../src/landing.py#L63) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
 | [Silver](../src/sdp/silver.py) | Validate integer conversions and assign trips by local pickup time. | [File versus pickup month](../validation/check_acceptance.py) |
 | [Gold](../src/sdp/pipeline.py) and [analysis](answers.sql) | Preserve the five consumer fields. Apply exclusions separately for each metric. | [Monthly totals and 24 hourly means](answers.md) |
 

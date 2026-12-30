@@ -66,6 +66,9 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
     The pipeline registers a flow for every staged version, including superseded ones. An
     incompatible file would keep failing there even after the manifest is restored.
 
+    A new version must also have every Bronze column. A version already in landing may lack one,
+    and refusing it now would break its replay and its rollback.
+
     A rollback sets use_retained_copy in the manifest, because the source may no longer serve
     the earlier bytes. Every other entry is downloaded, which is how a source change is noticed."""
     if entry.approved and entry.use_retained_copy:
@@ -83,12 +86,13 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         if not entry.approved or sha != entry.sha256 or entry.bytes not in (None, size):
             return _reject(entry, size, sha)
 
-        rows = readable_rows(entry, tmp)
+        destination = version_path(landing, entry.file_name, sha)
+        stored = os.path.exists(destination)
+        rows = readable_rows(entry, tmp, require_all_columns=not stored)
         if isinstance(rows, Rejection):
             return rows
 
-        destination = version_path(landing, entry.file_name, sha)
-        if os.path.exists(destination):
+        if stored:
             check_landing_hash(destination, sha)
         else:
             os.makedirs(os.path.dirname(destination), exist_ok=True)
@@ -111,8 +115,10 @@ def reuse_retained_version(entry: ManifestEntry, landing: str) -> StagedFile | R
     return rows if isinstance(rows, Rejection) else StagedFile(entry.file_name, entry.sha256, path, rows)
 
 
-def readable_rows(entry: ManifestEntry, path: str | Path) -> int | Rejection:
-    """Return the footer row count if Bronze can read the schema."""
+def readable_rows(
+    entry: ManifestEntry, path: str | Path, *, require_all_columns: bool = False
+) -> int | Rejection:
+    """Read the Parquet footer once for both schema validation and the row count."""
     metadata = pq.read_metadata(path)
     schema = metadata.schema.to_arrow_schema()
     # Spark cannot read nanoseconds and reads INT96 as an instant. PyArrow reports both as ns.
@@ -123,7 +129,9 @@ def readable_rows(entry: ManifestEntry, path: str | Path) -> int | Rejection:
     ]
     try:
         # Clients before Spark 4.2 read timestamps without a time zone as TIMESTAMP by default.
-        plan_bronze_casts(from_arrow_schema(schema, prefer_timestamp_ntz=True))
+        plan_bronze_casts(
+            from_arrow_schema(schema, prefer_timestamp_ntz=True), require_all_columns=require_all_columns
+        )
     except PublicationBlocked as error:
         reasons += error.reasons
     if reasons:

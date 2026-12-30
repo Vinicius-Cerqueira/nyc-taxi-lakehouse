@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 from answers import monthly_average, monthly_totals, passengers_by_hour
-from conftest import trip
+from conftest import SOURCE_SCHEMAS, trip
 from pyspark.sql import functions as F
 
 from landing import stage_approved_files, version_path
@@ -73,7 +73,7 @@ def test_normalization_yields_the_bronze_contract(spark, test_env, style):
         ],
         style=style,
     )
-    source = spark.read.parquet(str(path))
+    source = spark.read.parquet(str(path)).drop("trip_distance")
     file_name = f"yellow_tripdata_{month}.parquet"
 
     bronze = normalize_stream(source, file_name, NO_HASH)
@@ -100,7 +100,7 @@ def test_sdp_rejects_inexact_integer_and_rescued_data(spark, test_env):
         normalize_stream(rescued, MAR, NO_HASH).collect()
 
 
-# 2. Silver rejects fractional counts.
+# 2. Silver rejects fractional counts and keeps every other value.
 
 
 def test_sdp_silver_rejects_fractional_values(spark, test_env):
@@ -109,6 +109,29 @@ def test_sdp_silver_rejects_fractional_values(spark, test_env):
     bronze = normalize_stream(spark.read.parquet(str(path)), JAN, NO_HASH)
     with pytest.raises(Exception, match="passenger_count: non-integer value"):
         build_silver(bronze, [(JAN, NO_HASH)], cfg).collect()
+
+
+@pytest.mark.parametrize("style", ["january", "standard"])
+def test_every_source_value_reaches_silver(spark, test_env, style):
+    """The publication checks read only total_amount and pickup time. They miss a change in other columns."""
+    month = "2023-01" if style == "january" else "2023-02"
+    cfg = test_env.config("2023-01-01", "2023-03-01")
+    times = {
+        "tpep_pickup_datetime": datetime(2023, 1, 5, 10),
+        "tpep_dropoff_datetime": datetime(2023, 1, 5, 11),
+    }
+    # A different number in each column exposes a swap. Negative tenths expose a lost sign, cents or precision.
+    full = {
+        "airport_fee" if name == "Airport_fee" else name: -number - 0.1 if str(dtype) == "double" else number
+        for number, (name, dtype) in enumerate(SOURCE_SCHEMAS[style], 1)
+    }
+    full |= times | {"passenger_count": 4, "RatecodeID": 6, "store_and_fwd_flag": "Y"}
+    empty = dict.fromkeys(full) | times
+    path = test_env.source(month, [full, empty], style=style)
+    bronze = normalize_stream(spark.read.parquet(str(path)), path.name, NO_HASH)
+    for layer in (bronze, build_silver(bronze, [(path.name, NO_HASH)], cfg)):
+        rows = layer.orderBy(F.desc("VendorID")).collect()
+        assert [{name: row[name] for name in full} for row in rows] == [full, empty]
 
 
 # 3. Per-batch checks

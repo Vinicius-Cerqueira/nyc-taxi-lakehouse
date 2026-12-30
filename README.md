@@ -1,8 +1,22 @@
 # NYC Taxi Lakehouse
 
+**Which shifts should a fleet operator study before moving taxis into Midtown Center?**
+
+On **107 of 108 weekdays** from January through May 2023, yellow taxi drop-offs outnumbered pickups in Midtown Center in the morning. Pickups outnumbered drop-offs that same evening. The pattern held on **42 of 43 weekdays** in May and June 2026.
+
+**Measure passenger waits and empty miles on weekday evenings first.** Compare weekends separately. Trip records alone cannot tell us whether moving taxis would help.
+
+[![Days when the taxi flow reversed in Midtown Center. January to May 2023: 107 of 108 weekdays and 14 of 43 weekend days. December 2024 and January 2025: 45 of 45 weekdays and 13 of 17 weekend days. May and June 2026: 42 of 43 weekdays and 11 of 18 weekend days. The only weekday exceptions were Memorial Day in 2023 and in 2026.](docs/midtown-reversals.svg)](analysis/midtown.md#the-daily-evidence)
+
+Weekends vary too much for one rule. Each event uses its own New York time in zone 161, 07:00–10:00 and 19:00–22:00, end times excluded. This exploratory DuckDB analysis reads the three samples separately from TLC files. The five-column Gold table omits zone IDs.
+
+[Check the counts and exceptions](analysis/midtown.md#the-daily-evidence) · [Read the SQL](analysis/midtown.sql) · [Reproduce locally](analysis/midtown.md#reproduce-the-counts) · [See why staging blocked January 2025](docs/operations.md#reproduce-the-schema-change)
+
+## Lakehouse design
+
 A **Spark Declarative Pipelines (SDP)** project on Databricks that turns five monthly NYC Yellow Taxi files into a queryable Delta Lake dataset. It covers **16,186,282 trips** with pickups from January through May 2023.
 
-**The problem.** TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current.
+**The problem.** Suppose TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current.
 
 **The decision.** The unit of replacement is a reviewed file version, identified by its SHA-256. Trips are never deduplicated, and each one counts in its local pickup month.
 
@@ -22,7 +36,7 @@ The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TL
 
 | Layer | Responsibility | Failure or replay behavior |
 | --- | --- | --- |
-| Landing | Store each approved file under its name and content hash. | A hash mismatch or incompatible schema stops staging before the file is stored. |
+| Landing | Store each approved file under its name and content hash. | New versions must include all 19 source columns. See [why January 2025 is blocked](docs/operations.md#reproduce-the-schema-change) and [how historical replay works](docs/operations.md#source-schema-and-replay). |
 | Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
 | Silver | Select the [approved versions](config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
 | Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/quality.py) before releasing the result. |
@@ -52,7 +66,7 @@ Each module has one responsibility, and the transformations are functions from D
 
 ### What a consumer can rely on
 
-`gold_trips` has one row per recorded trip with a pickup from January 1, 2023 inclusive to June 1, 2023 exclusive, in local New York time.
+`gold_trips` has one row for each trip in the five approved files with a pickup from January 1, 2023 inclusive to June 1, 2023 exclusive, in local New York time. Some trips arrive in a neighboring month's file. TLC's June 2023 file has [19 more pickups from May 31](analysis/exploration.md#3-file-month-and-pickup-month), worth US$ 738.36, that this table does not include. The December 2022 file was not examined.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -62,7 +76,7 @@ Each module has one responsibility, and the transformations are functions from D
 | `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
 | `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
 
-Identical rows are legitimate. A direct query always returns the last published Gold, even after a failed refresh. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check that it holds the approved versions. The report also gives the time of the last refresh and names any source file that staging rejected since then. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
+Identical rows are legitimate. After a failed refresh, we expect direct queries to return the last published Gold. This version still needs a Databricks run to confirm that behavior. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
 
 ## What the data shows
 
@@ -81,6 +95,7 @@ From the project root, use a Python 3.12 virtual environment. The report require
 ```bash
 python -m pip install duckdb==1.5.5
 python -m analysis.reproduce
+python -m analysis.midtown reference
 ```
 
 The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares all three tables against the [reference results](analysis/answers.md) at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.

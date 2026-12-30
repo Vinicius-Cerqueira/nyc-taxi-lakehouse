@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Scenario tests](../tests/test_scenarios.py) · [Operations](operations.md) · [Decisions](decisions.md)
 
-TLC republishes the April file with a corrected charge for a trip that started on March 31. Which month changes, what happens to trips that look identical, and how do you go back?
+Suppose TLC republishes the April file with a corrected charge for a trip that started on March 31. Which month changes, what happens to trips that look identical, and how do you go back?
 
 The amounts below are **synthetic**. They are small enough to check by hand and are not TLC results.
 
@@ -41,8 +41,8 @@ The charge of the 23:00 trip changes from US$ 10 to US$ 12 in the April file. Af
 ```text
 2. Approved correction, US$ 10 to US$ 12
   Gold:   3 trips, 2023-03 US$ 42, 2023-04 US$ 40
-  Bronze: 2023-03 file 26f23d4f (1 rows); 2023-04 file cdc75e28 (2 rows); 2023-04 file ea73c3c5 (2 rows)
-  Silver: 2023-03 file 26f23d4f (1 rows); 2023-04 file cdc75e28 (2 rows)
+  Bronze: 2023-03 file 1574b784 (1 rows); 2023-04 file abfb55c5 (2 rows); 2023-04 file ae4f855a (2 rows)
+  Silver: 2023-03 file 1574b784 (1 rows); 2023-04 file abfb55c5 (2 rows)
 ```
 
 Bronze keeps both April versions. Silver reads the approved one.
