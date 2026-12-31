@@ -9,6 +9,7 @@ import runpy
 import sys
 import types
 from collections import defaultdict
+from decimal import Decimal
 from functools import reduce
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from sdp.quality import RULES
 from sdp.versions import flow_name, staged_versions
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = {"bronze_trips", "silver_trips", "batch_validation", "gold_trips"}
+TABLES = {"bronze_trips", "silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"}
 WINDOW = ("2023-03-01", "2023-05-01")
 
 
@@ -153,7 +154,7 @@ def test_module_declares_one_flow_per_staged_version_and_the_checked_tables(decl
     assert bronze["table_properties"]["delta.appendOnly"] == "true"
     assert bronze["table_properties"]["pipelines.reset.allowed"] == "false"
 
-    # Only the validation view carries expectations. Gold fails inside its own query.
+    # Only the validation view carries expectations. Both Gold tables fail inside their own query.
     assert set(pipeline.expectations.pop("batch_validation")) == set(RULES)
     assert not any(pipeline.expectations.values())
 
@@ -163,6 +164,11 @@ def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env
     pipeline, session, _ = declare(test_env, stage_corrected_april(test_env), spark)
     gold = session.dataset("gold_trips")
     assert sorted(row["total_amount"] for row in gold.collect()) == [12.0, 30.0, 40.0]
+    monthly = session.dataset("gold_monthly_trips")
+    assert sorted(tuple(row) for row in monthly.collect()) == [
+        ("2023-03", "other", 2, Decimal("42"), 0),
+        ("2023-04", "other", 1, Decimal("40"), 0),
+    ]
     rules = pipeline.expectations["batch_validation"].values()
     checks = session.dataset("batch_validation").selectExpr(*rules)
     assert [set(row) for row in checks.collect()] == [{True}, {True}]  # One row per approved version
@@ -173,11 +179,12 @@ def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env
         "silver_trips": {"bronze_trips"},
         "batch_validation": layers,
         "gold_trips": layers,
+        "gold_monthly_trips": layers,
     }
 
 
 @pytest.mark.spark
-def test_module_blocks_gold_for_a_version_that_was_not_staged(spark, test_env, declare):
+def test_module_blocks_both_gold_tables_for_a_version_that_was_not_staged(spark, test_env, declare):
     landing = stage_corrected_april(test_env)
     april = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 99.0)])
     march = april.with_name("yellow_tripdata_2023-03.parquet")
@@ -185,5 +192,6 @@ def test_module_blocks_gold_for_a_version_that_was_not_staged(spark, test_env, d
     pipeline, session, _ = declare(test_env, landing, spark)
     broken = pipeline.expectations["batch_validation"]["batch_in_bronze"]
     assert session.dataset("batch_validation").where(f"NOT ({broken})").count() == 1
-    with pytest.raises(Exception, match="publication blocked by validation.*2023-04"):
-        session.dataset("gold_trips").collect()
+    for table in ("gold_trips", "gold_monthly_trips"):
+        with pytest.raises(Exception, match="publication blocked by validation.*2023-04"):
+            session.dataset(table).collect()

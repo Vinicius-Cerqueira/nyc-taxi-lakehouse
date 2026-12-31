@@ -70,6 +70,7 @@ def check_results(r: dict, monthly_api: dict, hourly_api: dict, period_trips: in
     average, may = r["q1_average"][0], r["q2_may"][0]
     monthly = {row["pickup_month"]: row for row in r["q1_monthly_totals"]}
     hourly = {row["pickup_hour"]: row for row in r["q2_by_hour"]}
+    channels = {row["pickup_month"]: row for row in r["q3_channels"]}
     amount_sum = sum((row["total_amount"] for row in monthly_api.values()), Decimal(0))
     trip_average = amount_sum / period_trips
     return {
@@ -96,6 +97,10 @@ def check_results(r: dict, monthly_api: dict, hourly_api: dict, period_trips: in
         ),
         "May daily volume and passenger average counting zeros": all(
             nearly_equal(may[c], may_api[c]) for c in ("avg_zeros_as_zero", "recorded_passengers_per_day")
+        ),
+        "Trips and total charges by month in both Gold tables": (
+            channels.keys() == monthly.keys()
+            and all(channels[m][c] == monthly[m][c] for m in monthly for c in ("trips", "total_amount"))
         ),
     }
 
@@ -262,16 +267,45 @@ def _passenger_report(hourly: list[dict], may: dict, distribution: list[dict]) -
     return md
 
 
+def _channel_report(months: list[dict]) -> list[str]:
+    flex_fare, trips = (sum(x[column] for x in months) for column in ("flex_fare", "trips"))
+    md = [
+        "## 3. App trips and passenger coverage by month",
+        "",
+        (
+            f"**Answer: {percentage(flex_fare, trips)} of the trips were Flex Fare**, requested in an app at an "
+            "upfront price. They arrive without a passenger count, so the averages above leave them out. "
+            "[Three years later](app_trips.md) they were about a quarter of the trips."
+        ),
+        "",
+        (
+            "Eligible trips have a non-null, non-zero `passenger_count`. Coverage is their share. The report job "
+            "adds a warning when a month falls below the limit in the configuration."
+        ),
+        "",
+        "| Pickup month | Trips | Flex Fare | Share | Flex Fare charges (US$) | Eligible | Coverage |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for x in months:
+        md.append(
+            f"| {x['pickup_month']} | {format_integer(x['trips'])} | {format_integer(x['flex_fare'])} | "
+            f"{percentage(x['flex_fare'], x['trips'])} | {format_decimal(x['flex_fare_amount'])} | "
+            f"{format_integer(x['eligible'])} | {percentage(x['eligible'], x['trips'])} |"
+        )
+    return [*md, ""]
+
+
 def render_answers(r: dict) -> list[str]:
     """Format the business results independently of the engine that computed them."""
     return [
         *_monthly_report(r["q1_monthly_totals"], r["q1_average"][0]),
         *_passenger_report(r["q2_by_hour"], r["q2_may"][0], r["q2_distribution"]),
+        *_channel_report(r["q3_channels"]),
     ]
 
 
 def render(r: dict, checks: dict[str, bool]) -> list[str]:
-    """Build both answers and their checks. The job supplies the header."""
+    """Build the answers and their checks. The job supplies the header."""
     return [
         *render_answers(r),
         "## Internal cross-check",

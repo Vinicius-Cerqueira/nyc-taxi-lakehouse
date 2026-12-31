@@ -24,14 +24,14 @@ Run `databricks bundle run <key> --profile <profile>` after deployment. Stop the
 | Job key | What to inspect |
 | --- | --- |
 | `sdp_workflow` | Staging logs for each verified input, then the pipeline update in `workspace.nyc_taxi.pipeline_events`. |
-| `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `inconclusive` and `details.source_x_gold_rows`. If the job stopped early, the last item in `criteria` gives the reasons. |
-| `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID, last refresh, any changed source file and all five SQL/PySpark comparisons. |
+| `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `inconclusive`, `details.source_x_gold_rows` and `details.source_x_monthly_gold_rows`. If the job stopped early, the last item in `criteria` gives the reasons. |
+| `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID, last refresh, any changed source file and all six SQL/PySpark comparisons. A **Low passenger coverage** line names the months below `min_passenger_coverage` in [sdp.json](../config/sdp.json). It is a warning and does not stop the report. |
 | `scenario_tests` | Synthetic data in the test schema and a JUnit file in the test Volume. The end-to-end cases use a dedicated test pipeline. |
 
 Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. The checks answer two separate questions:
 
 - **Did the replay append to Bronze?** Flow metrics and Bronze history answer this. If either is unavailable, or only one update qualifies, the check is listed under `inconclusive`. The job still succeeds, so read that list before claiming idempotency.
-- **Is Gold right for the approved files?** Every Gold row is compared with the approved Parquets, including repeated rows and nulls. Matching flow names cannot answer this, because approving B and then restoring A leaves both flows in place.
+- **Is Gold right for the approved files?** Every row of `gold_trips` is compared with the approved Parquets, including repeated rows and nulls. `gold_monthly_trips` is compared with a recount of the same files. Matching flow names cannot answer this, because approving B and then restoring A leaves both flows in place.
 
 The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from src.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
 
@@ -49,7 +49,7 @@ The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and 
 | Staging fails, approvals unchanged | The previous result, which is still the approved one. | Runs. Names a changed source file if staging recorded one. | Fix the source access or review the changed file, then rerun the workflow. |
 | Staging fails after a new approval, or the manifest changes without a run | The previously approved version. | Blocks and names both hashes, even if the Gold rows would be identical. | Rerun the workflow, or restore the manifest. |
 | Refresh fails | The previous result. Silver may already be new. | Blocks and names the first failing flow. | Fix the cause and rerun the workflow. |
-| Selective refresh or dry run completes | Whatever the last full refresh left. | Blocks, because the update shows no completed Gold flow. | Run a full pipeline update. |
+| Selective refresh or dry run completes | Whatever the last full refresh left. | Blocks, because the update does not show both Gold flows as completed. | Run a full pipeline update. |
 | Event log is late or incomplete | Possibly current. | Blocks. | Wait, or rerun the update. |
 | Refresh starts during the report | May change between queries. | Fails at the end if the new update is visible. | Rerun the report. |
 | The configured window is not January to May 2023 | The configured months, after a refresh. | Blocks before reading any table. | Restore the window. A new period needs other dates in the [SQL](../analysis/answers.sql) and [PySpark](../analysis/answers.py), and a decision about the May metric. |
@@ -139,6 +139,7 @@ python -m pytest -q -rs tests/test_schema_pilot.py
 | Local review, December 29, 2026 | On the five real files, Gold and the source Parquets had equal row multisets for all 16,186,282 trips. The full acceptance script ran in local Spark on Delta tables with simulated events and passed 22 criteria. After one April trip was replaced with a copy of another US$ 20 trip, only the row comparison failed. That run used a temporary harness that is not in the repository. |
 | Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 23 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 13 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
 | [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
+| Second Gold table, December 31, 2026 | On the five real files, local Spark compared `gold_monthly_trips` with a recount of the source files and found no difference in its ten rows. DuckDB gave the same 428,665 Flex Fare trips and 702,146 trips without a usable passenger count. All six SQL/PySpark comparisons passed. |
 | Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.

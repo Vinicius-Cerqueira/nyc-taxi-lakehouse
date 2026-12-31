@@ -1,4 +1,4 @@
-"""Declare the streaming Bronze table, Silver, validation and Gold views.
+"""Declare the streaming Bronze table, Silver, validation and the two Gold views.
 
 The preceding job task stages the approved files. Register one Auto Loader flow per
 staged version and retain older flows so a restored version keeps its checkpoint.
@@ -18,7 +18,7 @@ if os.path.join(_ROOT, "src") not in sys.path:
 
 from sdp.bronze import bronze_schema_ddl, normalize_stream  # noqa: E402
 from sdp.config import load_config, load_manifest  # noqa: E402
-from sdp.gold import build_gold  # noqa: E402
+from sdp.gold import build_gold, build_monthly_trips  # noqa: E402
 from sdp.quality import RULES, expected_batches_df, publication_gate, validate_batches  # noqa: E402
 from sdp.silver import build_silver  # noqa: E402
 from sdp.versions import (  # noqa: E402
@@ -34,7 +34,9 @@ BATCHES = expected_batches(CFG, load_manifest(CFG.manifest))
 APPROVED = approved_versions(BATCHES)
 STAGED = staged_versions(CFG)
 # The pipeline supplies the catalog and schema.
-BRONZE, SILVER, GOLD = (t.rsplit(".", 1)[-1] for t in (CFG.bronze, CFG.silver, CFG.gold))
+BRONZE, SILVER, GOLD, GOLD_MONTHLY = (
+    t.rsplit(".", 1)[-1] for t in (CFG.bronze, CFG.silver, CFG.gold, CFG.gold_monthly)
+)
 # Enable the timestampNtz table feature at creation time.
 
 NTZ = {"delta.feature.timestampNtz": "supported"}
@@ -107,3 +109,11 @@ def batch_validation():
 )
 def gold_trips():
     return build_gold(spark.read.table(SILVER), publication_gate(_batch_checks()))
+
+
+@dp.materialized_view(
+    name=GOLD_MONTHLY,
+    comment="Trips, charges and unusable passenger counts by pickup month and channel, behind the same checks.",
+)
+def gold_monthly_trips():
+    return build_monthly_trips(spark.read.table(SILVER), publication_gate(_batch_checks()))

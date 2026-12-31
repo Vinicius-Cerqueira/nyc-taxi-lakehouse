@@ -156,7 +156,7 @@ Vendor 1 accounted for **26.61% of non-null counts** and **99.71% of zeros**. Of
 | **Exclude zeros and nulls** | **3,352,124** | **1.383011** |
 | Restrict to 1–6 | 3,352,094 | 1.382953 |
 
-The [hourly query](answers.sql#L46-L63) uses `AVG(NULLIF(passenger_count, 0))` and counts all trips for coverage. Coverage was **95.40%** for May and fell to **89.50% at 04:00**. Publishing coverage makes possible selection bias visible. It cannot tell us the occupancy of the excluded trips.
+The [hourly query](answers.sql#L47-L64) uses `AVG(NULLIF(passenger_count, 0))` and counts all trips for coverage. Coverage was **95.40%** for May and fell to **89.50% at 04:00**. Publishing coverage makes possible selection bias visible. It cannot tell us the occupancy of the excluded trips.
 
 We retained the [30 trips with more than six passengers](answers.md#distribution-of-passenger_count-in-may). The count alone does not establish an error. Both estimates round to 1.3830 at the precision used in the report.
 
@@ -203,7 +203,7 @@ The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionar
 
 Negative amounts sum to **−US$ 3,488,304.77**. Removing them would raise the monthly mean by US$ 697,660.95. They span five payment codes, including 32,949 records coded as cash. There is no confirmed trip key linking each negative to an original charge.
 
-The 13 largest charges sum to US$ 24,307.42. The US$ 1,000 cutoff is a sensitivity check. The [published calculation](answers.sql#L8-L44) retains both tails and sums amounts as decimals.
+The 13 largest charges sum to US$ 24,307.42. The US$ 1,000 cutoff is a sensitivity check. The [published calculation](answers.sql#L9-L45) retains both tails and sums amounts as decimals.
 
 <details>
 <summary>SQL · Change one rule at a time and inspect payment codes</summary>

@@ -18,6 +18,13 @@ GOLD_CONTRACT = {
     "tpep_pickup_datetime": "timestamp_ntz",
     "tpep_dropoff_datetime": "timestamp_ntz",
 }
+MONTHLY_CONTRACT = {
+    "pickup_month": "string",
+    "channel": "string",
+    "trips": "bigint",
+    "total_amount": "decimal(38,6)",
+    "trips_without_passenger_count": "bigint",
+}
 # Computed separately in DuckDB on exactly these five files.
 REFERENCE = {
     "file_rows": 16_186_386,
@@ -28,6 +35,8 @@ REFERENCE = {
     "may_trips": 3_513_645,
     "may_eligible": 3_352_124,
     "may_coverage_pct": Decimal("95.40"),
+    "flex_fare_trips": 428_665,
+    "trips_without_passenger_count": 702_146,
 }
 REFERENCE_VERSIONS = {
     "yellow_tripdata_2023-01.parquet": "32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572",
@@ -105,7 +114,7 @@ def count_outside_window(df, cfg) -> int:
 # Rows from the source files to Gold
 
 
-def source_trips(spark, paths: Sequence[str], cfg):
+def source_trips(spark, paths: Sequence[str], cfg, columns: Sequence[str] = tuple(GOLD_CONTRACT)):
     """Read the consumer columns and pickup window straight from the approved Parquets.
 
     This path uses no pipeline transformation and no cast. Spark widens the types when it unions
@@ -117,8 +126,25 @@ def source_trips(spark, paths: Sequence[str], cfg):
         f"AND tpep_pickup_datetime < TIMESTAMP_NTZ '{cfg.end} 00:00:00'"
     )
     # Read each file on its own. Their physical types differ between months.
-    files = [spark.read.parquet(path).select(*GOLD_CONTRACT).where(window) for path in paths]
+    files = [spark.read.parquet(path).select(*columns).where(window) for path in paths]
     return reduce(lambda a, b: a.unionByName(b), files)
+
+
+def source_monthly_trips(spark, paths: Sequence[str], cfg):
+    """Recount the monthly Gold table straight from the approved Parquets.
+
+    The rules are written out again on purpose. A shared helper would repeat a mistake on both sides."""
+    columns = ("tpep_pickup_datetime", "payment_type", "passenger_count", "total_amount")
+    source_trips(spark, paths, cfg, columns).createOrReplaceTempView("source_trips_to_recount")
+    return spark.sql("""
+        SELECT substring(CAST(tpep_pickup_datetime AS STRING), 1, 7)    AS pickup_month,
+               if(payment_type = 0, 'flex_fare', 'other')               AS channel,
+               count(*)                                                 AS trips,
+               sum(CAST(total_amount AS DECIMAL(38,6)))                 AS total_amount,
+               count_if(passenger_count IS NULL OR passenger_count = 0) AS trips_without_passenger_count
+        FROM source_trips_to_recount
+        GROUP BY 1, 2
+    """)
 
 
 def multiset_difference(expected, actual) -> dict:
