@@ -23,7 +23,7 @@ import acceptance
 import pyarrow.parquet as pq
 import pytest
 import run_analysis
-from acceptance import count_outside_window, multiset_difference, source_trips
+from acceptance import count_outside_window, multiset_difference, source_monthly_trips, source_trips
 from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import DataFrame
@@ -32,7 +32,7 @@ from pyspark.sql import functions as F
 from landing import stage_approved_files, version_path
 from sdp.bronze import normalize_stream
 from sdp.config import PublicationBlocked, approved_files, load_manifest
-from sdp.gold import build_gold
+from sdp.gold import build_gold, build_monthly_trips
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import approved_versions, expected_batches, staged_versions
@@ -49,6 +49,7 @@ class LocalRun:
     silver: DataFrame
     validation: DataFrame
     gold: DataFrame
+    gold_monthly: DataFrame
 
 
 def run_locally(spark, cfg) -> LocalRun:
@@ -62,12 +63,14 @@ def run_locally(spark, cfg) -> LocalRun:
     bronze = reduce(DataFrame.unionByName, frames)
     silver = build_silver(bronze, approved_versions(batches), cfg)
     validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
-    return LocalRun(bronze, silver, validation, build_gold(silver, publication_gate(validation)))
+    released = publication_gate(validation)
+    gold, gold_monthly = build_gold(silver, released), build_monthly_trips(silver, released)
+    return LocalRun(bronze, silver, validation, gold, gold_monthly)
 
 
 def write_config(test_env, cfg) -> str:
     """Save the settings that the acceptance and report scripts read."""
-    tables = ("bronze", "silver", "gold", "publications", "rejections")
+    tables = ("bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
     settings = {
         "manifest": cfg.manifest,
         "landing": cfg.landing,
@@ -82,12 +85,15 @@ def write_config(test_env, cfg) -> str:
 @pytest.fixture
 def publish(spark, test_env, event_log):
     """Expose a local run to the job scripts as the result of one completed pipeline update."""
-    names = {layer: f"v{test_env.suffix}_{layer}" for layer in ("bronze", "silver", "gold")}
+    layers = ("bronze", "silver", "gold", "gold_monthly")
+    names = {layer: f"v{test_env.suffix}_{layer}" for layer in layers}
     views = {**names, "validation": "batch_validation"}  # The config derives this name from Silver.
 
     def create(cfg, run: LocalRun, refreshed: int = REFRESHED) -> str:
         for layer, view in views.items():
-            getattr(run, layer).createOrReplaceTempView(view)
+            # A completed update leaves stored rows. Every check would otherwise recompute all the layers.
+            result = getattr(run, layer)
+            spark.createDataFrame(result.collect(), result.schema).createOrReplaceTempView(view)
         flows = [("run", refreshed, "INFO", "flow_progress", None, v, "COMPLETED") for v in views.values()]
         log = event_log(*flows, ("run", refreshed, "INFO", "update_progress", "COMPLETED", None, None))
         return write_config(test_env, replace(cfg, **names, publications=log))
@@ -475,6 +481,23 @@ def test_source_comparison_finds_a_truncated_passenger_count(spark, test_env):
     assert (difference["missing"], difference["unexpected"]) == (1, 1)
 
 
+def test_monthly_trips_match_a_recount_of_the_source_and_keep_repeated_trips(spark, test_env):
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    app = trip("2023-03-31 23:00:00", 12.5, passengers=None) | {"payment_type": 0}
+    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0), trip("2023-02-28 23:59:59", 9.0)])
+    apr = test_env.source("2023-04", [app, app, trip("2023-04-10 10:00:00", 40.0, passengers=0)])
+    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
+    monthly = run_locally(spark, cfg).gold_monthly
+    assert sorted(tuple(row) for row in monthly.collect()) == [
+        ("2023-03", "flex_fare", 2, Decimal("25"), 2),
+        ("2023-03", "other", 1, Decimal("30"), 0),
+        ("2023-04", "other", 1, Decimal("40"), 1),
+    ]
+    source = source_monthly_trips(spark, [str(mar), str(apr)], cfg)
+    assert source.dtypes == monthly.dtypes
+    assert multiset_difference(source, monthly) == {"missing": 0, "unexpected": 0, "samples": []}
+
+
 def five_months(test_env) -> dict[str, Path]:
     """Write one US$ 40 trip per month, from January to May."""
     months = [f"2023-{month:02d}" for month in range(1, 6)]
@@ -488,7 +511,9 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     cfg = test_env.config("2023-01-01", "2023-06-01")
     files = five_months(test_env)
     test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
+    # Flex Fare arrives without a passenger count.
+    april = trip("2023-04-10 10:00:00", 40.0, passengers=None) | {"payment_type": 0}
+    test_env.source("2023-04", [april, trip("2023-03-31 23:00:00", 10.0)])
     may = [trip("2023-05-01 08:00:00", 20.0), trip("2023-05-01 09:00:00", 20.0, passengers=0)]
     test_env.source("2023-05", may)
     test_env.write_manifest(files)
@@ -504,14 +529,20 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
         "may_trips": 2,
         "may_eligible": 1,
         "may_coverage_pct": Decimal("50.00"),
+        "flex_fare_trips": 1,
+        "trips_without_passenger_count": 2,
     }
     monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
-    result = accept(publish(cfg, run_locally(spark, cfg)))
+    config = publish(cfg, run_locally(spark, cfg))
+    result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["replay"]
+    text = report(config)
+    assert "| 2023-04 | 1 | 1 | 100.00% | 40.00 | 0 | 0.00% |" in text
+    assert "- **Low passenger coverage**: 2023-04 (0.00%), 2023-05 (50.00%). The configured limit is 90%." in text
 
     # The correction moves the March total and leaves May with trips but no usable passenger count.
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
+    test_env.source("2023-04", [april, trip("2023-03-31 23:00:00", 12.0)])
     test_env.source("2023-05", [may[0] | {"passenger_count": None}, may[1]])
     test_env.write_manifest(files)
     corrected = run_locally(spark, cfg)
@@ -527,6 +558,12 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     eight, nine = (first_of_may & (F.hour("tpep_pickup_datetime") == hour) for hour in (8, 9))
     swapped = corrected.gold.where(~nine).unionByName(corrected.gold.where(eight))
     assert accept(publish(cfg, replace(corrected, gold=swapped)))["mismatches"] == [same_rows]
+
+    # Count the April app trip as an ordinary one. Every total stays the same.
+    same_months = "monthly Gold rows = recount of the approved Parquets by pickup month and channel"
+    relabeled = corrected.gold_monthly.withColumn("channel", F.lit("other"))
+    result = accept(publish(cfg, replace(corrected, gold_monthly=relabeled)))
+    assert result["mismatches"] == [same_months]
 
     # Without any May trip there is no coverage to compute.
     config = publish(cfg, replace(corrected, gold=corrected.gold.where(~first_of_may)))

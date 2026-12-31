@@ -43,13 +43,17 @@ class Config:
     bronze: str
     silver: str
     gold: str
+    gold_monthly: str
     publications: str
     rejections: str
     start: date
     end: date
     file_prefix: str = "yellow_tripdata_"
+    min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
 
     def __post_init__(self):
+        if not 0 <= self.min_passenger_coverage <= 1:
+            raise ValueError("min_passenger_coverage must be a share between 0 and 1.")
         if self.start.day != 1 or self.end.day != 1 or self.start >= self.end:
             raise ValueError("The window must start and end on the first day of a month, with start < end.")
 
@@ -82,11 +86,13 @@ def load_config(path: str | Path, root: str | Path | None = None) -> Config:
         bronze=tables["bronze"],
         silver=tables["silver"],
         gold=tables["gold"],
+        gold_monthly=tables["gold_monthly"],
         publications=tables["publications"],
         rejections=tables["rejections"],
         start=date.fromisoformat(data["window"]["start"]),
         end=date.fromisoformat(data["window"]["end"]),
-        file_prefix=data.get("file_prefix", "yellow_tripdata_"),
+        file_prefix=data.get("file_prefix", Config.file_prefix),
+        min_passenger_coverage=data.get("min_passenger_coverage", Config.min_passenger_coverage),
     )
 
 

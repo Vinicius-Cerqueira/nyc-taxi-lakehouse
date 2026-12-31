@@ -176,7 +176,7 @@ class TestEnvironment:
     def config(self, start: str, end: str) -> Config:
         names = {
             c: f"{self.schema}.t{self.suffix}_{c}"
-            for c in ("bronze", "silver", "gold", "publications", "rejections")
+            for c in ("bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
         }
         self.created_tables = list(names.values())
         return Config(

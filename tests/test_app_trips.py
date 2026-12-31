@@ -1,5 +1,6 @@
 """App-requested trips on small counterexamples and on optional, cached TLC files."""
 
+import json
 import re
 import threading
 import xml.etree.ElementTree as ET
@@ -370,6 +371,9 @@ def test_every_number_in_the_text_comes_from_a_table():
     assert [row[2] for row in clocks] == [percent(100 * row[1] / app, 2) for row in clocks]
     assert [row[4] for row in clocks] == [percent(100 * row[3] / app, 2) for row in clocks]
     moved = {column: [row[column] for row in clocks[1:]] for column in (2, 4)}
+    limit = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))["min_passenger_coverage"]
+    first_low = next(row for row in months.values() if float(row[5].rstrip("%")) < 100 * limit)
+    assert first_low[0] == "2024-03" and f"now {limit:.0%}. " in text and "in March 2024" in text
     before, after, changes = published("First half")
     assert before[5:] == [old - sum(before[1:5]), old_others - before[2] - before[4]]
     assert after[5:] == [new - sum(after[1:5]), new_others - after[2] - after[4]]
@@ -392,6 +396,7 @@ def test_every_number_in_the_text_comes_from_a_table():
         "16,086",  # Checked against the cached May file below
         months["2023-05"][5],
         months["2026-06"][5],
+        first_low[5],
     }
     assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
 

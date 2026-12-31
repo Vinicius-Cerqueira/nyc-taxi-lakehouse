@@ -28,12 +28,14 @@ identity = print_code_identity(args.root)
 import pyarrow.parquet as pq  # noqa: E402
 from acceptance import (  # noqa: E402
     GOLD_CONTRACT,
+    MONTHLY_CONTRACT,
     REFERENCE,
     REFERENCE_VERSIONS,
     AcceptanceReport,
     check_replay,
     count_outside_window,
     multiset_difference,
+    source_monthly_trips,
     source_trips,
     staged_flows,
 )
@@ -122,10 +124,10 @@ if not check("latest SDP update completed", "COMPLETED", latest["state"]):
     # A failed update may leave the previous Gold visible. Save diagnostics and stop.
     acceptance.finish(args.output)
 completed = [u for u in updates if u["state"] == "COMPLETED"]
-publication = [short_name(name) for name in (cfg.silver, cfg.validation, cfg.gold)]
+publication = [short_name(name) for name in (cfg.silver, cfg.validation, cfg.gold, cfg.gold_monthly)]
 failed_expectations = [e for e in latest["expectations"] if e.get("failed_records")]
 check(
-    "latest update: completed, with Silver, validation and Gold completed and "
+    "latest update: completed, with Silver, validation and both Gold tables completed and "
     "no failed expectation",
     {"state": "COMPLETED", **{f: "COMPLETED" for f in publication}, "failed_expectations": 0},
     {
@@ -136,6 +138,7 @@ check(
 )
 silver = spark.table(cfg.silver)
 gold = spark.table(cfg.gold)
+monthly = spark.table(cfg.gold_monthly)
 validation = spark.table(cfg.validation)
 detail("batch_validation", [r.asDict() for r in validation.orderBy("source_file", "sha256").collect()])
 
@@ -196,13 +199,28 @@ check(
 
 # Every published row against the approved files. Equal counts and sums can hide a lost trip
 # replaced by a copy of another one, so compare whole rows with their number of copies.
-source = source_trips(spark, [version_path(cfg.landing, filename, sha) for filename, sha in approved], cfg)
-rows = multiset_difference(source, gold)
+approved_paths = [version_path(cfg.landing, filename, sha) for filename, sha in approved]
+rows = multiset_difference(source_trips(spark, approved_paths, cfg), gold)
 detail("source_x_gold_rows", rows)
 check(
     "Gold rows = approved Parquet rows in the window, including repeated rows",
     {"missing": 0, "unexpected": 0},
     {"missing": rows["missing"], "unexpected": rows["unexpected"]},
+)
+rows = multiset_difference(source_monthly_trips(spark, approved_paths, cfg), monthly)
+detail("source_x_monthly_gold_rows", rows)
+check(
+    "monthly Gold rows = recount of the approved Parquets by pickup month and channel",
+    {"missing": 0, "unexpected": 0},
+    {"missing": rows["missing"], "unexpected": rows["unexpected"]},
+)
+flex_fare, unusable = monthly.agg(
+    F.sum(F.when(F.col("channel") == "flex_fare", F.col("trips")).otherwise(0)),
+    F.sum("trips_without_passenger_count"),
+).first()
+check_reference("Flex Fare trips in the period (monthly Gold)", "flex_fare_trips", flex_fare)
+check_reference(
+    "period trips without a usable passenger count (monthly Gold)", "trips_without_passenger_count", unusable
 )
 
 # File month versus pickup month
@@ -267,6 +285,7 @@ detail(
 types = dict(gold.dtypes)
 detail("gold_types", types)
 check("Gold contract (five columns and types)", GOLD_CONTRACT, types)
+check("monthly Gold contract (five columns and types)", MONTHLY_CONTRACT, dict(monthly.dtypes))
 
 # Replay
 # The staged flows show which files were in landing, not which version was approved.

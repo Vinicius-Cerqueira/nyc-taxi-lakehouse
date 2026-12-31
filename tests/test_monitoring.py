@@ -10,7 +10,12 @@ from sdp import monitoring
 from sdp.config import PublicationBlocked
 
 DATASETS = ("batch_validation", "gold_trips")
-CFG = SimpleNamespace(gold="taxi.gold_trips", validation="taxi.batch_validation", publications="taxi.events")
+CFG = SimpleNamespace(
+    gold="taxi.gold_trips",
+    gold_monthly="taxi.gold_monthly_trips",
+    validation="taxi.batch_validation",
+    publications="taxi.events",
+)
 APPROVED = [("april.parquet", "b" * 64)]
 
 
@@ -26,14 +31,18 @@ def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypat
     monkeypatch.setattr(run_analysis, "run_queries", queries)
     monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
     monkeypatch.setattr(monitoring, "require_approved_versions", versions)
-    history = Mock(return_value=[_update("v1")])
+    refreshed = (*DATASETS, "gold_monthly_trips")
+    history = Mock(return_value=[_update("v1", completed=refreshed)])
     monkeypatch.setattr(monitoring, "update_history", history)
 
     run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
-    queries.assert_called_once_with(spark, "queries.sql", CFG.gold)
+    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly)
     versions.assert_called_once_with(spark, CFG.validation, APPROVED)
-    history.side_effect = [[_update("v1")], [_update("v2")]]
+    history.side_effect = [[_update("v1", completed=refreshed)], [_update("v2", completed=refreshed)]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):
+        run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
+    history.side_effect = [[_update("v3")]]  # Only one of the two Gold tables was refreshed.
+    with pytest.raises(PublicationBlocked, match="without evidence.*gold_monthly_trips"):
         run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
 
 

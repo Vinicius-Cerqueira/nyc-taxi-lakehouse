@@ -39,7 +39,7 @@ The `sdp_workflow` job has two tasks. [Python](src/landing.py) downloads the [TL
 | Landing | Store each approved file under its name and content hash. | New versions must include all 19 source columns. See [why January 2025 is blocked](docs/operations.md#reproduce-the-schema-change) and [how historical replay works](docs/operations.md#source-schema-and-replay). |
 | Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
 | Silver | Select the [approved versions](config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
-| Gold | Expose five consumer columns in `workspace.nyc_taxi.gold_trips`. | The query reruns [seven validation rules](src/sdp/quality.py) before releasing the result. |
+| Gold | Expose five consumer columns in `gold_trips` and monthly totals by request channel in `gold_monthly_trips`. | Each query reruns [seven validation rules](src/sdp/quality.py) before releasing its result. |
 
 ### Why these decisions?
 
@@ -75,6 +75,16 @@ Each module has one responsibility, and the transformations are functions from D
 | `total_amount` | `DOUBLE` | Charge in US dollars, including negative records. `NULL` would be a missing charge, and the current files have none. Cast to `DECIMAL` before summing. |
 | `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
 | `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
+
+`gold_monthly_trips` counts the same trips, with one row per pickup month and channel. It shows [how many trips were requested in an app](analysis/app_trips.md) and how many have no usable passenger count.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `pickup_month` | `STRING` | Local pickup month, as `YYYY-MM`. |
+| `channel` | `STRING` | `flex_fare` for `payment_type = 0`, an upfront price requested in an app. `other` for every other trip. |
+| `trips` | `BIGINT` | Trip records, including repeated rows and negative charges. |
+| `total_amount` | `DECIMAL(38,6)` | Sum of the charges, each converted to `DECIMAL` before adding. |
+| `trips_without_passenger_count` | `BIGINT` | Trips whose `passenger_count` is `NULL` or zero. The occupancy metric leaves them out. |
 
 Identical rows are legitimate. After a failed refresh, we expect direct queries to return the last published Gold. This version still needs a Databricks run to confirm that behavior. Only the [acceptance](validation/check_acceptance.py) and [report](analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](docs/operations.md#what-each-failure-leaves-behind).
 

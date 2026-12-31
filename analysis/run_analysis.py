@@ -1,4 +1,4 @@
-"""Report on the current Gold view, pinned to one completed SDP update."""
+"""Report on the current Gold views, pinned to one completed SDP update."""
 
 import argparse
 import os
@@ -8,14 +8,15 @@ from datetime import UTC, date, datetime
 MAY = (date(2023, 5, 1), date(2023, 6, 1))
 
 
-def run_queries(spark, sql_path, source: str) -> dict:
-    """Run all five SQL blocks against Gold or a test view."""
+def run_queries(spark, sql_path, gold: str, gold_monthly: str) -> dict:
+    """Run every SQL block against the Gold tables or test views."""
     from report import load_queries
 
-    return {
-        name: [row.asDict() for row in spark.sql(text.replace("{gold}", source)).collect()]
-        for name, text in load_queries(sql_path).items()
-    }
+    results = {}
+    for name, text in load_queries(sql_path).items():
+        text = text.replace("{gold}", gold).replace("{gold_monthly}", gold_monthly)
+        results[name] = [row.asDict() for row in spark.sql(text).collect()]
+    return results
 
 
 def cross_check(results, gold, cfg) -> dict[str, bool]:
@@ -53,11 +54,11 @@ def analyze(spark, cfg, sql_path, approved):
     """Require the approved versions, and the same completed update before and after reading Gold."""
     from sdp.monitoring import require_approved_versions, require_completed_update
 
-    datasets = (cfg.validation, cfg.gold)
+    datasets = (cfg.validation, cfg.gold, cfg.gold_monthly)
     update = require_completed_update(spark, cfg.publications, datasets)
     require_approved_versions(spark, cfg.validation, approved)
     gold = spark.sql(f"SELECT * FROM {cfg.gold}")
-    results = run_queries(spark, sql_path, cfg.gold)
+    results = run_queries(spark, sql_path, cfg.gold, cfg.gold_monthly)
     checks = cross_check(results, gold, cfg)
     pickup_type = dict(gold.dtypes)["tpep_pickup_datetime"]
     require_completed_update(spark, cfg.publications, datasets, expected_id=update["id"])
@@ -79,6 +80,23 @@ def source_notes(pending, retained: list[str]) -> list[str]:
         f"- **Retained copy**: the current manifest tells staging to reuse its copy of `{name}`, "
         "so a change at the source would go unnoticed."
         for name in retained
+    ]
+
+
+def coverage_notes(months: list[dict], limit: float) -> list[str]:
+    """Warn about months where the occupancy average describes too few trips. The report still runs."""
+    from report import percentage
+
+    low = [
+        f"{x['pickup_month']} ({percentage(x['eligible'], x['trips'])})"
+        for x in months
+        if x["eligible"] < limit * x["trips"]
+    ]
+    if not low:
+        return []
+    return [
+        f"- **Low passenger coverage**: {', '.join(low)}. The configured limit is {limit:.0%}. "
+        "The passenger averages describe only the trips with a usable count."
     ]
 
 
@@ -111,13 +129,15 @@ def main(argv=None) -> None:
     md = [
         "# NYC Yellow Taxi trips, January to May 2023",
         "",
-        f"- **Source**: `{cfg.gold}` (SDP materialized view, update {update['id']} visible before and after analysis).",
+        f"- **Source**: `{cfg.gold}` and `{cfg.gold_monthly}` (SDP materialized views, "
+        f"update {update['id']} visible before and after analysis).",
         f"- **Last refresh**: {utc(update['ended_at'])}.",
         *source_notes(pending, retained),
+        *coverage_notes(results["q3_channels"], cfg.min_passenger_coverage),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
         f"- **Time**: month and hour follow the local pickup time in `tpep_pickup_datetime` (`{pickup_type}`).",
-        "- **Fleet**: both analyses cover Yellow taxis only.",
+        "- **Fleet**: all analyses cover Yellow taxis only.",
         "",
     ] + render(results, checks)
 
