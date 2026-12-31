@@ -14,7 +14,7 @@ The pipeline ran on Databricks Free Edition, on serverless compute, in the `dev`
 | [6. Failures](6-scenario-tests.txt) | `085234e` | 778 s | All 164 tests that can run there passed. Seven entries were skipped because they need DuckDB, cached TLC files or open-source Spark. Both end-to-end tests ran. After a missing file and after an invalid passenger count, the update failed and both Gold tables kept their rows. |
 | [7. Lineage](7-lineage.txt) | `a7cabc4` | | `gold_monthly_trips` reads Silver and Bronze. |
 
-**Between the two commits**, the report job began to read its settings before it opens Spark, the Python tasks stopped repeating after a failure, and three test files changed. The pipeline, its settings and the acceptance checks are the same.
+**Between the two commits**, the report job began to read its settings before it opens Spark, the Python tasks stopped repeating after a failure, and three test files changed. `pyproject.toml` also began to ask for pandas before version 3, in an optional extra that only the open-source Spark test uses. The pipeline, its settings and the acceptance checks are the same.
 
 ## Check the code yourself
 
