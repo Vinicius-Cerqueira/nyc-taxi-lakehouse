@@ -74,15 +74,24 @@ class Config:
         return ".".join([*self.silver.split(".")[:-1], "batch_validation"])
 
 
-def load_config(path: str | Path, root: str | Path | None = None) -> Config:
+def load_config(path: str | Path, root: str | Path | None = None, schema: str | None = None) -> Config:
+    """Read the settings. Short table names and a relative landing belong to one catalog.schema.
+
+    The bundle passes the schema of its target. The file has the default, and full names stay as they are."""
     path = Path(path)
     root = Path(root) if root else path.resolve().parent.parent
     data = json.loads(path.read_text(encoding="utf-8"))
-    tables = data["tables"]
+    schema = schema or data.get("schema")
+    tables = {
+        key: name if "." in name or not schema else f"{schema}.{name}" for key, name in data["tables"].items()
+    }
+    landing = data["landing"]
+    if schema and Path(landing).name == landing:  # A bare name is a Volume of the schema.
+        landing = f"/Volumes/{schema.replace('.', '/')}/{landing}"
     manifest = Path(data["manifest"])
     return Config(
         manifest=str(manifest if manifest.is_absolute() else root / manifest),
-        landing=data["landing"],
+        landing=landing,
         bronze=tables["bronze"],
         silver=tables["silver"],
         gold=tables["gold"],

@@ -47,6 +47,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
     parser.add_argument("--config", default="config/sdp.json")
+    parser.add_argument("--schema", help="catalog.schema of the target, instead of the one in the config")
     parser.add_argument("--run-id", default="")
     return parser.parse_args(argv)
 
@@ -101,7 +102,7 @@ def main(argv=None) -> None:
     args = parse_args(argv)
     identity = print_code_identity(args.root)
     spark = SparkSession.builder.getOrCreate()
-    cfg = load_config(os.path.join(args.root, args.config))
+    cfg = load_config(os.path.join(args.root, args.config), schema=args.schema)
     require_period(cfg)
     manifest = load_manifest(cfg.manifest)
     approved = approved_files(cfg, manifest)

@@ -1,9 +1,10 @@
 -- Inspect the latest visible refresh, including pending or failed updates.
 -- Run after checking the staging task. A failed download creates no pipeline update.
+-- Replace {event_log} with the full table name, such as workspace.nyc_taxi.pipeline_events.
 WITH latest AS (
     SELECT origin.update_id AS id,
            min(timestamp) AS started_at
-    FROM workspace.nyc_taxi.pipeline_events
+    FROM {event_log}
     WHERE event_type IN ('create_update', 'update_progress')
       AND origin.update_id IS NOT NULL
     GROUP BY origin.update_id
@@ -20,7 +21,7 @@ SELECT e.timestamp AS event_time,
        try_cast(get_json_object(CAST(e.details AS STRING),
                  '$.flow_progress.metrics.num_output_rows') AS BIGINT) AS output_rows,
        CASE WHEN e.level = 'ERROR' THEN e.message END AS error_message
-FROM workspace.nyc_taxi.pipeline_events AS e
+FROM {event_log} AS e
 JOIN latest ON e.origin.update_id = latest.id
 WHERE e.event_type IN ('create_update', 'update_progress', 'flow_progress')
    OR e.level = 'ERROR'

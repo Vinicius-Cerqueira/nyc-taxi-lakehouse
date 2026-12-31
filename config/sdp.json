@@ -1,15 +1,16 @@
 {
   "manifest": "config/manifest.json",
-  "landing": "/Volumes/workspace/nyc_taxi/landing",
   "window": {"start": "2023-01-01", "end": "2023-06-01"},
   "file_prefix": "yellow_tripdata_",
   "min_passenger_coverage": 0.9,
+  "schema": "workspace.nyc_taxi",
+  "landing": "landing",
   "tables": {
-    "bronze": "workspace.nyc_taxi.bronze_trips",
-    "silver": "workspace.nyc_taxi.silver_trips",
-    "gold": "workspace.nyc_taxi.gold_trips",
-    "gold_monthly": "workspace.nyc_taxi.gold_monthly_trips",
-    "publications": "workspace.nyc_taxi.pipeline_events",
-    "rejections": "workspace.nyc_taxi.rejection_log"
+    "bronze": "bronze_trips",
+    "silver": "silver_trips",
+    "gold": "gold_trips",
+    "gold_monthly": "gold_monthly_trips",
+    "publications": "pipeline_events",
+    "rejections": "rejection_log"
   }
 }

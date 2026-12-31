@@ -114,7 +114,7 @@ def test_sdp_snapshot(spark):
             cfg.publications
         )
         sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
-        timeline = spark.sql(sql.replace("workspace.nyc_taxi.pipeline_events", cfg.publications)).collect()
+        timeline = spark.sql(sql.replace("{event_log}", cfg.publications)).collect()
         assert {row.update_id for row in timeline} == {"new"}
         results, matched, *_ = analyze(
             spark, cfg, ROOT / "analysis/answers.sql", approved_files(cfg, manifest)

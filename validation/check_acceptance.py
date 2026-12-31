@@ -329,10 +329,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
     parser.add_argument("--config", default="config/sdp.json")
+    parser.add_argument("--schema", help="catalog.schema of the target, instead of the one in the config")
     parser.add_argument("--output", default=None)
     args = parser.parse_args(argv)
     identity = print_code_identity(args.root)
-    cfg = load_config(os.path.join(args.root, args.config))
+    cfg = load_config(os.path.join(args.root, args.config), schema=args.schema)
     spark = SparkSession.builder.getOrCreate()
     report = AcceptanceReport(code_identity=identity, spark_version=spark.version)
     with contextlib.suppress(ChecksStopped):

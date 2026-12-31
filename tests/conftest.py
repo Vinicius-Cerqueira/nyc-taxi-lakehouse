@@ -74,7 +74,7 @@ def spark():
 
 EVENTS_VIEW = """
     SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
-           timestamp_seconds(ts) AS timestamp, level, event_type,
+           timestamp_seconds(ts) AS timestamp, level, event_type, 'test message' AS message,
            to_json(named_struct('update_progress', named_struct('state', state),
                                 'flow_progress', named_struct('status', status))) AS details
     FROM VALUES {rows} AS events(id, ts, level, event_type, state, flow, status)

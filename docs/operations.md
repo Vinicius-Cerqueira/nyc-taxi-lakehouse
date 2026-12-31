@@ -4,7 +4,24 @@
 
 ## Environment
 
-The [main workflow](#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC.
+The [main workflow](#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, one Unity Catalog catalog and outbound HTTPS access to NYC TLC.
+
+The [bundle](../databricks.yml) has two targets. Development mode adds a personal prefix to every name, so `dev` never writes to the tables of `prod`.
+
+| Target | Schemas | What it deploys |
+| --- | --- | --- |
+| `dev`, the default | Prefixed, such as `dev_ana_nyc_taxi` and `dev_ana_nyc_taxi_tests` | The main pipeline and its three jobs, plus the test pipeline and the scenario tests |
+| `prod`, with `-t prod` | `nyc_taxi` | The main pipeline and its three jobs. The bundle refuses to destroy the schema and the landing Volume, because a rollback needs the files there |
+
+`databricks bundle summary` prints the real names. Three variables change a deployment without editing the repository:
+
+| Variable | Default | How to set it |
+| --- | --- | --- |
+| `catalog` | `workspace` | `--var="catalog=<catalog>"` on every bundle command, or `BUNDLE_VAR_catalog` |
+| `schema` | `nyc_taxi` | `--var="schema=<schema>"`, or `BUNDLE_VAR_schema` |
+| `failure_emails` | Nobody | `{"failure_emails": ["<address>"]}` in `.databricks/bundle/<target>/variable-overrides.json`, which Git ignores |
+
+`sdp_workflow` has a monthly schedule that notices when TLC replaces an approved file. It is paused in both targets.
 
 | Identity | Needs | Tested |
 | --- | --- | --- |
@@ -14,9 +31,7 @@ The [main workflow](#run-on-databricks) uses a Databricks CLI profile, serverles
 
 Least-privilege access has not been verified in a fresh workspace.
 
-The bundle defines two schemas (`nyc_taxi` and `nyc_taxi_tests`), three managed Volumes, two pipelines and four jobs. Its workspace path is scoped by bundle and target. Review the fixed schema names in [sdp.json](../config/sdp.json) and the [bundle](../databricks.yml) before deployment to avoid colliding with another deployment. Both locations must agree.
-
-The jobs are on demand. Each full staging pass downloads about 264 MB, including on a replay. Pipeline updates, validation and storage can consume billable resources.
+The bundle passes the schema of its target to the jobs and the pipeline. The names in [sdp.json](../config/sdp.json) are relative to it. Each full staging pass downloads about 264 MB, including on a replay. Pipeline updates, validation and storage can consume billable resources.
 
 ## Run on Databricks
 
@@ -38,10 +53,10 @@ Run `databricks bundle run <key> --profile <profile>` after deployment. Stop the
 
 | Job key | What to inspect |
 | --- | --- |
-| `sdp_workflow` | Staging logs for each verified input, then the pipeline update in `workspace.nyc_taxi.pipeline_events`. |
-| `sdp_checks` | `/Volumes/workspace/nyc_taxi/results/acceptance_sdp_<run_id>.json`. Check `mismatches`, `inconclusive`, `details.source_x_gold_rows` and `details.source_x_monthly_gold_rows`. If the job stopped early, the last item in `criteria` gives the reasons. |
+| `sdp_workflow` | Staging logs for each verified input, then the pipeline update in the `pipeline_events` table. |
+| `sdp_checks` | `acceptance_sdp_<run_id>.json` in the `results` Volume. Check `mismatches`, `inconclusive`, `details.source_x_gold_rows` and `details.source_x_monthly_gold_rows`. If the job stopped early, the last item in `criteria` gives the reasons. |
 | `analysis` | The `analyze_trips` task log between the `answers.md` markers. Check the source, observed update ID, last refresh, any changed source file and all six SQL/PySpark comparisons. A **Low passenger coverage** line names the months below `min_passenger_coverage` in [sdp.json](../config/sdp.json). It is a warning and does not stop the report. |
-| `scenario_tests` | Synthetic data in the test schema and a JUnit file in the test Volume. The end-to-end cases use a dedicated test pipeline. |
+| `scenario_tests`, only in `dev` | Synthetic data in the test schema and a JUnit file in the test Volume. The end-to-end cases use a dedicated test pipeline. |
 
 Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. The checks answer two separate questions:
 
@@ -52,8 +67,8 @@ The [fingerprint](../src/sdp/identity.py) identifies Python, SQL, configuration 
 
 ## Diagnose a failed refresh
 
-1. **Check staging first.** A download failure prevents the refresh task from starting. The last successful pipeline event can predate the failed job. Read the task log. If a file was rejected for a hash, size or approval mismatch, inspect `workspace.nyc_taxi.rejection_log`. This table is created on the first recorded rejection.
-2. **Locate the update.** Run [diagnose_sdp.sql](../validation/diagnose_sdp.sql) in a SQL editor. Compare its update ID with the job, then look for the earliest error and its flow. The [event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs) can arrive late. A retry may produce an error event and still finish successfully.
+1. **Check staging first.** A download failure prevents the refresh task from starting. The last successful pipeline event can predate the failed job. Read the task log. If a file was rejected for a hash, size or approval mismatch, inspect the `rejection_log` table. It is created on the first recorded rejection.
+2. **Locate the update.** Run [diagnose_sdp.sql](../validation/diagnose_sdp.sql) in a SQL editor, with the full name of `pipeline_events` in place of `{event_log}`. Compare its update ID with the job, then look for the earliest error and its flow. The [event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs) can arrive late. A retry may produce an error event and still finish successfully.
 3. **Trace the offending version.** Check the file and hash in the [manifest](../config/manifest.json), the staged Parquet footer and Bronze counts. If validation failed, an older `batch_validation` view may still be visible. Check the update failure before relying on that view.
 4. **Recover.** Restore source availability or review and approve corrected bytes. Rerun the entire workflow, then the checks and report. Updating the pipeline alone bypasses the remote download, and the report then stops naming a rejected file. Tasks have automatic retries disabled.
 
@@ -155,7 +170,7 @@ python -m pytest -q -rs tests/test_schema_pilot.py
 | Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 23 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 13 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
 | [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
 | Second Gold table, December 31, 2026 | On the five real files, local Spark compared `gold_monthly_trips` with a recount of the source files and found no difference in its ten rows. DuckDB gave the same 428,665 Flex Fare trips and 702,146 trips without a usable passenger count. All six SQL/PySpark comparisons passed. |
-| Deployment | The Databricks CLI validated the bundle with `--strict`. This deployment and its event log integration still need an end-to-end run on Databricks. |
+| Deployment, December 31, 2026 | The Databricks CLI validated an earlier bundle with `--strict`. The current one, with two targets, was only checked against the JSON schema in the CLI repository and by [local tests](../tests/test_bundle.py). It still needs `databricks bundle validate` and an end-to-end run on Databricks. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
 

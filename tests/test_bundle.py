@@ -1,0 +1,94 @@
+"""Check the deployment file and the settings it feeds. The Databricks CLI still has to validate the bundle."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from run_task import TASKS
+from sdp.config import load_config
+
+yaml = pytest.importorskip("yaml")
+ROOT = Path(__file__).resolve().parents[1]
+TEXT = (ROOT / "databricks.yml").read_text(encoding="utf-8")
+BUNDLE = yaml.safe_load(TEXT)
+DEV, PROD = BUNDLE["targets"]["dev"], BUNDLE["targets"]["prod"]
+KINDS = ("schemas", "volumes", "pipelines", "jobs")
+
+
+def resources(target) -> dict[str, dict]:
+    """Merge the shared resources with those of one target, by kind."""
+    extra = target.get("resources", {})
+    return {kind: {**BUNDLE["resources"].get(kind, {}), **extra.get(kind, {})} for kind in KINDS}
+
+
+def test_dev_is_the_default_and_only_dev_has_the_tests():
+    assert DEV["default"] is True and DEV["mode"] == "development"
+    assert PROD["mode"] == "production"
+    assert set(resources(DEV)["jobs"]) - set(resources(PROD)["jobs"]) == {"scenario_tests"}
+    # Production mode refuses a pipeline in development mode.
+    assert not any(pipeline["development"] for pipeline in resources(PROD)["pipelines"].values())
+
+
+@pytest.mark.parametrize("target", [DEV, PROD], ids=["dev", "prod"])
+def test_references_point_to_declared_variables_and_resources(target):
+    shared = json.dumps({"resources": BUNDLE["resources"], "target": target})
+    assert set(re.findall(r"\$\{var\.(\w+)\}", shared)) <= set(BUNDLE["variables"])
+    declared = resources(target)
+    for kind, name in re.findall(r"\$\{resources\.(\w+)\.(\w+)\.", shared):
+        assert name in declared[kind]
+
+
+def test_names_and_addresses_come_from_variables():
+    defaults = {name: variable["default"] for name, variable in BUNDLE["variables"].items()}
+    assert defaults == {"catalog": "workspace", "schema": "nyc_taxi", "failure_emails": []}
+    deployed = json.dumps([BUNDLE["resources"], BUNDLE["targets"]])
+    assert "nyc_taxi" not in deployed and '"workspace"' not in deployed.replace('"workspace": {', "")
+    assert not re.search(r"[\w.]+@[\w.]+", TEXT)
+
+
+def test_jobs_are_paused_and_report_failures_to_the_variable():
+    jobs = BUNDLE["resources"]["jobs"]
+    assert jobs["sdp_workflow"]["schedule"]["pause_status"] == "PAUSED"
+    for name, job in jobs.items():
+        assert job["email_notifications"] == {"on_failure": "${var.failure_emails}"}, name
+
+
+def test_every_task_starts_from_the_entry_point_with_its_schema():
+    started = {}
+    for job in resources(DEV)["jobs"].values():
+        for task in job["tasks"]:
+            if script := task.get("spark_python_task"):
+                assert (ROOT / script["python_file"]).is_file()
+                name, *options = script["parameters"]
+                started[name] = options[options.index("--schema") + 1]
+    schema = "${var.catalog}.${resources.schemas.%s.name}"
+    assert started == {task: schema % ("tests" if task == "test" else "schema_sdp") for task in TASKS}
+    for pipeline in resources(DEV)["pipelines"].values():
+        [library] = pipeline["libraries"]
+        assert (ROOT / library["file"]["path"]).is_file()
+        assert pipeline["configuration"]["taxi.schema"] == "${var.catalog}." + pipeline["schema"]
+
+
+def test_settings_follow_the_schema_of_the_target():
+    dev = load_config(ROOT / "config/sdp.json", schema="lab.dev_ana_nyc_taxi")
+    assert dev.gold == "lab.dev_ana_nyc_taxi.gold_trips"
+    assert dev.validation == "lab.dev_ana_nyc_taxi.batch_validation"
+    assert dev.landing == "/Volumes/lab/dev_ana_nyc_taxi/landing"
+    # Without a target, the settings use the defaults of the bundle.
+    variables = BUNDLE["variables"]
+    default = f"{variables['catalog']['default']}.{variables['schema']['default']}"
+    assert load_config(ROOT / "config/sdp.json").gold == f"{default}.gold_trips"
+
+
+def test_full_names_and_paths_are_kept(tmp_path):
+    """The end-to-end tests write their own settings with full names."""
+    settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
+    settings["tables"]["gold"] = "workspace.tests.t1_gold"
+    settings["landing"] = "/Volumes/workspace/tests/files/landing"
+    path = tmp_path / "sdp.json"
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    cfg = load_config(path, schema="other.schema")
+    assert (cfg.gold, cfg.landing) == ("workspace.tests.t1_gold", "/Volumes/workspace/tests/files/landing")
+    assert cfg.silver == "other.schema.silver_trips"
