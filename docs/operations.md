@@ -71,7 +71,7 @@ This version has not run on Databricks. Follow the steps in order and stop at th
 
 | Step | Command | What to check | What to capture |
 | --- | --- | --- | --- |
-| 1. Deploy | `databricks bundle validate --strict`, then `databricks bundle deploy`, then `databricks bundle summary` | No warning. The deploy asks to delete nothing. The summary shows the prefixed schemas. | The summary |
+| 1. Deploy | `databricks bundle validate --strict`, then `databricks bundle plan`, then `databricks bundle deploy`, then `databricks bundle summary` | No warning. The plan deletes nothing and renames no schema. The summary shows the prefixed schemas. | The summary |
 | 2. First load | `databricks bundle run sdp_workflow` | Both tasks succeed. The staging log lists five files with 16,186,386 rows. The pipeline shows five Bronze flows and both Gold tables, and all seven expectations pass. | The job run with both tasks, and the pipeline graph with its row counts |
 | 3. Acceptance | `databricks bundle run sdp_checks` | The log ends with `criteria: 24; mismatches: 0; inconclusive: 1`. The inconclusive one is the replay. | The last lines of the log. Download the JSON from the `results` Volume. |
 | 4. Report | `databricks bundle run analysis` | Six `[OK]` lines and the tables of [answers.md](../analysis/answers.md). No low-coverage warning. | The header with the update ID, and the third table |
@@ -81,7 +81,7 @@ This version has not run on Databricks. Follow the steps in order and stop at th
 
 **Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names or the workspace address. Add a row to the [validation history](#validation-history) with the date, the commit, the CLI version, the run IDs and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
 
-**If the download fails.** Free Edition restricts outbound access to trusted domains, and the TLC server may not be one of them. Download and verify the files on your computer with `python -m analysis.reproduce`. Copy each one to the landing Volume, at the path that this prints:
+**If the download fails.** Free Edition restricts outbound access to trusted domains. It reached the TLC server on December 31, 2026, but that list can change. Download and verify the files on your computer with `python -m analysis.reproduce`. Copy each one to the landing Volume, at the path that this prints:
 
 ```bash
 python -c "import json; [print(f\"{f['file_name'][:-8]}/sha256_{f['sha256']}/{f['file_name']}\") for f in json.load(open('config/manifest.json'))['files']]"
@@ -89,7 +89,9 @@ python -c "import json; [print(f\"{f['file_name'][:-8]}/sha256_{f['sha256']}/{f[
 
 Create the folders with `databricks fs mkdir` and copy with `databricks fs cp`. Add `"use_retained_copy": true` to the five manifest entries, deploy again and repeat step 2. Staging then verifies those copies instead of downloading.
 
-**If this bundle was already deployed.** Until December 2026, `dev` used the schema `nyc_taxi` without a prefix. Step 1 would then ask to delete that schema, with its tables and its landing files. Answer no. To keep them, run `databricks bundle deployment unbind <key>` for `schema_sdp`, `tests`, `landing_sdp`, `sdp_results` and `test_files`, and deploy again. This has not been exercised.
+**If this bundle was already deployed.** Until December 2026, `dev` used the schema `nyc_taxi` without a prefix. With CLI 1.34.0, `databricks bundle plan` then shows that schema changing its name and its pipeline moving to the new one. That is an update and not a deletion, so the deploy may not ask first. The names of the Bronze flows include the landing path, so Bronze would load every file again. That plan was never applied.
+
+To start clean and keep the old tables with the pipeline that owns them, run `databricks bundle deployment unbind <key>` for `test_files`, `sdp_results`, `landing_sdp`, `tests`, `schema_sdp`, `sdp_test_pipeline` and `sdp_pipeline`. Check the plan again and deploy. On December 31, 2026 this created seven resources, updated the four jobs and deleted none. The old schema keeps the name that `prod` uses, so decide what to do with it before deploying there.
 
 ## Diagnose a failed refresh
 
