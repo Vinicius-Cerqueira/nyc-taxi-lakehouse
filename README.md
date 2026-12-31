@@ -23,6 +23,10 @@ App trips also arrive without a passenger count. By June 2026 only 73.3% of the 
 
 [Layers, modules and table contracts](docs/architecture.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml)
 
+**The same graph on Databricks**, with the rows that each flow wrote. [Results, logs and limits of the run](docs/evidence/README.md).
+
+[![First load on Databricks, December 31, 2026. The job verified the TLC files and refreshed the tables. Five Auto Loader flows wrote 16,186,386 rows to Bronze. Silver and Gold have 16,186,282 trips, the monthly Gold table has ten rows, and the seven validation rules passed.](docs/evidence/first-load.svg)](docs/evidence/README.md)
+
 ## What makes it hard
 
 - **The file version is the unit of correction.** TLC publishes whole files and no trip ID. A reviewed SHA-256 decides which version Silver reads. Bronze keeps the others, so restoring an approval restores the tables. A corrected April file can change March, because 333 trips sit in another month's file.
