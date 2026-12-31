@@ -194,11 +194,10 @@ def check_replay(
     report.detail("replay_compared_pair", {"first": first["id"], "last": last["id"]})
     written = {f: n for f, n in last["output_rows"].items() if f.startswith("bronze_")}
     report.detail("rows_written_by_bronze_flows_in_last_update", written)
-    name = "replay: Bronze flows wrote no rows in the last update"
-    if not written or None in written.values():
-        report.inconclusive(name, "at least one Bronze flow reported no row metric")
-    else:
-        report.check(name, 0, sum(written.values()))
+    # On Databricks a flow without new files reports no row count. The history below decides either way.
+    reported = [rows for rows in written.values() if rows is not None]
+    if reported:
+        report.check("replay: no Bronze flow reported new rows in the last update", 0, sum(reported))
 
     name = "replay: Bronze unchanged since the first update"
     try:

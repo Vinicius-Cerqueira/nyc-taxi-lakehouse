@@ -60,7 +60,7 @@ Run `databricks bundle run <key> --profile <profile>` after deployment. Stop the
 
 Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` to exercise replay. The checks answer two separate questions:
 
-- **Did the replay append to Bronze?** Flow metrics and Bronze history answer this. If either is unavailable, or only one update qualifies, the check is listed under `inconclusive`. The job still succeeds, so read that list before claiming idempotency.
+- **Did the replay append to Bronze?** The Bronze history answers this. A row count reported by a Bronze flow must also be zero, but on Databricks a flow without new files reports none. If the history is unavailable, or only one update qualifies, the check is listed under `inconclusive`. The job still succeeds, so read that list before claiming idempotency.
 - **Is Gold right for the approved files?** Every row of `gold_trips` is compared with the approved Parquets, including repeated rows and nulls. `gold_monthly_trips` is compared with a recount of the same files. Matching flow names cannot answer this, because approving B and then restoring A leaves both flows in place.
 
 The [fingerprint](../src/sdp/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
@@ -75,7 +75,7 @@ This version has not run on Databricks. Follow the steps in order and stop at th
 | 2. First load | `databricks bundle run sdp_workflow` | Both tasks succeed. The staging log lists five files with 16,186,386 rows. The pipeline shows five Bronze flows and both Gold tables, and all seven expectations pass. | The job run with both tasks, and the pipeline graph with its row counts |
 | 3. Acceptance | `databricks bundle run sdp_checks` | The log ends with `criteria: 24; mismatches: 0; inconclusive: 1`. The inconclusive one is the replay. | The last lines of the log. Download the JSON from the `results` Volume. |
 | 4. Report | `databricks bundle run analysis` | Six `[OK]` lines and the tables of [answers.md](../analysis/answers.md). No low-coverage warning. | The header with the update ID, and the third table |
-| 5. Replay | `databricks bundle run sdp_workflow`, then `databricks bundle run sdp_checks` | `criteria: 27; mismatches: 0; inconclusive: 0`. Bronze writes no row. Note whether Silver and both Gold tables recompute. | The second pipeline graph |
+| 5. Replay | `databricks bundle run sdp_workflow`, then `databricks bundle run sdp_checks` | `criteria: 26; mismatches: 0; inconclusive: 0`. Bronze writes no row. Note whether Silver and both Gold tables recompute. | The second pipeline graph |
 | 6. Failures and rollback | `databricks bundle run scenario_tests` | No failure in the JUnit file. The two end-to-end tests run instead of skipping. Only tests that need DuckDB or cached TLC files skip. | The pytest summary |
 | 7. Lineage | Open `gold_monthly_trips` in Catalog Explorer | Its lineage reaches Bronze. | The lineage graph |
 
