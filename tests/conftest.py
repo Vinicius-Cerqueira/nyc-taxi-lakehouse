@@ -25,6 +25,14 @@ from sdp.config import Config
 ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 
 
+@pytest.fixture(autouse=True)
+def retry_waits(monkeypatch):
+    """Record the waits between download attempts instead of spending them."""
+    waits = []
+    monkeypatch.setattr("landing.sleep", waits.append)
+    return waits
+
+
 @pytest.fixture
 def truncate_download(monkeypatch):
     """Interrupt the selected file transfer without changing its declared size."""
