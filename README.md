@@ -29,7 +29,7 @@ App trips also arrive without a passenger count. By June 2026 only 73.3% of the 
 - **Trips are never deduplicated.** 137 pairs of trips look identical in Gold and differ in other source fields. A `DISTINCT` would drop US$ 2,388.01 in charges.
 - **Gold checks its own input.** After a failed refresh, an old validation result can stay visible. Each Gold table reruns [seven rules](src/sdp/quality.py) inside its own query and publishes nothing if one fails.
 
-An [acceptance job](validation/check_acceptance.py) then compares every Gold row with the source files. [Each decision, its cost and when to revisit it](docs/decisions.md).
+An [acceptance job](validation/check_acceptance.py) then compares every Gold row with the source files. In the [Databricks run of December 31, 2026](docs/evidence/README.md), at commit `a7cabc4`, it found no difference. [Each decision, its cost and when to revisit it](docs/decisions.md).
 
 ## Run it
 
@@ -51,7 +51,7 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 
 ## Limits
 
-- **This version has not run on Databricks.** A predecessor did, on December 18, 2026. The same pipeline module now runs on open-source Spark, with Delta tables and streaming checkpoints, in [one test](tests/test_open_source_pipeline.py). A file stream replaces Auto Loader there. The acceptance and report jobs ran only on a simulated event log. [What was checked, and when](docs/operations.md#validation-history).
+- **It ran on Databricks only in `dev`, on Free Edition.** On December 31, 2026 the first load, the acceptance checks and a replay passed at commit `a7cabc4`. The failure tests passed at `085234e`, after [one fix](docs/evidence/README.md#what-failed-on-the-way). The `prod` target and an account without admin rights have not been tried. [Results and logs](docs/evidence/README.md) · [What was checked, and when](docs/operations.md#validation-history).
 - **The tables stop in May 2023.** Files from 2025 on have a new column, and [staging blocks them](docs/operations.md#reproduce-the-schema-change) until someone reviews the schema.
 - **No saving has been measured.** DuckDB would be enough for a static report. [When this pipeline earns its cost](docs/decisions.md#would-duckdb-be-enough).
 

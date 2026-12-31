@@ -10,7 +10,9 @@ The first change is a read-time check of SDP update health. The next experiments
 
 [Monitoring](../src/sdp/monitoring.py) orders updates by start time. It records the state, number of error events, first flow reporting an error and completed flows. The report requires an update that completed Gold and its validation, compares the validated versions with the manifest, and checks the update ID again before emitting results. It then names any source version that staging has rejected since that update. [Tests](../tests/test_monitoring.py) cover missing events, a refresh still starting, failure, cancellation, a concurrent update and a selective refresh that follows a failure. [Diagnostic SQL](../validation/diagnose_sdp.sql) returns the event timeline for the latest update.
 
-**Next check on Databricks.** In the isolated test pipeline, inject an invalid passenger count after a successful update. Verify that Gold retains its prior rows, the report stops, and the log identifies the failed flow. Then run a dry run and a selective refresh, and record which events each one writes. The guard assumes that an unchanged Gold still logs a `COMPLETED` flow, which the documentation does not state. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
+**Checked on Databricks.** In the [run of December 31, 2026](evidence/README.md), at commit `085234e`, an invalid passenger count followed a successful update in the test pipeline. Both Gold tables kept their rows and the event log named the failed flow. The guard assumes that an unchanged table still logs a `COMPLETED` flow, which the documentation does not state. On the replay at commit `a7cabc4`, Silver was planned as `NO_OP` and logged one.
+
+**Next check on Databricks.** After a failed update, verify that the report stops. Then run a dry run and a selective refresh, and record which events each one writes. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
 
 ## 2. Incremental processing · planned
 

@@ -1,0 +1,21 @@
+# Task download_and_verify_tlc_files
+code identity: sha256=a50ac5e431e10e6f3731a2665c5d89284d5fb45d53894dc8c0cb08126e652eb8 files=50
+2026-12-31 20:34:11,616 INFO sdp.staging spark.version=4.2.0
+2026-12-31 20:34:21,203 INFO sdp.staging Staged yellow_tripdata_2023-01.parquet sha256=32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572 rows=3066766 path=/Volumes/workspace/dev_<user>_nyc_taxi/landing/yellow_tripdata_2023-01/sha256_32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572/yellow_tripdata_2023-01.parquet
+2026-12-31 20:34:21,204 INFO sdp.staging Staged yellow_tripdata_2023-02.parquet sha256=4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a rows=2913955 path=/Volumes/workspace/dev_<user>_nyc_taxi/landing/yellow_tripdata_2023-02/sha256_4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a/yellow_tripdata_2023-02.parquet
+2026-12-31 20:34:21,205 INFO sdp.staging Staged yellow_tripdata_2023-03.parquet sha256=e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e rows=3403766 path=/Volumes/workspace/dev_<user>_nyc_taxi/landing/yellow_tripdata_2023-03/sha256_e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e/yellow_tripdata_2023-03.parquet
+2026-12-31 20:34:21,206 INFO sdp.staging Staged yellow_tripdata_2023-04.parquet sha256=95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6 rows=3288250 path=/Volumes/workspace/dev_<user>_nyc_taxi/landing/yellow_tripdata_2023-04/sha256_95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6/yellow_tripdata_2023-04.parquet
+2026-12-31 20:34:21,206 INFO sdp.staging Staged yellow_tripdata_2023-05.parquet sha256=9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591 rows=3513649 path=/Volumes/workspace/dev_<user>_nyc_taxi/landing/yellow_tripdata_2023-05/sha256_9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591/yellow_tripdata_2023-05.parquet
+
+# Task refresh_trip_tables, from the pipeline event log
+update <update 1> | 2026-12-31T20:34:25Z -> 20:36:13Z | COMPLETED | errors 0
+    batch_validation                               COMPLETED  rows 5 | COMPLETE_RECOMPUTE
+    bronze_2023_01_32df6f67578f_14b5c256           COMPLETED  rows 3066766 |
+    bronze_2023_02_4809e6aaac64_257165ce           COMPLETED  rows 2913955 |
+    bronze_2023_03_e7d44943111b_52c15ed3           COMPLETED  rows 3403766 |
+    bronze_2023_04_95c01c53c865_63be3908           COMPLETED  rows 3288250 |
+    bronze_2023_05_9bd7d1c557bb_9789e4bc           COMPLETED  rows 3513649 |
+    gold_monthly_trips                             COMPLETED  rows 10 | COMPLETE_RECOMPUTE
+    gold_trips                                     COMPLETED  rows 16186282 | COMPLETE_RECOMPUTE
+    silver_trips                                   COMPLETED  rows 16186282 | COMPLETE_RECOMPUTE
+    expectations: 7 failed records: 0

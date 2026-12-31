@@ -25,9 +25,9 @@ The [bundle](../databricks.yml) has two targets. Development mode adds a persona
 
 | Identity | Needs | Tested |
 | --- | --- | --- |
-| Deployment | Create and use the schemas, Volumes, pipelines and jobs. | Bundle validation only. |
-| Workflow job | Read the deployed files, write the landing Volume and the rejection table, start the pipeline. | An earlier managed run succeeded. The grants in use were not recorded. |
-| Checks and analysis jobs | Read the tables, views, landing files, rejection log and event log. Write the results Volume. | No record for this version. |
+| Deployment | Create and use the schemas, Volumes, pipelines and jobs. | Deployed to `dev` as a workspace admin on December 31, 2026. |
+| Workflow job | Read the deployed files, write the landing Volume and the rejection table, start the pipeline. | Ran as the same admin. |
+| Checks and analysis jobs | Read the tables, views, landing files, rejection log and event log. Write the results Volume. | Ran as the same admin. |
 
 Least-privilege access has not been verified in a fresh workspace.
 
@@ -67,19 +67,19 @@ The [fingerprint](../src/sdp/identity.py) identifies Python, SQL, configuration 
 
 ## Script for the next Databricks run
 
-This version has not run on Databricks. Follow the steps in order and stop at the first failure. Add `--profile <profile>` to every command. Never start two steps at once: [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) allows one active pipeline per pipeline type and five concurrent job tasks, and steps 2, 5 and 6 each update a pipeline.
+This script ran from start to end on December 31, 2026. The [evidence page](evidence/README.md) has the results, the logs and the commit of each step. To repeat it, follow the steps in order and stop at the first failure. Add `--profile <profile>` to every command. Never start two steps at once: [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) allows one active pipeline per pipeline type and five concurrent job tasks, and steps 2, 5 and 6 each update a pipeline.
 
 | Step | Command | What to check | What to capture |
 | --- | --- | --- | --- |
 | 1. Deploy | `databricks bundle validate --strict`, then `databricks bundle plan`, then `databricks bundle deploy`, then `databricks bundle summary` | No warning. The plan deletes nothing and renames no schema. The summary shows the prefixed schemas. | The summary |
 | 2. First load | `databricks bundle run sdp_workflow` | Both tasks succeed. The staging log lists five files with 16,186,386 rows. The pipeline shows five Bronze flows and both Gold tables, and all seven expectations pass. | The job run with both tasks, and the pipeline graph with its row counts |
 | 3. Acceptance | `databricks bundle run sdp_checks` | The log ends with `criteria: 24; mismatches: 0; inconclusive: 1`. The inconclusive one is the replay. | The last lines of the log. Download the JSON from the `results` Volume. |
-| 4. Report | `databricks bundle run analysis` | Six `[OK]` lines and the tables of [answers.md](../analysis/answers.md). No low-coverage warning. | The header with the update ID, and the third table |
+| 4. Report | `databricks bundle run analysis` | Six `[OK]` lines and the tables of [answers.md](../analysis/answers.md). No low-coverage warning. | The header and the third table |
 | 5. Replay | `databricks bundle run sdp_workflow`, then `databricks bundle run sdp_checks` | `criteria: 26; mismatches: 0; inconclusive: 0`. Bronze writes no row. Note whether Silver and both Gold tables recompute. | The second pipeline graph |
 | 6. Failures and rollback | `databricks bundle run scenario_tests` | No failure in the JUnit file. The two end-to-end tests run instead of skipping. Only tests that need DuckDB or cached TLC files skip. | The pytest summary |
 | 7. Lineage | Open `gold_monthly_trips` in Catalog Explorer | Its lineage reaches Bronze. | The lineage graph |
 
-**Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names or the workspace address. Add a row to the [validation history](#validation-history) with the date, the commit, the CLI version, the run IDs and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
+**Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names, the workspace address or the IDs of runs and updates. Add a row to the [validation history](#validation-history) with the date, the commit of each step, the CLI version and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
 
 **If the download fails.** Free Edition restricts outbound access to trusted domains. It reached the TLC server on December 31, 2026, but that list can change. Download and verify the files on your computer with `python -m analysis.reproduce`. Copy each one to the landing Volume, at the path that this prints:
 
@@ -116,7 +116,7 @@ In every case above that stops the report, `sdp_checks` also fails and saves the
 
 Databricks documents that a failed expectation in a triggered pipeline [rolls back only its own flow](https://docs.databricks.com/aws/en/ldp/expectations), while other flows continue. There is no transaction across the tables. The event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs), so the guard treats a missing event as a reason to stop. It does not provide snapshot isolation. Avoid overlapping refreshes and reports.
 
-The table above assumes that Gold keeps its previous rows after a failed refresh. An [end-to-end test](../tests/test_sdp.py) checks this on Databricks, but no run of it is recorded for this version of the code.
+The table above assumes that Gold keeps its previous rows after a failed refresh. An [end-to-end test](../tests/test_sdp.py) [confirmed it on Databricks](evidence/README.md) on December 31, 2026, at commit `085234e`, after a missing file and after an invalid passenger count.
 
 ### Corrections and rollback
 
@@ -199,7 +199,9 @@ python -m pytest -q -rs tests/test_schema_pilot.py
 | [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
 | Second Gold table, December 31, 2026 | On the five real files, local Spark compared `gold_monthly_trips` with a recount of the source files and found no difference in its ten rows. DuckDB gave the same 428,665 Flex Fare trips and 702,146 trips without a usable passenger count. All six SQL/PySpark comparisons passed. |
 | Open-source pipeline, December 31, 2026 | The pipeline module ran on Spark 4.2.0 declarative pipelines with Delta 4.5.0 and synthetic files. Two refreshes published both Gold tables, and the second one loaded only the corrected April file. In that refresh the engine once started `batch_validation` before Silver was new. The flow failed and passed on its automatic retry. Auto Loader, serverless compute and the managed event log took no part. |
-| Deployment, December 31, 2026 | The Databricks CLI validated an earlier bundle with `--strict`. The current one, with two targets, was only checked against the JSON schema in the CLI repository and by [local tests](../tests/test_bundle.py). It still needs `databricks bundle validate` and the [run described above](#script-for-the-next-databricks-run). |
+| Previous version on Databricks, December 31, 2026 | Commit `2745214`, before the second Gold table and the `dev` prefix, ran with CLI 1.34.0. Acceptance passed 20 criteria after the first load and 22 after a replay, and 120 scenario tests passed, with 5 skipped. One replay check stayed inconclusive, which led to a [change in that check](evidence/README.md#what-failed-on-the-way). |
+| This version on Databricks, December 31, 2026 | It ran in `dev` on Free Edition with CLI 1.34.0. Commit `a7cabc4`, code identity `a50ac5e4`, loaded 16,186,386 rows and published 16,186,282 trips and ten monthly rows. Acceptance passed 24 criteria after the first load and 26 after a replay, with no mismatch. The report equals the published answers. The scenario suite first failed one test of 163. After the fix, in commit `085234e`, all 164 passed. [Logs and what failed](evidence/README.md). |
+| Target `prod`, December 31, 2026 | CLI 1.34.0 validated it with `--strict`, and [local tests](../tests/test_bundle.py) check its settings. It has not been deployed. |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
 
