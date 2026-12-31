@@ -8,7 +8,7 @@
     <text x="72" y="278" font-size="116" font-weight="700" fill="#f7fafc">+17.1%</text>
     <text x="76" y="322" font-size="32" font-weight="400" fill="#c1ceda">all trips</text>
     <text x="660" y="278" font-size="116" font-weight="700" fill="#f7fafc">−10.3%</text>
-    <text x="664" y="322" font-size="32" font-weight="400" fill="#c1ceda">without trips requested in an app</text>
+    <text x="664" y="322" font-size="32" font-weight="400" fill="#c1ceda">without app trips (Flex Fare)</text>
     <text x="72" y="407" font-size="32" font-weight="600" fill="#f7fafc">2023</text>
     <rect id="others-2023" x="164" y="368" width="714.20" height="54" fill="#5d7589" data-trips="18965068"/>
     <rect id="app-2023" x="881.20" y="368" width="19.90" height="54" fill="#c98500" data-trips="528552"/>

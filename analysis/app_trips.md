@@ -18,7 +18,7 @@
 
 Both half-years have 181 days. In each of the six pairs of months, the total rose by at least 16.0% and the other trips fell by at least 5.2%. The path was not a straight line. The first half of 2025 had more trips than the first half of 2026, and the other trips recovered a little that year before reaching their lowest point.
 
-Each row in a file is one trip record. It counts in the month named by its file. TLC publishes no trip ID, so nothing is deduplicated.
+Each row in a file is one trip record. It counts in the month named by its file. The city's Taxi and Limousine Commission (TLC) publishes no trip ID, so nothing is deduplicated.
 
 ## What counts as an app trip
 
@@ -86,7 +86,7 @@ python -m analysis.app_trips
 The command reads the needed columns of the 12 files behind the headline over HTTP and saves nothing. It took 23 seconds here. It fails if a computed line is not on this page. Two options go further:
 
 - `--all` counts the 42 months. It takes 11 minutes because it pauses twice. TLC's server answered HTTP 403 for some minutes after about 250 requests in a row.
-- `--rows` looks for negative totals and repeated rows in the 12 files. It reads about 620 MB.
+- `--rows` looks for negative totals and repeated rows in the 12 files. It reads about 620 MB, which took two and a half minutes here.
 
 Reading part of a file leaves no way to check its SHA-256. The [script](app_trips.py) pins the ETag, the size and the number of rows of each file instead, and names every file that TLC has replaced since. The counts describe the pinned versions only.
 
