@@ -18,11 +18,11 @@ The first change is a read-time check of SDP update health. The next experiments
 
 **Question.** Does Gold need to repeat the validation inside its own query, or is that the reason it recomputes on a replay with no input changes?
 
-An earlier managed replay skipped Silver while validation and Gold recomputed. The cause was not isolated. Databricks [refreshes a materialized view incrementally](https://docs.databricks.com/aws/en/ldp/incremental-refresh) only on serverless compute and for supported queries, and some operations also need row tracking on the source.
+On the [replay of December 31, 2026](evidence/README.md#why-gold-recomputes-on-a-replay), at commit `a7cabc4`, Silver was skipped while validation and both Gold tables were recomputed. The event log gives one reason for the three, `INPUT_NOT_IN_DELTA`, and their only input that is not a table is the list of approved versions built in memory. The candidate below removes that input from Gold. Other reasons may still appear. Databricks [refreshes a materialized view incrementally](https://docs.databricks.com/aws/en/ldp/incremental-refresh) only on serverless compute and for supported queries, and some operations also need row tracking on the source.
 
 | | Control | Candidate |
 | --- | --- | --- |
-| Gold query | Current: Silver plus validation computed inside Gold | Silver plus a gate that reads the `batch_validation` view |
+| Both Gold queries | Current: Silver plus validation computed inside Gold | Silver plus a gate that reads the `batch_validation` view |
 | Everything else | Same inputs, schema layout, channel and compute | Identical |
 
 Run each one through an initial load, two unchanged replays and one approved correction in an isolated schema.
