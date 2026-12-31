@@ -63,6 +63,8 @@ resources:
         name: pipeline_events
 
   jobs:
+    # Serverless compute repeats a failed task unless auto-optimization is off. max_retries: 0 did not stop it.
+
     # The first task downloads the TLC files and checks them against the manifest.
     # If that task fails, the job does not start the pipeline update.
     sdp_workflow:
@@ -79,7 +81,7 @@ resources:
       tasks:
         - task_key: download_and_verify_tlc_files
           environment_key: staging
-          max_retries: 0
+          disable_auto_optimization: true
           spark_python_task:
             python_file: ./src/run_task.py
             parameters:
@@ -112,7 +114,7 @@ resources:
       tasks:
         - task_key: analyze_trips
           environment_key: analysis
-          max_retries: 0
+          disable_auto_optimization: true
           spark_python_task:
             python_file: ./src/run_task.py
             parameters:
@@ -137,7 +139,7 @@ resources:
       tasks:
         - task_key: check_sdp_results
           environment_key: sdp_checks
-          max_retries: 0
+          disable_auto_optimization: true
           spark_python_task:
             python_file: ./src/run_task.py
             parameters:
@@ -208,7 +210,7 @@ targets:
           tasks:
             - task_key: run_scenario_tests
               environment_key: tests
-              max_retries: 0  # Without this, serverless retried tasks that failed in the tests on its own.
+              disable_auto_optimization: true
               spark_python_task:
                 python_file: ./src/run_task.py
                 parameters:

@@ -59,6 +59,14 @@ def test_jobs_are_paused_and_report_failures_to_the_variable():
         assert job["email_notifications"] == {"on_failure": "${var.failure_emails}"}, name
 
 
+def test_serverless_compute_never_repeats_a_failed_task():
+    """With only max_retries: 0, Databricks started a failed test suite a second time."""
+    tasks = [task for job in resources(DEV)["jobs"].values() for task in job["tasks"]]
+    protected = {task["task_key"] for task in tasks if task.get("disable_auto_optimization") is True}
+    # Databricks drops the setting from a pipeline task, and every plan would then show a pending change.
+    assert protected == {task["task_key"] for task in tasks if "spark_python_task" in task}
+
+
 def test_every_task_starts_from_the_entry_point_with_its_schema():
     started = {}
     for job in resources(DEV)["jobs"].values():
