@@ -4,6 +4,8 @@
 
 **Start by measuring weekday evenings.** On 107 of 108 weekdays in January–May 2023, Midtown Center saw more drop-offs than pickups in the morning and more pickups than drop-offs in the evening. Does the evening shift need more taxis? The trip records alone cannot answer that.
 
+![Days when the taxi flow reversed in Midtown Center. January to May 2023: 107 of 108 weekdays and 14 of 43 weekend days. December 2024 and January 2025: 45 of 45 weekdays and 13 of 17 weekend days. May and June 2026: 42 of 43 weekdays and 11 of 18 weekend days. The only weekday exceptions were Memorial Day in 2023 and in 2026.](../docs/midtown-reversals.svg)
+
 ## The daily evidence
 
 In [Midtown Center, zone 161](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv), the balance is **pickups minus drop-offs**. A reversal requires a negative balance from 07:00 to 10:00 and a positive balance from 19:00 to 22:00 on the same New York date, excluding end times. A tie in either window rules it out. Weekdays include every Monday through Friday, including holidays.
@@ -43,7 +45,7 @@ If the pattern persists and those measurements warrant a trial, randomly assign 
 
 Use Python 3.12 and DuckDB 1.5.5 at the repository root. Prepare the local files for the sample you want to check.
 
-- **Reference** uses the [five pinned files](../validation/acceptance.py#L41) in `data/` from January 1 through May 31, 2023. See [cache setup](../README.md#reproduce-the-results-locally).
+- **Reference** uses the [five pinned files](../validation/acceptance.py#L41) in `data/` from January 1 through May 31, 2023. See [cache setup](answers.md#reproduce-these-results).
 - **Pilot** uses [two separate files](midtown.py#L28) in `artifacts/schema-pilot/` from December 1, 2024 through January 31, 2025. See [pilot setup and staging failure](../docs/operations.md#reproduce-the-schema-change). The January file adds `cbd_congestion_fee`. Reading the event fields in DuckDB does not enable January ingestion in the pipeline.
 
 - **Recent** uses [two more files](midtown.py#L38) in `artifacts/midtown-2026/` from May 1 through June 30, 2026. The two downloads total about 135 MB. Neither file is approved in the pipeline.
