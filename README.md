@@ -9,11 +9,11 @@ A lakehouse for New York's yellow taxi records, built for **Databricks** with **
 
 ## The finding
 
-New York's yellow taxis recorded **17.1% more trips** in the first half of 2026 than in the first half of 2023. Without the trips requested in an app, they recorded **10.3% fewer**.
+New York's yellow taxis recorded **17.1% more trips** in the first half of 2026 than in the first half of 2023. Without Flex Fare, the upfront-price trips requested in an app, they recorded **10.3% fewer**.
 
 [![New York yellow taxi trips, first half of 2026 against first half of 2023. All trips rose 17.1%, from 19.5 to 22.8 million. App trips went from 0.5 to 5.8 million. All other trips fell 10.3%, from 19.0 to 17.0 million.](docs/app-trips.svg)](analysis/app_trips.md)
 
-DuckDB counts these trips straight from TLC's public files. The lakehouse answers the same question for the five months it holds. In its `gold_monthly_trips` table, app trips go from 2.34% of January 2023 to 2.90% of May.
+DuckDB counts these trips straight from the public files of the city's Taxi and Limousine Commission (TLC). The lakehouse answers the same question for the five months it holds. In its `gold_monthly_trips` table, app trips go from 2.34% of January 2023 to 2.90% of May.
 
 App trips also arrive without a passenger count. By June 2026 only 73.3% of the trips had one, down from 95.4% in May 2023, and no schema check would notice. The report job now warns about it. [Sources, limits and the double-counting test](analysis/app_trips.md).
 
