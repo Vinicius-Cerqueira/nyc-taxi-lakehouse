@@ -1,6 +1,6 @@
 # NYC Taxi Lakehouse
 
-A lakehouse for New York's yellow taxi records, built for **Databricks** with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. It turns five monthly files into tables with **16,186,282 trips**. When a file turns out to be wrong, it can be corrected or rolled back without losing a trip.
+A lakehouse for New York's yellow taxi records, [run and checked on **Databricks**](docs/evidence/README.md) with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. It turns five monthly files into tables with **16,186,282 trips**. When a file turns out to be wrong, it can be corrected or rolled back without losing a trip.
 
 [![Checks](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
