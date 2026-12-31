@@ -15,7 +15,7 @@ New York's yellow taxis recorded **17.1% more trips** in the first half of 2026 
 
 DuckDB counts these trips straight from the public files of the city's Taxi and Limousine Commission (TLC). The lakehouse answers the same question for the five months it holds. In its `gold_monthly_trips` table, app trips go from 2.34% of January 2023 to 2.90% of May.
 
-App trips also arrive without a passenger count. By June 2026 only 73.3% of the trips had one, down from 95.4% in May 2023, and no schema check would notice. The report job now warns about it. [Sources, limits and the double-counting test](analysis/app_trips.md).
+App trips also arrive without a passenger count. By June 2026 only 73.3% of the trips had a count above zero, down from 95.4% in May 2023, and no schema check would notice. The report job now warns about it. [Sources, limits and the double-counting test](analysis/app_trips.md).
 
 ## Architecture
 
