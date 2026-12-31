@@ -2,6 +2,7 @@
 
 A lakehouse for New York's yellow taxi records, built for **Databricks** with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. It turns five monthly files into tables with **16,186,282 trips**. When a file turns out to be wrong, it can be corrected or rolled back without losing a trip.
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![Spark 4.2](https://img.shields.io/badge/Spark-4.2-e25a1c)
 
