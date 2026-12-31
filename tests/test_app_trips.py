@@ -15,7 +15,7 @@ from conftest import TestEnvironment as Environment
 from conftest import trip
 
 duckdb = pytest.importorskip("duckdb")
-from analysis import app_trips  # noqa: E402
+from analysis import app_trips
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -45,7 +45,7 @@ Compare the [current strict schema](../src/sdp/bronze.py) with a policy that cap
 
 ## 5. External ingestion · planned
 
-Start with a standalone Python process outside Databricks. Reuse the [download and verification logic](../src/landing.py), deliver to a test landing location and publish a completion marker only after verifying the full manifest. Keep Spark responsible for processing.
+Start with a standalone Python process outside Databricks. Reuse the [download and verification logic](../src/sdp/landing.py), deliver to a test landing location and publish a completion marker only after verifying the full manifest. Keep Spark responsible for processing.
 
 Interrupt a download, repeat a notification and simulate a worker failure between staging and handoff. Check that no partial file reaches Bronze, repeated delivery leaves one version, and an operator can trace the failed transfer. Compare operational ownership, credentials, transfer volume and retry behavior before selecting a hosted service.
 

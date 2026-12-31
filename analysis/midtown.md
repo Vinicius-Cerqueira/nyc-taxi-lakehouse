@@ -45,7 +45,7 @@ If the pattern persists and those measurements warrant a trial, randomly assign 
 
 Use Python 3.12 and DuckDB 1.5.5 at the repository root. Prepare the local files for the sample you want to check.
 
-- **Reference** uses the [five pinned files](../validation/acceptance.py#L41) in `data/` from January 1 through May 31, 2023. See [cache setup](answers.md#reproduce-these-results).
+- **Reference** uses the [five pinned files](../validation/reference.py#L32) in `data/` from January 1 through May 31, 2023. See [cache setup](answers.md#reproduce-these-results).
 - **Pilot** uses [two separate files](midtown.py#L28) in `artifacts/schema-pilot/` from December 1, 2024 through January 31, 2025. See [pilot setup and staging failure](../docs/operations.md#reproduce-the-schema-change). The January file adds `cbd_congestion_fee`. Reading the event fields in DuckDB does not enable January ingestion in the pipeline.
 
 - **Recent** uses [two more files](midtown.py#L38) in `artifacts/midtown-2026/` from May 1 through June 30, 2026. The two downloads total about 135 MB. Neither file is approved in the pipeline.

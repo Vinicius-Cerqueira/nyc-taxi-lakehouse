@@ -2,16 +2,23 @@
 
 import argparse
 import os
-import sys
 from datetime import UTC, date, datetime
+
+from pyspark.sql import SparkSession
+from pyspark.sql import functions as F
+
+from analysis.answers import monthly_metrics, passengers_by_hour, require_period
+from analysis.report import check_results, load_queries, percentage, render
+from sdp.config import approved_files, load_config, load_manifest
+from sdp.identity import print_code_identity
+from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
+from sdp.silver import pickup_between, pickup_window
 
 MAY = (date(2023, 5, 1), date(2023, 6, 1))
 
 
 def run_queries(spark, sql_path, gold: str, gold_monthly: str) -> dict:
     """Run every SQL block against the Gold tables or test views."""
-    from report import load_queries
-
     results = {}
     for name, text in load_queries(sql_path).items():
         text = text.replace("{gold}", gold).replace("{gold_monthly}", gold_monthly)
@@ -20,12 +27,6 @@ def run_queries(spark, sql_path, gold: str, gold_monthly: str) -> dict:
 
 
 def cross_check(results, gold, cfg) -> dict[str, bool]:
-    from answers import monthly_metrics, passengers_by_hour
-    from pyspark.sql import functions as F
-    from report import check_results
-
-    from sdp.silver import pickup_between, pickup_window
-
     hourly = passengers_by_hour(gold, *MAY).collect()
     may = gold.where(pickup_between(*MAY)).agg(
         F.avg("passenger_count").alias("avg_zeros_as_zero"),
@@ -52,8 +53,6 @@ def parse_args(argv=None):
 
 def analyze(spark, cfg, sql_path, approved):
     """Require the approved versions, and the same completed update before and after reading Gold."""
-    from sdp.monitoring import require_approved_versions, require_completed_update
-
     datasets = (cfg.validation, cfg.gold, cfg.gold_monthly)
     update = require_completed_update(spark, cfg.publications, datasets)
     require_approved_versions(spark, cfg.validation, approved)
@@ -85,8 +84,6 @@ def source_notes(pending, retained: list[str]) -> list[str]:
 
 def coverage_notes(months: list[dict], limit: float) -> list[str]:
     """Warn about months where the occupancy average describes too few trips. The report still runs."""
-    from report import percentage
-
     low = [
         f"{x['pickup_month']} ({percentage(x['eligible'], x['trips'])})"
         for x in months
@@ -102,21 +99,7 @@ def coverage_notes(months: list[dict], limit: float) -> list[str]:
 
 def main(argv=None) -> None:
     args = parse_args(argv)
-
-    # Databricks passes the deployed project root to this script.
-    sys.dont_write_bytecode = True
-    sys.path.insert(0, os.path.join(args.root, "src"))
-    sys.path.insert(0, os.path.join(args.root, "analysis"))
-    from identity import print_code_identity
-
     identity = print_code_identity(args.root)
-    from answers import require_period
-    from pyspark.sql import SparkSession
-    from report import render
-
-    from sdp.config import approved_files, load_config, load_manifest
-    from sdp.monitoring import pending_versions
-
     spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config))
     require_period(cfg)
@@ -146,7 +129,3 @@ def main(argv=None) -> None:
     print("----- end answers.md -----")
     if not all(checks.values()):
         raise SystemExit("SQL differs from the PySpark calculation. See the 'Internal cross-check' section.")
-
-
-if __name__ == "__main__":
-    main()

@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import run_analysis
 
+from analysis import run_analysis
 from sdp import monitoring
 from sdp.config import PublicationBlocked
 
@@ -30,7 +30,7 @@ def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypat
     queries, versions = Mock(return_value={}), Mock()
     monkeypatch.setattr(run_analysis, "run_queries", queries)
     monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
-    monkeypatch.setattr(monitoring, "require_approved_versions", versions)
+    monkeypatch.setattr(run_analysis, "require_approved_versions", versions)
     refreshed = (*DATASETS, "gold_monthly_trips")
     history = Mock(return_value=[_update("v1", completed=refreshed)])
     monkeypatch.setattr(monitoring, "update_history", history)

@@ -18,9 +18,9 @@ import pytest
 from conftest import TestEnvironment as Environment
 from conftest import trip
 
-from landing import stage_approved_files
 from sdp.bronze import bronze_schema_ddl
 from sdp.config import load_config
+from sdp.landing import stage_approved_files
 from sdp.quality import RULES
 from sdp.versions import flow_name, staged_versions
 

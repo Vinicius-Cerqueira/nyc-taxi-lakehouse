@@ -3,15 +3,30 @@
 The SQL and PySpark reports share the same metric definitions. These expected values come
 from the written rules, so an error made in both implementations still shows up here."""
 
+import os
+import subprocess
+import sys
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from conftest import TestEnvironment as Environment
 from conftest import trip
 
 pytest.importorskip("duckdb")
-from analysis.report import render_answers  # noqa: E402
-from analysis.reproduce import run_queries  # noqa: E402
+from analysis.report import render_answers
+from analysis.reproduce import run_queries
+
+
+def test_published_results_need_duckdb_only():
+    """A reader who installs the base package has no Spark. Importing it anywhere would stop the runners."""
+    code = (
+        "import sys; sys.modules.update(pyspark=None, pyarrow=None); "
+        "import analysis.app_trips, analysis.midtown, analysis.reproduce"
+    )
+    root = Path(__file__).resolve().parents[1]
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root), str(root / "src")]))
+    subprocess.run([sys.executable, "-c", code], env=environment, check=True)
 
 
 @pytest.fixture

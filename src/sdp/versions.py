@@ -6,8 +6,8 @@ import hashlib
 import os
 from dataclasses import dataclass
 
-from landing import version_path
 from sdp.config import Config, ManifestEntry
+from sdp.landing import version_path
 
 
 @dataclass(frozen=True)

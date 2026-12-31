@@ -13,14 +13,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import SOURCE_SCHEMAS, trip
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files, version_path
+from analysis.answers import monthly_average, monthly_totals, passengers_by_hour
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize_stream
 from sdp.config import Config, PublicationBlocked, load_config, load_manifest
 from sdp.gold import build_gold, build_monthly_trips
+from sdp.landing import stage_approved_files, version_path
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import ExpectedBatch, expected_batches, staged_versions

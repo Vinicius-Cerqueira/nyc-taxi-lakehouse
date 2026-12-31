@@ -4,7 +4,7 @@
 
 [![A Databricks job verifies NYC TLC files in a Unity Catalog volume. Auto Loader appends to Bronze. Silver selects approved versions and filters pickup time. Two Gold tables reconcile the results before publication.](architecture.svg)](architecture.svg)
 
-The `sdp_workflow` job has two tasks. [Python](../src/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet schema. Only successful staging starts the [declarative pipeline](../src/sdp/pipeline.py).
+The `sdp_workflow` job has two tasks. [Python](../src/sdp/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet schema. Only successful staging starts the [declarative pipeline](../src/sdp/pipeline.py).
 
 ## Layers
 
@@ -45,9 +45,13 @@ Each module has one responsibility, and the transformations are functions from D
 
 | Module | Responsibility |
 | --- | --- |
+| [run_task.py](../src/run_task.py), [staging.py](../src/sdp/staging.py) | Start each job task by file path, then stage the approved files. |
 | [config.py](../src/sdp/config.py) | Load and validate the settings and the approved manifest. |
-| [landing.py](../src/landing.py), [versions.py](../src/sdp/versions.py) | Store verified files, then match them to the approved versions. |
+| [landing.py](../src/sdp/landing.py), [versions.py](../src/sdp/versions.py) | Store verified files, then match them to the approved versions. |
 | [bronze.py](../src/sdp/bronze.py), [silver.py](../src/sdp/silver.py), [gold.py](../src/sdp/gold.py) | Hold the schema and transformation of one layer each. |
 | [quality.py](../src/sdp/quality.py), [guards.py](../src/sdp/guards.py) | Reconcile the layers and stop an invalid result. |
 | [pipeline.py](../src/sdp/pipeline.py) | Declare the tables and connect the modules. |
 | [monitoring.py](../src/sdp/monitoring.py) | Decide whether Gold can be reported and list source files that await a review. |
+| [check_acceptance.py](../validation/check_acceptance.py), [run_analysis.py](../analysis/run_analysis.py) | Compare the published tables with the source files, then report the answers. |
+
+`pip install -e .` installs the three packages, `sdp`, `analysis` and `validation`, with DuckDB. The `dev` extra adds Spark, Delta and the test tools at the versions in [pyproject.toml](../pyproject.toml). Databricks installs nothing from the project. Its jobs start [one file](../src/run_task.py) that puts the deployed folder on the import path.

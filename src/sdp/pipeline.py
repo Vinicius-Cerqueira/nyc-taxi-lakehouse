@@ -13,15 +13,16 @@ from pyspark.sql import SparkSession
 
 spark = SparkSession.getActiveSession() or SparkSession.builder.getOrCreate()
 _ROOT = spark.conf.get("taxi.root")
+# The pipeline also runs this file by path, without installing the project.
 if os.path.join(_ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(_ROOT, "src"))
 
-from sdp.bronze import bronze_schema_ddl, normalize_stream  # noqa: E402
-from sdp.config import load_config, load_manifest  # noqa: E402
-from sdp.gold import build_gold, build_monthly_trips  # noqa: E402
-from sdp.quality import RULES, expected_batches_df, publication_gate, validate_batches  # noqa: E402
-from sdp.silver import build_silver  # noqa: E402
-from sdp.versions import (  # noqa: E402
+from sdp.bronze import bronze_schema_ddl, normalize_stream
+from sdp.config import load_config, load_manifest
+from sdp.gold import build_gold, build_monthly_trips
+from sdp.quality import RULES, expected_batches_df, publication_gate, validate_batches
+from sdp.silver import build_silver
+from sdp.versions import (
     ExpectedBatch,
     approved_versions,
     expected_batches,
