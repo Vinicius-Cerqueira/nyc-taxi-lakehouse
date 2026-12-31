@@ -4,6 +4,10 @@
 
 The pipeline ran on Databricks Free Edition, on serverless compute, in the `dev` target, with CLI 1.34.0 and Spark 4.2.0. Each step started only after the previous one gave the expected result. Step 6 found [a defect in the report job](#what-failed-on-the-way). After the fix, steps 4 and 6 ran again on a new commit.
 
+![First load on Databricks, December 31, 2026. The job verified the TLC files and refreshed the tables. Five Auto Loader flows wrote 16,186,386 rows to Bronze. Silver and Gold have 16,186,282 trips, the monthly Gold table has ten rows, and the seven validation rules passed.](first-load.svg)
+
+The picture was drawn from the job run and the pipeline event log. It is not a screenshot. The rows are the ones in [step 2](2-first-load.txt).
+
 | Step | Commit | Time | Result |
 | --- | --- | ---: | --- |
 | [1. Deploy](1-deploy.txt) | `a7cabc4` | | Seven resources created, four updated, none deleted. |

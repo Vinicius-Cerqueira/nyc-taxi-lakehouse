@@ -79,7 +79,7 @@ This script ran from start to end on December 31, 2026. The [evidence page](evid
 | 6. Failures and rollback | `databricks bundle run scenario_tests` | No failure in the JUnit file. The two end-to-end tests run instead of skipping. Only tests that need DuckDB or cached TLC files skip. | The pytest summary |
 | 7. Lineage | Open `gold_monthly_trips` in Catalog Explorer | Its lineage reaches Bronze. | The lineage graph |
 
-**Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names, the workspace address or the IDs of runs and updates. Add a row to the [validation history](#validation-history) with the date, the commit of each step, the CLI version and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
+**Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names, the workspace address or the IDs of runs and updates. A [picture drawn from the event log](evidence/first-load.svg) can replace a screenshot. Add a row to the [validation history](#validation-history) with the date, the commit of each step, the CLI version and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
 
 **If the download fails.** Free Edition restricts outbound access to trusted domains. It reached the TLC server on December 31, 2026, but that list can change. Download and verify the files on your computer with `python -m analysis.reproduce`. Copy each one to the landing Volume, at the path that this prints:
 
