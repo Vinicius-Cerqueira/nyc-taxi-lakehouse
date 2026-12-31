@@ -48,7 +48,6 @@ resources:
       catalog: ${var.catalog}
       schema: ${resources.schemas.schema_sdp.name}
       serverless: true
-      development: false
       continuous: false
       channel: CURRENT
       libraries:
@@ -184,7 +183,6 @@ targets:
           catalog: ${var.catalog}
           schema: ${resources.schemas.tests.name}
           serverless: true
-          development: true
           continuous: false
           channel: CURRENT
           libraries:

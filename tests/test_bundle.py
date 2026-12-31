@@ -27,8 +27,12 @@ def test_dev_is_the_default_and_only_dev_has_the_tests():
     assert DEV["default"] is True and DEV["mode"] == "development"
     assert PROD["mode"] == "production"
     assert set(resources(DEV)["jobs"]) - set(resources(PROD)["jobs"]) == {"scenario_tests"}
-    # Production mode refuses a pipeline in development mode.
-    assert not any(pipeline["development"] for pipeline in resources(PROD)["pipelines"].values())
+
+
+@pytest.mark.parametrize("target", [DEV, PROD], ids=["dev", "prod"])
+def test_the_mode_of_the_target_decides_how_pipelines_run(target):
+    """The CLI warns that this pipeline property is deprecated, and validate --strict refuses warnings."""
+    assert [name for name, p in resources(target)["pipelines"].items() if "development" in p] == []
 
 
 @pytest.mark.parametrize("target", [DEV, PROD], ids=["dev", "prod"])
