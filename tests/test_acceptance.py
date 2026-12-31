@@ -151,8 +151,9 @@ BRONZE_HISTORY = [{"version": 1, "timestamp": 5, "rows_written": 3}]
 
 
 def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
-    """Replay the same staged versions. rows is the count reported by the last Bronze flow."""
-    runs = [dict(_update(i, A), end=i * 10, output_rows={A: rows}) for i in range(1, updates + 1)]
+    """Replay the same staged versions. Flow A reports rows and flow B never reports a count."""
+    output = {A: rows, B: None}
+    runs = [dict(_update(i, A, B), end=i * 10, output_rows=output) for i in range(1, updates + 1)]
 
     def read_history():
         if isinstance(history, Exception):
@@ -175,7 +176,9 @@ def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
             [True, True, False],
             0,
         ),
-        ({"rows": None}, [True, True], 1),  # A missing metric is not a count of zero.
+        ({"rows": None}, [True, True], 0),  # Databricks reports no count for a flow without new files.
+        ({"rows": None, "current_rows": 6}, [False, True], 0),
+        ({"rows": None, "history": PermissionError("no access")}, [], 1),  # Not a count of zero.
         ({"history": PermissionError("no access")}, [True], 1),
         ({"history": []}, [True], 1),
         ({"updates": 1}, [], 1),
@@ -186,6 +189,8 @@ def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
         "more_rows_now",
         "later_write",
         "no_metric",
+        "no_metric_and_more_rows_now",
+        "no_metric_and_no_history",
         "history_unavailable",
         "history_expired",
         "single_update",
