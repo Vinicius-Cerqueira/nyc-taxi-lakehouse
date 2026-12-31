@@ -4,7 +4,8 @@
 
 ## Environment
 
-The [main workflow](../README.md#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC.
+The [main workflow](#run-on-databricks) uses a Databricks CLI profile, serverless jobs and pipelines, the Unity Catalog `workspace` catalog and outbound HTTPS access to NYC TLC.
+
 | Identity | Needs | Tested |
 | --- | --- | --- |
 | Deployment | Create and use the schemas, Volumes, pipelines and jobs. | Bundle validation only. |
@@ -16,6 +17,20 @@ Least-privilege access has not been verified in a fresh workspace.
 The bundle defines two schemas (`nyc_taxi` and `nyc_taxi_tests`), three managed Volumes, two pipelines and four jobs. Its workspace path is scoped by bundle and target. Review the fixed schema names in [sdp.json](../config/sdp.json) and the [bundle](../databricks.yml) before deployment to avoid colliding with another deployment. Both locations must agree.
 
 The jobs are on demand. Each full staging pass downloads about 264 MB, including on a replay. Pipeline updates, validation and storage can consume billable resources.
+
+## Run on Databricks
+
+Review the [workspace requirements and cost boundaries](#environment) before deploying. Replace `<profile>` with your Databricks CLI profile. Run each step after the previous one succeeds.
+
+```bash
+databricks bundle validate --strict --profile <profile>
+databricks bundle deploy --profile <profile>
+databricks bundle run sdp_workflow --profile <profile>
+databricks bundle run sdp_checks --profile <profile>
+databricks bundle run analysis --profile <profile>
+```
+
+The [analysis job](../analysis/run_analysis.py) compares SQL with PySpark and prints the report in the `analyze_trips` task log. Before reading Gold, it requires the latest SDP update to have refreshed Gold and its validation, using the versions the manifest approves now. It checks for the same update again after the queries. For a failed run, start with the [diagnostic query](../validation/diagnose_sdp.sql) and [recovery steps](#diagnose-a-failed-refresh).
 
 ## Run and inspect
 
@@ -88,7 +103,7 @@ Staging reads the Parquet footer before storing a new version. A missing column 
 | File version | Required columns | Result |
 | --- | --- | --- |
 | First load or a correction with a new hash | All 19 [source columns](../src/sdp/bronze.py) | A missing column stops staging before that version is stored. |
-| Exact name and hash already in landing, including a rollback | The five [Gold columns](../README.md#what-a-consumer-can-rely-on) | Bronze fills missing historical fields outside Gold with typed nulls. The retained file must still match its approved hash. |
+| Exact name and hash already in landing, including a rollback | The five [Gold columns](architecture.md#what-a-consumer-can-rely-on) | Bronze fills missing historical fields outside Gold with typed nulls. The retained file must still match its approved hash. |
 
 Both paths reject unknown columns, incompatible types, ambiguous names and unsupported timestamps such as nanoseconds. The [synthetic test](../tests/test_landing.py) and [two real files](#reproduce-the-schema-change) exercise the same change at the start of 2025.
 
@@ -153,10 +168,18 @@ python -m pip install -r requirements.txt
 python -m pytest -q -m "not spark"
 ```
 
+The [checks workflow](../.github/workflows/checks.yml) runs these tests and the local Spark scenarios. It uses no secrets, workspace or TLC download.
+
 These synthetic cases cover missing columns, a rejected correction and a new field. They run without starting a JVM or downloading TLC files.
 
 ```bash
 python -m pytest -q tests/test_landing.py -k "lost_a_known_column or incomplete_replacement or january_2025"
 ```
 
-The [demonstration](demo.md) is the shortest way to see the pipeline logic run. For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot tests](../tests/test_sdp_snapshot.py) additionally use the five real Parquets if the local data directory exists. Cache all five with the local runner before testing that path. Review the test schema after managed runs because pipeline-owned tables can remain there.
+The [demonstration](demo.md) is the shortest way to see the pipeline logic run. For local Spark and Delta tests, use Linux or WSL with Java 21, `JAVA_HOME` set and access to Maven for the first run. Run `python -m pytest -q -rs` from a writable directory. Two end-to-end scenarios need the test pipeline and skip locally. The local tests use temporary files, synthetic records and uniquely named tables. The [snapshot tests](../tests/test_sdp_snapshot.py) additionally use the five real Parquets if the local data directory exists. Cache all five with the [local runner](../analysis/answers.md#reproduce-these-results) before testing that path:
+
+```bash
+python -m pytest -q tests/test_sdp_snapshot.py tests/test_monitoring.py
+```
+
+These two files read Parquet directly and use a synthetic event log. Auto Loader and managed refreshes require Databricks. Review the test schema after managed runs because pipeline-owned tables can remain there.

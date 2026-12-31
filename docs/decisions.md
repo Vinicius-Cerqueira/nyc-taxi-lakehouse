@@ -2,13 +2,23 @@
 
 [Overview](../README.md) · [Demonstration](demo.md) · [Operations](operations.md) · [Experiments](experiments.md)
 
-Each decision names the requirement behind it, its cost and the observation that would reopen it.
+Suppose TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current. Each decision below names the requirement behind it, its cost and the observation that would reopen it.
 
 ## Would DuckDB be enough?
 
-For the published report, yes. The [local runner](../analysis/reproduce.py) computes the same three tables from the five files in about two seconds once they are cached, with no cluster. If the only consumer were a static report on a closed period, that would be the right design.
+For the published report, yes. The [local runner](../analysis/reproduce.py) computes the same tables from the five files in about two seconds once they are cached, with no cluster. If the only consumer were a static report on a closed period, that would be the right design.
 
 SDP earns its cost when several of these hold: consumers query a governed table continuously, corrections arrive after publication, a bad version must not replace a good result, and someone other than the author must trace which file version is being served. If corrections stop and the report stays the only consumer, the pipeline should be retired in favor of the local runner.
+
+## The four decisions behind the design
+
+**File identity and trip identity are different.** The five Gold columns contain 137 pairs of identical rows that differ in other source fields. A `DISTINCT` would discard $2,388.01 in reported charges. The pipeline handles replay at the file-version level and preserves the [original multiplicity](../analysis/exploration.md#6-trip-identity-and-duplicates).
+
+**Pickup time determines the business period.** The April file includes 41 March pickups. Across the dataset, 333 in-range trips belong to a different month than the file label. The pipeline keeps the source file for traceability and uses `TIMESTAMP_NTZ` for the New York wall clock.
+
+**Gold checks its own inputs.** A failed refresh can leave an earlier validation result visible. The [publication check](../src/sdp/quality.py) also runs inside Gold, including when Silver is empty. This adds work. In an earlier replay, Silver skipped processing while validation and Gold recomputed. [Tests](../tests/test_sdp.py) cover missing versions, duplicate loads and mismatched sums.
+
+**Why SDP here?** The static report alone would not justify it. [DuckDB is enough for that](#would-duckdb-be-enough). SDP serves a table that is corrected after publication, with managed checkpoints, a declared dependency graph and an event log to trace failures. One flow per version is manageable for this snapshot but grows with the file count. SDP is the only workflow. An earlier batch version was removed because it reused the same transformations, so comparing the two could not reveal a shared error, while it doubled the jobs and code to maintain. The [acceptance job](../validation/check_acceptance.py) now compares every Gold row with the approved source files instead. The [DuckDB report](../analysis/reproduce.py) calculates the metrics from the source files without Spark.
 
 ## Decision log
 

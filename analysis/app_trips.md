@@ -72,7 +72,7 @@ Nearly every repeat comes from one week. From May 10 to 16, 2026, one provider s
 
 In all 42 files, `passenger_count` is missing on every Flex Fare trip and on no other trip. The column is still there, with the same type, so a schema check passes. But the share of trips with a passenger count above zero fell from 95.4% in May 2023 to 73.3% in June 2026. The [passengers per trip](answers.md) that this repository reports for May 2023 would leave out about a quarter of the trips three years later, without any change in the code.
 
-The lakehouse now measures this. Its [`gold_monthly_trips`](../README.md#what-a-consumer-can-rely-on) table counts trips by pickup month and channel, and the [report job](run_analysis.py) warns when coverage falls below a configured limit, now 90%. In these files that limit was first crossed in March 2024, at 87.0%.
+The lakehouse now measures this. Its [`gold_monthly_trips`](../docs/architecture.md#what-a-consumer-can-rely-on) table counts trips by pickup month and channel, and the [report job](run_analysis.py) warns when coverage falls below a configured limit, now 90%. In these files that limit was first crossed in March 2024, at 87.0%.
 
 ## Reproduce the counts
 

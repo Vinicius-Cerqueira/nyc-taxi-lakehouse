@@ -4,6 +4,16 @@ All analyses cover **Yellow taxis only**. Months and hours use local New York pi
 
 These are reference results from the [five pinned Parquets](../config/manifest.json). The [local runner](reproduce.py) checks every table with DuckDB. The [local Spark test](../tests/test_sdp_snapshot.py) reproduces the six checks below using the SDP transformations. The [SDP report job](run_analysis.py) computes the same metrics against the live Gold tables.
 
+[SQL](answers.sql) · [PySpark](answers.py) · [Reproduce these results](#reproduce-these-results) · [Data exploration](exploration.md)
+
+## At a glance
+
+![Average monthly charges and passengers per eligible trip by pickup hour.](../docs/trip-metrics.svg)
+
+- **Charges** averaged **$90,120,269.65 per month**, weighting the five monthly totals equally. The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines `total_amount` as the amount charged to passengers. Cash tips are excluded.
+- **Passenger volume** peaked at **18:00** in May, with **10,722.35 recorded passengers per day** in that hour. The denominator is all 31 calendar days.
+- **Occupancy** peaked at **02:00**, with **1.4541 passengers per eligible trip**. Counts were positive on 95.40% of May trips. Dropping trips with zero reported passengers from Gold would remove **$1,534,041.40** in May charges.
+
 ## 1. Average of the monthly `total_amount` totals
 
 **Answer: US$ 90,120,269.65 per month** (average of the 5 monthly totals, US$ 90,120,269.646 with three decimal places).
@@ -108,3 +118,15 @@ SQL and PySpark use the same input rows. For passenger averages, daily volume an
 - [OK] Trips and total charges by month in both Gold tables
 
 For the original five files, the [acceptance checks](../validation/check_acceptance.py) compare the primary metrics with fixed values. The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures.
+
+## Reproduce these results
+
+From the project root, use a Python 3.12 virtual environment. The report requires only DuckDB.
+
+```bash
+python -m pip install duckdb==1.5.5
+python -m analysis.reproduce
+python -m analysis.midtown reference
+```
+
+The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares every table with this page at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.
