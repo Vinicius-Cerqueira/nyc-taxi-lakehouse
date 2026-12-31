@@ -25,6 +25,14 @@ from sdp.config import Config
 ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 
 
+@pytest.fixture(autouse=True)
+def retry_waits(monkeypatch):
+    """Record the waits between download attempts instead of spending them."""
+    waits = []
+    monkeypatch.setattr("sdp.landing.sleep", waits.append)
+    return waits
+
+
 @pytest.fixture
 def truncate_download(monkeypatch):
     """Interrupt the selected file transfer without changing its declared size."""
@@ -66,7 +74,7 @@ def spark():
 
 EVENTS_VIEW = """
     SELECT named_struct('update_id', id, 'flow_name', flow) AS origin,
-           timestamp_seconds(ts) AS timestamp, level, event_type,
+           timestamp_seconds(ts) AS timestamp, level, event_type, 'test message' AS message,
            to_json(named_struct('update_progress', named_struct('state', state),
                                 'flow_progress', named_struct('status', status))) AS details
     FROM VALUES {rows} AS events(id, ts, level, event_type, state, flow, status)
@@ -157,6 +165,8 @@ SOURCE_SCHEMAS = {
 }
 # TLC added a column to the same layout in January 2025.
 SOURCE_SCHEMAS["2025"] = [*SOURCE_SCHEMAS["standard"], ("cbd_congestion_fee", pa.float64())]
+# In June 2026 it added the origin of each app request.
+SOURCE_SCHEMAS["2026-06"] = [*SOURCE_SCHEMAS["2025"], ("request_source", pa.large_string())]
 
 
 @dataclass
@@ -174,7 +184,7 @@ class TestEnvironment:
     def config(self, start: str, end: str) -> Config:
         names = {
             c: f"{self.schema}.t{self.suffix}_{c}"
-            for c in ("bronze", "silver", "gold", "publications", "rejections")
+            for c in ("bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
         }
         self.created_tables = list(names.values())
         return Config(

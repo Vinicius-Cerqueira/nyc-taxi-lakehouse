@@ -13,14 +13,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import SOURCE_SCHEMAS, trip
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files, version_path
+from analysis.answers import monthly_average, monthly_totals, passengers_by_hour
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize_stream
 from sdp.config import Config, PublicationBlocked, load_config, load_manifest
-from sdp.gold import build_gold
+from sdp.gold import build_gold, build_monthly_trips
+from sdp.landing import stage_approved_files, version_path
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import ExpectedBatch, expected_batches, staged_versions
@@ -34,6 +34,13 @@ GOLD_CONTRACT = [
     ("total_amount", "double"),
     ("tpep_pickup_datetime", "timestamp_ntz"),
     ("tpep_dropoff_datetime", "timestamp_ntz"),
+]
+MONTHLY_CONTRACT = [
+    ("pickup_month", "string"),
+    ("channel", "string"),
+    ("trips", "bigint"),
+    ("total_amount", "decimal(38,6)"),
+    ("trips_without_passenger_count", "bigint"),
 ]
 
 
@@ -138,7 +145,8 @@ def test_every_source_value_reaches_silver(spark, test_env, style):
 
 BATCH_SCHEMA = (
     "source_file STRING, sha256 STRING, VendorID BIGINT, passenger_count BIGINT, total_amount DOUBLE, "
-    "tpep_pickup_datetime TIMESTAMP_NTZ, tpep_dropoff_datetime TIMESTAMP_NTZ, ingested_at TIMESTAMP"
+    "tpep_pickup_datetime TIMESTAMP_NTZ, tpep_dropoff_datetime TIMESTAMP_NTZ, ingested_at TIMESTAMP, "
+    "payment_type BIGINT"
 )
 H1, H2, H3 = "1" * 64, "2" * 64, "3" * 64
 LOAD_TIME, SECOND_LOAD_TIME = datetime(2024, 1, 1, 12, 0), datetime(2024, 1, 2, 12, 0)
@@ -148,6 +156,7 @@ WINDOW = Config(
     bronze="",
     silver="",
     gold="",
+    gold_monthly="",
     publications="",
     rejections="",
     start=date(2023, 1, 1),
@@ -155,9 +164,9 @@ WINDOW = Config(
 )
 
 
-def _row(file_name, sha, pickup, total, load_time=LOAD_TIME):
+def _row(file_name, sha, pickup, total, load_time=LOAD_TIME, passengers=1, payment=1):
     p = datetime.fromisoformat(pickup)
-    return (file_name, sha, 1, 1, total, p, p, load_time)
+    return (file_name, sha, 1, passengers, total, p, p, load_time, payment)
 
 
 BRONZE = [
@@ -167,7 +176,7 @@ BRONZE = [
     _row(FEB, H2, "2023-02-05 10:00:00", 5.0),
 ]
 EXPECTED = [ExpectedBatch(JAN, H1, f"/l/{JAN}", 3), ExpectedBatch(FEB, H2, f"/l/{FEB}", 1)]
-NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME)  # Missing pickup
+NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1)  # Missing pickup
 
 
 def _window(rows):
@@ -268,22 +277,27 @@ def test_batch_validation_and_gold_gate(spark, case):
     assert all(v == [] for k, v in reasons.items() if k not in failed)
 
     gold = build_gold(silver_df, publication_gate(validation))
+    monthly = build_monthly_trips(silver_df, publication_gate(validation))
     if not failed:
         assert gold.count() == len(silver)
-        assert [(c, t) for c, t in gold.dtypes] == GOLD_CONTRACT
-    else:
+        assert gold.dtypes == GOLD_CONTRACT
+        assert sum(row["trips"] for row in monthly.collect()) == len(silver)
+        assert monthly.dtypes == MONTHLY_CONTRACT
+        return
+    for table in (gold, monthly):
         with pytest.raises(Exception, match="blocked by validation") as error:
-            gold.collect()
+            table.collect()
         for file_name, _ in failed:
             assert file_name in str(error.value)
 
 
-def test_gold_gate_fails_even_with_empty_silver(spark):
+@pytest.mark.parametrize("build", [build_gold, build_monthly_trips])
+def test_gold_gate_fails_even_with_empty_silver(spark, build):
     """The publication gate must run even if the optimizer detects an empty Silver."""
     empty = spark.createDataFrame([], BATCH_SCHEMA)
     missing = [ExpectedBatch(JAN, H1, f"/l/{JAN}", None)]
     validation = validate_batches(empty, empty, expected_batches_df(spark, missing), WINDOW)
-    gold = build_gold(empty, publication_gate(validation))
+    gold = build(empty, publication_gate(validation))
     with pytest.raises(Exception, match="blocked by validation"):
         gold.collect()
     with pytest.raises(Exception, match="blocked by validation"):
@@ -292,7 +306,25 @@ def test_gold_gate_fails_even_with_empty_silver(spark):
     # No expected batches
     none_found = validate_batches(empty, empty, expected_batches_df(spark, []), WINDOW)
     with pytest.raises(Exception, match="blocked by validation"):
-        build_gold(empty, publication_gate(none_found)).collect()
+        build(empty, publication_gate(none_found)).collect()
+
+
+def test_monthly_trips_separate_app_requests_and_count_unusable_passenger_counts(spark):
+    silver = [
+        _row(JAN, H1, "2023-01-31 23:59:59", 0.1, passengers=None, payment=0),
+        _row(FEB, H2, "2023-01-31 23:59:59", 0.2, passengers=None, payment=0),  # Late delivery
+        _row(JAN, H1, "2023-01-05 10:00:00", 10.0),
+        _row(JAN, H1, "2023-01-05 10:00:00", 10.0),  # An identical trip is still a trip.
+        _row(JAN, H1, "2023-01-06 10:00:00", -2.5, passengers=0),
+        _row(FEB, H2, "2023-02-01 00:00:00", None, payment=None),  # Without a payment code or a charge
+    ]
+    released = spark.createDataFrame([(True,)], "released BOOLEAN")
+    monthly = build_monthly_trips(spark.createDataFrame(silver, BATCH_SCHEMA), released)
+    assert sorted(tuple(row) for row in monthly.collect()) == [
+        ("2023-01", "flex_fare", 2, Decimal("0.3"), 2),  # DOUBLE would add up to 0.30000000000000004.
+        ("2023-01", "other", 3, Decimal("17.5"), 1),
+        ("2023-02", "other", 1, None, 0),
+    ]
 
 
 # 4. Only approved files may enter landing.
@@ -415,6 +447,7 @@ class ScenarioPipeline:
                 "bronze": f"{self.schema}.t{test_env.suffix}_sdp_bronze",
                 "silver": f"{self.schema}.t{test_env.suffix}_sdp_silver",
                 "gold": f"{self.schema}.t{test_env.suffix}_sdp_gold",
+                "gold_monthly": f"{self.schema}.t{test_env.suffix}_sdp_gold_monthly",
                 "publications": self.events,
                 "rejections": rejections,
             },
@@ -519,7 +552,7 @@ def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
             [
                 trip("2023-05-01 08:10:00", 1.0, passengers=2),
                 trip("2023-05-01 08:40:00", 2.0, passengers=0),
-                trip("2023-05-02 08:05:00", 3.0, passengers=None),
+                trip("2023-05-02 08:05:00", 3.0, passengers=None) | {"payment_type": 0},  # Flex Fare
                 trip("2023-05-03 08:30:00", 4.0, passengers=4),
                 trip("2023-05-04 08:50:00", 0.0, passengers=8),  # Include counts above six.
                 trip("2023-05-03 17:00:00", 5.0, passengers=1),
@@ -534,7 +567,8 @@ def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
     assert len(stage_approved_files(spark, cfg)) == 5
     u1 = sdp_pipeline.refresh()
     assert u1.state == "COMPLETED", u1.errors
-    assert u1.flows.get(_short_name(cfg.gold)) == "COMPLETED", u1.flows
+    for table in (cfg.gold, cfg.gold_monthly):
+        assert u1.flows.get(_short_name(table)) == "COMPLETED", u1.flows
     assert sorted(s for f, s in u1.flows.items() if f.startswith("bronze_2023_")) == ["COMPLETED"] * 5
 
     bronze, silver, gold = (spark.table(t) for t in (cfg.bronze, cfg.silver, cfg.gold))
@@ -557,6 +591,16 @@ def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
         "2023-05": Decimal("21"),
     }
     assert monthly_average(gold, cfg) == Decimal("20.5")
+    monthly = spark.table(cfg.gold_monthly)
+    assert monthly.dtypes == MONTHLY_CONTRACT
+    assert sorted(tuple(row) for row in monthly.collect()) == [
+        ("2023-01", "other", 5, Decimal("26"), 0),
+        ("2023-02", "other", 1, Decimal("3"), 0),
+        ("2023-03", "other", 3, Decimal("15"), 0),
+        ("2023-04", "other", 2, Decimal("37.5"), 0),
+        ("2023-05", "flex_fare", 1, Decimal("3"), 1),
+        ("2023-05", "other", 6, Decimal("18"), 1),
+    ]
     per_hour = [r.asDict() for r in passengers_by_hour(gold, date(2023, 5, 1), date(2023, 6, 1)).collect()]
     assert per_hour == [
         {
@@ -615,7 +659,7 @@ def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
     assert validation.count() == 5 and validation.where("ok").count() == 5
 
     # Refresh the same inputs again.
-    before = {t: _rows(spark, t) for t in (cfg.bronze, cfg.silver, cfg.gold)}
+    before = {t: _rows(spark, t) for t in (cfg.bronze, cfg.silver, cfg.gold, cfg.gold_monthly)}
     assert len(stage_approved_files(spark, cfg)) == 5
     u2 = sdp_pipeline.refresh()
     assert u2.state == "COMPLETED", u2.errors
@@ -640,6 +684,7 @@ def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sd
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
     cfg = sdp_pipeline.configure(test_env, "2023-03-01", "2023-05-01")
     gold_name, silver_name = _short_name(cfg.gold), _short_name(cfg.silver)
+    monthly_name = _short_name(cfg.gold_monthly)
     stage_approved_files(spark, cfg)
     u = sdp_pipeline.refresh()
     assert u.state == "COMPLETED", u.errors
@@ -675,6 +720,7 @@ def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sd
     assert versions(cfg.bronze) == sorted([old_april_hash, new_april_hash])
     assert versions(cfg.silver) == [new_april_hash]
     published_gold = _rows(spark, cfg.gold)
+    published_monthly = _rows(spark, cfg.gold_monthly)
 
     # Approve a new April version without staging the file.
     # Trigger the pipeline directly to exercise the missing input guard.
@@ -682,10 +728,11 @@ def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sd
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
     u = sdp_pipeline.refresh()
     assert u.state == "FAILED"
-    assert u.flows.get(gold_name) == "FAILED", u.flows
+    assert u.flows.get(gold_name) == u.flows.get(monthly_name) == "FAILED", u.flows
     assert u.flows.get("batch_validation") == "FAILED", u.flows
     assert any("blocked by validation" in e and "batch_in_bronze" in e for e in u.errors), u.errors
     assert _rows(spark, cfg.gold) == published_gold
+    assert _rows(spark, cfg.gold_monthly) == published_monthly
     # Silver may change when the staging job is bypassed.
     # Gold must still contain the previous publication.
     assert u.flows.get(silver_name) == "COMPLETED", u.flows
@@ -705,6 +752,7 @@ def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sd
     assert u.flows.get(gold_name) != "COMPLETED", u.flows
     assert any("passenger_count: non-integer value" in e for e in u.errors), u.errors
     assert _rows(spark, cfg.gold) == published_gold
+    assert _rows(spark, cfg.gold_monthly) == published_monthly
     # Reapproving an existing April version must reuse the checkpoint.
     # Three initial rows, two corrected April rows and one new March row.
     # Eight rows would indicate duplicate ingestion.

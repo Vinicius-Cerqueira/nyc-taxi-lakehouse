@@ -7,8 +7,8 @@ import pyarrow.parquet as pq
 import pytest
 from conftest import SOURCE_SCHEMAS
 
-from landing import Rejection, StagedFile, stage_file_version, version_path
 from sdp.config import ManifestEntry
+from sdp.landing import Rejection, StagedFile, stage_file_version, version_path
 
 CACHE = Path(__file__).resolve().parents[1] / "artifacts/schema-pilot"
 

@@ -59,33 +59,25 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, expected: DataFrame, 
     )
     expected_rows = expected.withColumn("approved", F.col("sha256").isNotNull())
     # Missing approvals have a null hash and cannot match a loaded version.
-    batches = (
-        expected_rows.join(silver_stats, key, "full_outer")
-        .join(bronze_stats, key, "left")
-        .select(
-            "source_file",
-            "sha256",
-            "approved",
-            "parquet_rows",
-            "bronze_rows",
-            "loads",
-            "bronze_window_rows",
-            "bronze_window_sum",
-            "silver_rows",
-            "silver_sum",
-            "silver_window_rows",
-        )
-    )
+    batches = expected_rows.join(silver_stats, key, "full_outer").join(bronze_stats, key, "left")
     reasons = F.filter(
         F.array(*[F.when(~F.expr(rule), F.lit(name)) for name, rule in RULES.items()]),
         lambda m: m.isNotNull(),
     )
-    # Keep the helper column out of the persisted validation schema.
-    return (
-        batches.withColumn("reasons", reasons)
-        .drop("silver_window_rows")
-        .withColumn("ok", F.size("reasons") == 0)
-    )
+    # The rules also read silver_window_rows, which stays out of the persisted schema.
+    return batches.select(
+        "source_file",
+        "sha256",
+        "approved",
+        "parquet_rows",
+        "bronze_rows",
+        "loads",
+        "bronze_window_rows",
+        "bronze_window_sum",
+        "silver_rows",
+        "silver_sum",
+        reasons.alias("reasons"),
+    ).withColumn("ok", F.size("reasons") == 0)
 
 
 def publication_gate(validation: DataFrame) -> DataFrame:

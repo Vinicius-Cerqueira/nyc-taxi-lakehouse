@@ -1,6 +1,7 @@
--- To run a block in the SQL editor, replace {gold} with the selected source, e.g.
---     workspace.nyc_taxi.gold_trips
--- analysis/run_analysis.py does this for every block, using SDP Gold by default.
+-- To run a block in the SQL editor, replace the table names in braces, e.g.
+--     {gold}          workspace.nyc_taxi.gold_trips
+--     {gold_monthly}  workspace.nyc_taxi.gold_monthly_trips
+-- analysis/run_analysis.py does this for every block, using the SDP Gold tables by default.
 --
 -- tpep_pickup_datetime is TIMESTAMP_NTZ, the local wall-clock time recorded at the source:
 -- the pickup month and hour do not depend on the Spark session time zone.
@@ -86,3 +87,17 @@ WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-05-01 00:00:00'
   AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'
 GROUP BY 1
 ORDER BY 1 NULLS FIRST;
+
+-- name: q3_channels
+-- App trips (Flex Fare) and passenger coverage by pickup month, from the monthly Gold table.
+-- Flex Fare trips arrive without a passenger count, so their growth lowers the coverage of question 2.
+SELECT pickup_month,
+       sum(trips)                                                        AS trips,
+       sum(total_amount)                                                 AS total_amount,
+       sum(CASE WHEN channel = 'flex_fare' THEN trips ELSE 0 END)        AS flex_fare,
+       sum(CASE WHEN channel = 'flex_fare' THEN total_amount ELSE 0 END) AS flex_fare_amount,
+       sum(trips) - sum(trips_without_passenger_count)                   AS eligible
+FROM {gold_monthly}
+WHERE pickup_month BETWEEN '2023-01' AND '2023-05'
+GROUP BY 1
+ORDER BY 1;

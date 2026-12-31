@@ -133,7 +133,7 @@
         <mxCell id="gold-name" parent="gold" value="Gold" vertex="1" style="text;html=0;strokeColor=none;fillColor=none;whiteSpace=nowrap;resizable=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=25;fontStyle=1;fontColor=#896003;spacing=0;connectable=0;">
           <mxGeometry x="0" y="83" width="192" height="31" as="geometry" />
         </mxCell>
-        <mxCell id="gold-detail" parent="gold" value="Materialized view&#10;5 trip columns" vertex="1" style="text;html=0;strokeColor=none;fillColor=none;whiteSpace=nowrap;resizable=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=19;fontStyle=0;fontColor=#395667;spacing=0;connectable=0;">
+        <mxCell id="gold-detail" parent="gold" value="Materialized views&#10;Trips, monthly totals" vertex="1" style="text;html=0;strokeColor=none;fillColor=none;whiteSpace=nowrap;resizable=1;align=center;verticalAlign=middle;fontFamily=Helvetica;fontSize=19;fontStyle=0;fontColor=#395667;spacing=0;connectable=0;">
           <mxGeometry x="0" y="120" width="192" height="49" as="geometry" />
         </mxCell>
         <mxCell id="source-to-python" value="" parent="1" edge="1" source="source" target="python" style="edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;endArrow=blockThin;endFill=1;endSize=10;startArrow=none;startSize=9;startFill=1;strokeColor=#254F60;strokeWidth=2.3;exitX=0.817;exitY=0.207;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.183;entryY=0.207;entryDx=0;entryDy=0;entryPerimeter=0;">

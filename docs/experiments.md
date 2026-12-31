@@ -2,7 +2,7 @@
 
 [Architecture](../README.md#architecture) · [Operations](operations.md) · [Pipeline](../src/sdp/pipeline.py)
 
-The first change is a read-time check of SDP update health. The next experiments use that signal to measure one change at a time. Keep the current pipeline as a control until each candidate passes the same correctness checks.
+The first change is a read-time check of SDP update health. The next experiments use that signal to measure one change at a time. Keep the current pipeline as a control until each candidate passes the same correctness checks. The [open-source pipeline test](operations.md#local-tests) can run a candidate graph before it reaches Databricks. It says nothing about incremental refreshes, Auto Loader or cost.
 
 ## 1. Observability · implemented locally
 
@@ -10,17 +10,19 @@ The first change is a read-time check of SDP update health. The next experiments
 
 [Monitoring](../src/sdp/monitoring.py) orders updates by start time. It records the state, number of error events, first flow reporting an error and completed flows. The report requires an update that completed Gold and its validation, compares the validated versions with the manifest, and checks the update ID again before emitting results. It then names any source version that staging has rejected since that update. [Tests](../tests/test_monitoring.py) cover missing events, a refresh still starting, failure, cancellation, a concurrent update and a selective refresh that follows a failure. [Diagnostic SQL](../validation/diagnose_sdp.sql) returns the event timeline for the latest update.
 
-**Next check on Databricks.** In the isolated test pipeline, inject an invalid passenger count after a successful update. Verify that Gold retains its prior rows, the report stops, and the log identifies the failed flow. Then run a dry run and a selective refresh, and record which events each one writes. The guard assumes that an unchanged Gold still logs a `COMPLETED` flow, which the documentation does not state. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
+**Checked on Databricks.** In the [run of December 31, 2026](evidence/README.md), at commit `085234e`, an invalid passenger count followed a successful update in the test pipeline. Both Gold tables kept their rows and the event log named the failed flow. The guard assumes that an unchanged table still logs a `COMPLETED` flow, which the documentation does not state. On the replay at commit `a7cabc4`, Silver was planned as `NO_OP` and logged one.
+
+**Next check on Databricks.** After a failed update, verify that the report stops. Then run a dry run and a selective refresh, and record which events each one writes. A staging failure needs separate job monitoring because no pipeline update starts. Scheduled alerts and a freshness SLA remain open.
 
 ## 2. Incremental processing · planned
 
 **Question.** Does Gold need to repeat the validation inside its own query, or is that the reason it recomputes on a replay with no input changes?
 
-An earlier managed replay skipped Silver while validation and Gold recomputed. The cause was not isolated. Databricks [refreshes a materialized view incrementally](https://docs.databricks.com/aws/en/ldp/incremental-refresh) only on serverless compute and for supported queries, and some operations also need row tracking on the source.
+On the [replay of December 31, 2026](evidence/README.md#why-gold-recomputes-on-a-replay), at commit `a7cabc4`, Silver was skipped while validation and both Gold tables were recomputed. The event log gives one reason for the three, `INPUT_NOT_IN_DELTA`, and their only input that is not a table is the list of approved versions built in memory. The candidate below removes that input from Gold. Other reasons may still appear. Databricks [refreshes a materialized view incrementally](https://docs.databricks.com/aws/en/ldp/incremental-refresh) only on serverless compute and for supported queries, and some operations also need row tracking on the source.
 
 | | Control | Candidate |
 | --- | --- | --- |
-| Gold query | Current: Silver plus validation computed inside Gold | Silver plus a gate that reads the `batch_validation` view |
+| Both Gold queries | Current: Silver plus validation computed inside Gold | Silver plus a gate that reads the `batch_validation` view |
 | Everything else | Same inputs, schema layout, channel and compute | Identical |
 
 Run each one through an initial load, two unchanged replays and one approved correction in an isolated schema.
@@ -45,7 +47,7 @@ Compare the [current strict schema](../src/sdp/bronze.py) with a policy that cap
 
 ## 5. External ingestion · planned
 
-Start with a standalone Python process outside Databricks. Reuse the [download and verification logic](../src/landing.py), deliver to a test landing location and publish a completion marker only after verifying the full manifest. Keep Spark responsible for processing.
+Start with a standalone Python process outside Databricks. Reuse the [download and verification logic](../src/sdp/landing.py), deliver to a test landing location and publish a completion marker only after verifying the full manifest. Keep Spark responsible for processing.
 
 Interrupt a download, repeat a notification and simulate a worker failure between staging and handoff. Check that no partial file reaches Bronze, repeated delivery leaves one version, and an operator can trace the failed transfer. Compare operational ownership, credentials, transfer volume and retry behavior before selecting a hosted service.
 

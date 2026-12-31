@@ -43,13 +43,17 @@ class Config:
     bronze: str
     silver: str
     gold: str
+    gold_monthly: str
     publications: str
     rejections: str
     start: date
     end: date
     file_prefix: str = "yellow_tripdata_"
+    min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
 
     def __post_init__(self):
+        if not 0 <= self.min_passenger_coverage <= 1:
+            raise ValueError("min_passenger_coverage must be a share between 0 and 1.")
         if self.start.day != 1 or self.end.day != 1 or self.start >= self.end:
             raise ValueError("The window must start and end on the first day of a month, with start < end.")
 
@@ -70,23 +74,34 @@ class Config:
         return ".".join([*self.silver.split(".")[:-1], "batch_validation"])
 
 
-def load_config(path: str | Path, root: str | Path | None = None) -> Config:
+def load_config(path: str | Path, root: str | Path | None = None, schema: str | None = None) -> Config:
+    """Read the settings. Short table names and a relative landing belong to one catalog.schema.
+
+    The bundle passes the schema of its target. The file has the default, and full names stay as they are."""
     path = Path(path)
     root = Path(root) if root else path.resolve().parent.parent
     data = json.loads(path.read_text(encoding="utf-8"))
-    tables = data["tables"]
+    schema = schema or data.get("schema")
+    tables = {
+        key: name if "." in name or not schema else f"{schema}.{name}" for key, name in data["tables"].items()
+    }
+    landing = data["landing"]
+    if schema and Path(landing).name == landing:  # A bare name is a Volume of the schema.
+        landing = f"/Volumes/{schema.replace('.', '/')}/{landing}"
     manifest = Path(data["manifest"])
     return Config(
         manifest=str(manifest if manifest.is_absolute() else root / manifest),
-        landing=data["landing"],
+        landing=landing,
         bronze=tables["bronze"],
         silver=tables["silver"],
         gold=tables["gold"],
+        gold_monthly=tables["gold_monthly"],
         publications=tables["publications"],
         rejections=tables["rejections"],
         start=date.fromisoformat(data["window"]["start"]),
         end=date.fromisoformat(data["window"]["end"]),
-        file_prefix=data.get("file_prefix", "yellow_tripdata_"),
+        file_prefix=data.get("file_prefix", Config.file_prefix),
+        min_passenger_coverage=data.get("min_passenger_coverage", Config.min_passenger_coverage),
     )
 
 
