@@ -398,6 +398,7 @@ def test_every_number_in_the_text_comes_from_a_table():
         months["2023-05"][5],
         months["2026-06"][5],
         first_low[5],
+        f"{sum(row[1] for row in months.values()):,}",
     }
     assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
 
