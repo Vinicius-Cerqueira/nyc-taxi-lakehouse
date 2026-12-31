@@ -157,6 +157,8 @@ SOURCE_SCHEMAS = {
 }
 # TLC added a column to the same layout in January 2025.
 SOURCE_SCHEMAS["2025"] = [*SOURCE_SCHEMAS["standard"], ("cbd_congestion_fee", pa.float64())]
+# In June 2026 it added the origin of each app request.
+SOURCE_SCHEMAS["2026-06"] = [*SOURCE_SCHEMAS["2025"], ("request_source", pa.large_string())]
 
 
 @dataclass

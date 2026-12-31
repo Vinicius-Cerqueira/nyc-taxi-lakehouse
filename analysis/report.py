@@ -36,8 +36,8 @@ def round_half_up(value, places: int = 2) -> Decimal:
     return Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
-def percentage(part: int, whole: int) -> str:
-    return format_decimal(round_half_up(Decimal(part) * 100 / Decimal(whole))) + "%"
+def percentage(part: int, whole: int, places: int = 2) -> str:
+    return format_decimal(round_half_up(Decimal(part) * 100 / Decimal(whole), places), places) + "%"
 
 
 def format_average(value, places: int = 4) -> str:
