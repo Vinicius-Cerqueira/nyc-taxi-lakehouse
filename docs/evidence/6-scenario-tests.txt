@@ -1,0 +1,566 @@
+code identity: sha256=1f449b2f419ca31d1401c9083b021e9b7ec93f021fea6b9cfd3ce61dcf764f2e files=50
+spark.version=4.2.0
+pyspark.__version__=4.1.0
+python=3.12.3 pytest=8.3.5
+databricks-sdk=0.67.0
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-8.3.5, pluggy-1.5.0 -- /local_disk0/.ephemeral_nfs/envs/pythonEnv-<id>/bin/python
+rootdir: /Workspace/Users/<email>/.bundle/nyc-taxi-lakehouse/dev/files
+configfile: pyproject.toml
+plugins: langsmith-0.6.1, anyio-4.7.0
+collecting ... collected 167 items / 4 skipped
+
+tests/test_acceptance.py::test_acceptance_writes_json_before_failing[all_match] PASSED [  0%]
+tests/test_acceptance.py::test_acceptance_writes_json_before_failing[one_cent] PASSED [  1%]
+tests/test_acceptance.py::test_acceptance_job_ends_with_finish PASSED    [  1%]
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[match] PASSED [  2%]
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[mismatch] PASSED [  2%]
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[other_versions] PASSED [  3%]
+tests/test_acceptance.py::test_guard_keeps_the_reasons_and_stops_the_checks_after_it PASSED [  4%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[a_b_b] PASSED        [  4%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[a_a] PASSED          [  5%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[a_a_a] PASSED        [  5%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[a_b] PASSED          [  6%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[a_b_a_a] PASSED      [  7%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[one] PASSED          [  7%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[none] PASSED         [  8%]
+tests/test_acceptance.py::test_sdp_idempotency_pair[no_flows] PASSED     [  8%]
+tests/test_acceptance.py::test_staged_flows_do_not_identify_the_approved_version PASSED [  9%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[clean] PASSED [ 10%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[flow_wrote_rows] PASSED [ 10%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[more_rows_now] PASSED [ 11%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[later_write] PASSED [ 11%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric] PASSED [ 12%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric_and_more_rows_now] PASSED [ 13%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric_and_no_history] PASSED [ 13%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[history_unavailable] PASSED [ 14%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[history_expired] PASSED [ 14%]
+tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[single_update] PASSED [ 15%]
+tests/test_analysis.py::test_hour_with_only_zero_and_null_passengers[only_hour_without_observations] PASSED [ 16%]
+tests/test_analysis.py::test_hour_with_only_zero_and_null_passengers[with_valid_hour] PASSED [ 16%]
+tests/test_analysis.py::test_checks_compare_nulls_explicitly PASSED      [ 17%]
+tests/test_analysis.py::test_project_window_is_the_period_of_the_answers PASSED [ 17%]
+tests/test_analysis.py::test_low_passenger_coverage_names_the_months_and_the_limit PASSED [ 18%]
+tests/test_analysis.py::test_coverage_limit_is_a_share_between_zero_and_one[90] PASSED [ 19%]
+tests/test_analysis.py::test_coverage_limit_is_a_share_between_zero_and_one[-0.1] PASSED [ 19%]
+tests/test_analysis.py::test_report_times_are_converted_to_utc PASSED    [ 20%]
+tests/test_analysis.py::test_coverage_range_shows_ties PASSED            [ 20%]
+tests/test_analysis.py::test_same_average_can_hide_missing_or_duplicate_groups PASSED [ 21%]
+tests/test_bundle.py::test_dev_is_the_default_and_only_dev_has_the_tests PASSED [ 22%]
+tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[dev] PASSED [ 22%]
+tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[prod] PASSED [ 23%]
+tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[dev] PASSED [ 23%]
+tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[prod] PASSED [ 24%]
+tests/test_bundle.py::test_names_and_addresses_come_from_variables PASSED [ 25%]
+tests/test_bundle.py::test_jobs_are_paused_and_report_failures_to_the_variable PASSED [ 25%]
+tests/test_bundle.py::test_serverless_compute_never_repeats_a_failed_task PASSED [ 26%]
+tests/test_bundle.py::test_every_task_starts_from_the_entry_point_with_its_schema PASSED [ 26%]
+tests/test_bundle.py::test_settings_follow_the_schema_of_the_target PASSED [ 27%]
+tests/test_bundle.py::test_full_names_and_paths_are_kept PASSED          [ 28%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[README.md] PASSED [ 28%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[architecture.md] PASSED [ 29%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[decisions.md] PASSED [ 29%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[demo.md] PASSED [ 30%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[experiments.md] PASSED [ 31%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[operations.md] PASSED [ 31%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[answers.md] PASSED [ 32%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[app_trips.md] PASSED [ 32%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[exploration.md] PASSED [ 33%]
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[midtown.md] PASSED [ 34%]
+tests/test_docs.py::test_every_number_in_the_readme_comes_from_an_analysis_page PASSED [ 34%]
+tests/test_identity.py::test_code_identity_matches_sha256sum PASSED      [ 35%]
+tests/test_landing.py::test_replay_and_changed_bytes PASSED              [ 35%]
+tests/test_landing.py::test_missing_month_fails_staging PASSED           [ 36%]
+tests/test_landing.py::test_incomplete_download_leaves_no_version PASSED [ 37%]
+tests/test_landing.py::test_passing_failure_is_retried_after_growing_waits PASSED [ 37%]
+tests/test_landing.py::test_retries_stop_and_name_the_source PASSED      [ 38%]
+tests/test_landing.py::test_missing_file_is_not_retried[403] PASSED      [ 38%]
+tests/test_landing.py::test_missing_file_is_not_retried[404] PASSED      [ 39%]
+tests/test_landing.py::test_changed_file_is_never_downloaded_again PASSED [ 40%]
+tests/test_landing.py::test_unavailable_source_fails_staging[http] PASSED [ 40%]
+tests/test_landing.py::test_unavailable_source_fails_staging[network] PASSED [ 41%]
+tests/test_landing.py::test_corrupted_landing_file_is_not_overwritten PASSED [ 41%]
+tests/test_landing.py::test_matching_hash_does_not_make_an_invalid_parquet_readable PASSED [ 42%]
+tests/test_landing.py::test_restoring_the_manifest_recovers_from_an_incompatible_version PASSED [ 43%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[VendorID] PASSED [ 43%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tpep_pickup_datetime] PASSED [ 44%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tpep_dropoff_datetime] PASSED [ 44%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[passenger_count] PASSED [ 45%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[trip_distance] PASSED [ 46%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[RatecodeID] PASSED [ 46%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[store_and_fwd_flag] PASSED [ 47%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[PULocationID] PASSED [ 47%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[DOLocationID] PASSED [ 48%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[payment_type] PASSED [ 49%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[fare_amount] PASSED [ 49%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[extra] PASSED [ 50%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[mta_tax] PASSED [ 50%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tip_amount] PASSED [ 51%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tolls_amount] PASSED [ 52%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[improvement_surcharge] PASSED [ 52%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[total_amount] PASSED [ 53%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[congestion_surcharge] PASSED [ 53%]
+tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[airport_fee] PASSED [ 54%]
+tests/test_landing.py::test_incomplete_replacement_reports_all_missing_columns_and_keeps_the_old_version PASSED [ 55%]
+tests/test_landing.py::test_january_2025_stops_at_the_column_that_bronze_does_not_know PASSED [ 55%]
+tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[nanoseconds] PASSED [ 56%]
+tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[int96] PASSED [ 56%]
+tests/test_landing.py::test_staging_does_not_rely_on_the_client_default_for_local_timestamps PASSED [ 57%]
+tests/test_landing.py::test_manifest_rejects_the_same_bytes_for_two_months PASSED [ 58%]
+tests/test_landing.py::test_rollback_uses_the_retained_version_after_the_source_moved_on PASSED [ 58%]
+tests/test_landing.py::test_rollback_without_the_explicit_flag_still_reports_the_source_change PASSED [ 59%]
+tests/test_landing.py::test_retained_version_must_exist_and_match_its_hash PASSED [ 59%]
+tests/test_landing.py::test_retained_version_must_match_the_approved_size PASSED [ 60%]
+tests/test_landing.py::test_unexpected_initial_column_is_not_rescued PASSED [ 61%]
+tests/test_monitoring.py::test_report_requires_the_same_update_before_and_after_reading_gold PASSED [ 61%]
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[FAILED] PASSED [ 62%]
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[CANCELED] PASSED [ 62%]
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[RUNNING] PASSED [ 63%]
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[None] PASSED [ 64%]
+tests/test_monitoring.py::test_empty_log_cannot_establish_freshness PASSED [ 64%]
+tests/test_monitoring.py::test_event_history_orders_by_start_and_includes_pending_updates PASSED [ 65%]
+tests/test_monitoring.py::test_diagnostic_query_follows_the_latest_update PASSED [ 65%]
+tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[no_dataset_events] PASSED [ 66%]
+tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[silver_only] PASSED [ 67%]
+tests/test_monitoring.py::test_report_requires_the_versions_approved_in_the_manifest PASSED [ 67%]
+tests/test_monitoring.py::test_only_a_rejection_after_the_last_refresh_is_pending PASSED [ 68%]
+tests/test_pipeline.py::test_module_declares_one_flow_per_staged_version_and_the_checked_tables PASSED [ 68%]
+tests/test_pipeline.py::test_module_connects_the_layers_and_publishes_the_correction PASSED [ 69%]
+tests/test_pipeline.py::test_module_blocks_both_gold_tables_for_a_version_that_was_not_staged PASSED [ 70%]
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[stage] PASSED [ 70%]
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[accept] PASSED [ 71%]
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[report] PASSED [ 71%]
+tests/test_run_task.py::test_bundle_tasks_and_entry_points_agree PASSED  [ 72%]
+tests/test_scenarios.py::test_replay_keeps_identical_trips_and_stages_nothing_new PASSED [ 73%]
+tests/test_scenarios.py::test_approved_correction_in_april_changes_march PASSED [ 73%]
+tests/test_scenarios.py::test_restored_manifest_rebuilds_gold_after_an_incompatible_version PASSED [ 74%]
+tests/test_scenarios.py::test_version_stored_without_a_column_still_loads_and_can_be_restored PASSED [ 74%]
+tests/test_scenarios.py::test_leap_day_trip_in_the_march_file_counts_in_february PASSED [ 75%]
+tests/test_scenarios.py::test_pickup_time_defines_the_month_and_the_window PASSED [ 76%]
+tests/test_scenarios.py::test_january_types_are_lossless PASSED          [ 76%]
+tests/test_scenarios.py::test_session_time_zone_preserves_pickup_hours PASSED [ 77%]
+tests/test_scenarios.py::test_passenger_average_excludes_zero_and_missing_counts PASSED [ 77%]
+tests/test_scenarios.py::test_metric_rejects_a_month_without_trips_or_amounts PASSED [ 78%]
+tests/test_scenarios.py::test_source_comparison_finds_a_loss_hidden_by_a_duplicate PASSED [ 79%]
+tests/test_scenarios.py::test_source_comparison_finds_a_truncated_passenger_count PASSED [ 79%]
+tests/test_scenarios.py::test_monthly_trips_match_a_recount_of_the_source_and_keep_repeated_trips PASSED [ 80%]
+tests/test_scenarios.py::test_acceptance_passes_an_approved_change_and_finds_lost_trips PASSED [ 80%]
+tests/test_scenarios.py::test_both_jobs_require_the_approved_versions PASSED [ 81%]
+tests/test_scenarios.py::test_both_jobs_refuse_another_window[june_added] PASSED [ 82%]
+tests/test_scenarios.py::test_both_jobs_refuse_another_window[no_may] PASSED [ 82%]
+tests/test_scenarios.py::test_report_dates_the_refresh_and_names_a_version_that_is_not_approved PASSED [ 83%]
+tests/test_scenarios.py::test_rejection_log_is_append_only PASSED        [ 83%]
+tests/test_schema_pilot.py::test_real_schema_change_stops_january_and_keeps_december SKIPPED [ 84%]
+tests/test_sdp.py::test_normalization_yields_the_bronze_contract[january] PASSED [ 85%]
+tests/test_sdp.py::test_normalization_yields_the_bronze_contract[standard] PASSED [ 85%]
+tests/test_sdp.py::test_sdp_rejects_inexact_integer_and_rescued_data PASSED [ 86%]
+tests/test_sdp.py::test_sdp_silver_rejects_fractional_values PASSED      [ 86%]
+tests/test_sdp.py::test_every_source_value_reaches_silver[january] PASSED [ 87%]
+tests/test_sdp.py::test_every_source_value_reaches_silver[standard] PASSED [ 88%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[all_valid] PASSED [ 88%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[missing_batch] PASSED [ 89%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[no_approved_version] PASSED [ 89%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_unapproved_version] PASSED [ 90%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[two_loads] PASSED [ 91%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[only_sum_differs] PASSED [ 91%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[count_differs] PASSED [ 92%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_without_window_filter] PASSED [ 92%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_null_pickup] PASSED [ 93%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_date_outside] PASSED [ 94%]
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_null_date] PASSED [ 94%]
+tests/test_sdp.py::test_gold_gate_fails_even_with_empty_silver[build_gold] PASSED [ 95%]
+tests/test_sdp.py::test_gold_gate_fails_even_with_empty_silver[build_monthly_trips] PASSED [ 95%]
+tests/test_sdp.py::test_monthly_trips_separate_app_requests_and_count_unusable_passenger_counts PASSED [ 96%]
+tests/test_sdp.py::test_sdp_stages_only_approved_versions PASSED         [ 97%]
+tests/test_sdp.py::test_sdp_records_rejection_when_another_file_fails PASSED [ 97%]
+tests/test_sdp.py::test_sdp_end_to_end_and_replay PASSED                 [ 98%]
+tests/test_sdp.py::test_sdp_correction_and_failures_preserve_last_good_gold PASSED [ 98%]
+tests/test_sdp_snapshot.py::test_approved_files_pass_staging SKIPPED     [ 99%]
+tests/test_sdp_snapshot.py::test_sdp_snapshot SKIPPED (Run python -m...) [100%]
+
+==================================== PASSES ====================================
+_ test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[match] __
+----------------------------- Captured stdout call -----------------------------
+[OK] rows: reference 5 | observed 5
+_ test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[mismatch] _
+----------------------------- Captured stdout call -----------------------------
+[MISMATCH] rows: reference 5 | observed 6
+_ test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[other_versions] _
+----------------------------- Captured stdout call -----------------------------
+[INCONCLUSIVE] rows: observed 6, but the reference 5 is for other versions
+__________ test_guard_keeps_the_reasons_and_stops_the_checks_after_it __________
+----------------------------- Captured stdout call -----------------------------
+[OK] months: reference [] | observed []
+[MISMATCH] charges: reference [] | observed ['no data for 2023-05']
+________ test_replay_reports_missing_evidence_instead_of_success[clean] ________
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 0, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[OK] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 0
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[OK] replay: no new Bronze rows: reference 3 | observed 3
+[OK] replay: no Bronze row writes after the first update: reference 0 | observed 0
+___ test_replay_reports_missing_evidence_instead_of_success[flow_wrote_rows] ___
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 3, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[MISMATCH] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 3
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[OK] replay: no new Bronze rows: reference 3 | observed 3
+[OK] replay: no Bronze row writes after the first update: reference 0 | observed 0
+____ test_replay_reports_missing_evidence_instead_of_success[more_rows_now] ____
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 0, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[OK] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 0
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[MISMATCH] replay: no new Bronze rows: reference 3 | observed 6
+[OK] replay: no Bronze row writes after the first update: reference 0 | observed 0
+_____ test_replay_reports_missing_evidence_instead_of_success[later_write] _____
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 0, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[OK] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 0
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+    {'version': 2, 'timestamp': '15', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[OK] replay: no new Bronze rows: reference 3 | observed 3
+[MISMATCH] replay: no Bronze row writes after the first update: reference 0 | observed 1
+______ test_replay_reports_missing_evidence_instead_of_success[no_metric] ______
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': None, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[OK] replay: no new Bronze rows: reference 3 | observed 3
+[OK] replay: no Bronze row writes after the first update: reference 0 | observed 0
+_ test_replay_reports_missing_evidence_instead_of_success[no_metric_and_more_rows_now] _
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': None, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+--- bronze_history
+    {'version': 1, 'timestamp': '5', 'rows_written': 3}
+--- bronze_version_at_end_of_first_update
+    1
+[MISMATCH] replay: no new Bronze rows: reference 3 | observed 6
+[OK] replay: no Bronze row writes after the first update: reference 0 | observed 0
+_ test_replay_reports_missing_evidence_instead_of_success[no_metric_and_no_history] _
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': None, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[INCONCLUSIVE] replay: Bronze unchanged since the first update: Bronze history unavailable: no access
+_ test_replay_reports_missing_evidence_instead_of_success[history_unavailable] _
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 0, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[OK] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 0
+[INCONCLUSIVE] replay: Bronze unchanged since the first update: Bronze history unavailable: no access
+___ test_replay_reports_missing_evidence_instead_of_success[history_expired] ___
+----------------------------- Captured stdout call -----------------------------
+--- replay_compared_pair
+    {'first': 1, 'last': 2}
+--- rows_written_by_bronze_flows_in_last_update
+    {'bronze_2023_01_aaaaaaaaaaaa_1': 0, 'bronze_2023_01_bbbbbbbbbbbb_2': None}
+[OK] replay: no Bronze flow reported new rows in the last update: reference 0 | observed 0
+--- bronze_history
+[INCONCLUSIVE] replay: Bronze unchanged since the first update: the Bronze history no longer covers the first update
+____ test_replay_reports_missing_evidence_instead_of_success[single_update] ____
+----------------------------- Captured stdout call -----------------------------
+[INCONCLUSIVE] replay: fewer than two consecutive completed updates with the same staged versions
+__________________ test_incomplete_download_leaves_no_version __________________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet failed: Incomplete download from file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet: 2669 of 5338 bytes. Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet failed: Incomplete download from file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet: 2669 of 5338 bytes. Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet failed: Incomplete download from file:///tmp/pytest-of-spark-<id>/pytest-0/test_incomplete_download_leave0/source/yellow_tripdata_2023-04.parquet: 2669 of 5338 bytes. Trying again in 45 s.
+_____________ test_passing_failure_is_retried_after_growing_waits ______________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_passing_failure_is_retrie0/source/yellow_tripdata_2023-04.parquet failed: reset. Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_passing_failure_is_retrie0/source/yellow_tripdata_2023-04.parquet failed: HTTP Error 503: . Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_passing_failure_is_retrie0/source/yellow_tripdata_2023-04.parquet failed: timed out. Trying again in 45 s.
+____________________ test_retries_stop_and_name_the_source _____________________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_retries_stop_and_name_the0/source/yellow_tripdata_2023-04.parquet failed: HTTP Error 503: . Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_retries_stop_and_name_the0/source/yellow_tripdata_2023-04.parquet failed: HTTP Error 503: . Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_retries_stop_and_name_the0/source/yellow_tripdata_2023-04.parquet failed: HTTP Error 503: . Trying again in 45 s.
+________________ test_unavailable_source_fails_staging[network] ________________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_unavailable_source_fails_1/source/yellow_tripdata_2023-04.parquet failed: <urlopen error connection refused>. Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_unavailable_source_fails_1/source/yellow_tripdata_2023-04.parquet failed: <urlopen error connection refused>. Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///tmp/pytest-of-spark-<id>/pytest-0/test_unavailable_source_fails_1/source/yellow_tripdata_2023-04.parquet failed: <urlopen error connection refused>. Trying again in 45 s.
+___________ test_replay_keeps_identical_trips_and_stages_nothing_new ___________
+----------------------------- Captured stdout call -----------------------------
+
+Replay of the same files
+  Gold    2023-01 US$ 20, 2023-02 US$ 5 (3 trips)
+  Silver  2023-01@770d309a, 2023-02@c3400985
+  Bronze  2023-01@770d309a, 2023-02@c3400985
+_______________ test_approved_correction_in_april_changes_march ________________
+----------------------------- Captured stdout call -----------------------------
+
+1. Initial load
+  Gold    2023-03 US$ 40, 2023-04 US$ 40 (3 trips)
+  Silver  2023-03@1574b784, 2023-04@ae4f855a
+  Bronze  2023-03@1574b784, 2023-04@ae4f855a
+
+2. Approved correction, US$ 10 to US$ 12
+  Gold    2023-03 US$ 42, 2023-04 US$ 40 (3 trips)
+  Silver  2023-03@1574b784, 2023-04@abfb55c5
+  Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a
+
+3. Rollback to the retained version
+  Gold    2023-03 US$ 40, 2023-04 US$ 40 (3 trips)
+  Silver  2023-03@1574b784, 2023-04@ae4f855a
+  Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a
+______ test_restored_manifest_rebuilds_gold_after_an_incompatible_version ______
+----------------------------- Captured stdout call -----------------------------
+
+Incompatible version
+  yellow_tripdata_2023-04.parquet: missing required column: VendorID
+
+Recovery from the retained version
+  Gold    2023-04 US$ 40 (1 trip)
+  Silver  2023-04@7b8487b8
+  Bronze  2023-04@7b8487b8
+________ test_acceptance_passes_an_approved_change_and_finds_lost_trips ________
+----------------------------- Captured stdout call -----------------------------
+code identity: sha256=1f449b2f419ca31d1401c9083b021e9b7ec93f021fea6b9cfd3ce61dcf764f2e files=50
+_________________ test_both_jobs_require_the_approved_versions _________________
+----------------------------- Captured stdout call -----------------------------
+code identity: sha256=1f449b2f419ca31d1401c9083b021e9b7ec93f021fea6b9cfd3ce61dcf764f2e files=50
+_______________ test_both_jobs_refuse_another_window[june_added] _______________
+----------------------------- Captured stdout call -----------------------------
+code identity: sha256=1f449b2f419ca31d1401c9083b021e9b7ec93f021fea6b9cfd3ce61dcf764f2e files=50
+_________________ test_both_jobs_refuse_another_window[no_may] _________________
+----------------------------- Captured stdout call -----------------------------
+code identity: sha256=1f449b2f419ca31d1401c9083b021e9b7ec93f021fea6b9cfd3ce61dcf764f2e files=50
+____________________ test_sdp_stages_only_approved_versions ____________________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet failed: <urlopen error [Errno 2] No such file or directory: '/Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet'>. Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet failed: <urlopen error [Errno 2] No such file or directory: '/Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet'>. Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet failed: <urlopen error [Errno 2] No such file or directory: '/Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/d95dd7382a/source/yellow_tripdata_2023-03.parquet'>. Trying again in 45 s.
+______________ test_sdp_records_rejection_when_another_file_fails ______________
+------------------------------ Captured log call -------------------------------
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet failed: Incomplete download from file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet: 2669 of 5338 bytes. Trying again in 5 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet failed: Incomplete download from file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet: 2669 of 5338 bytes. Trying again in 15 s.
+WARNING  sdp.landing:landing.py:90 Download of file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet failed: Incomplete download from file:///Volumes/workspace/dev_<user>_nyc_taxi_tests/files/runs/852c90f693/source/yellow_tripdata_2023-02.parquet: 2669 of 5338 bytes. Trying again in 45 s.
+________________________ test_sdp_end_to_end_and_replay ________________________
+----------------------------- Captured stdout call -----------------------------
+update <update 1>: COMPLETED in 92 s; flows {'batch_validation': 'COMPLETED', 'bronze_2023_01_68e1f418c825_36910562': 'COMPLETED', 'bronze_2023_02_a703a726493c_88730bd6': 'COMPLETED', 'tb67fe5cffe_sdp_gold': 'COMPLETED', 'bronze_2023_04_04291c286ef4_05264ac4': 'COMPLETED', 'bronze_2023_05_a1381b4f35a1_fea93b7f': 'COMPLETED', 'tb67fe5cffe_sdp_silver': 'COMPLETED', 'tb67fe5cffe_sdp_gold_monthly': 'COMPLETED', 'bronze_2023_03_9be4c75fb860_c58f4610': 'COMPLETED'}
+update <update 2>: COMPLETED in 31 s; flows {'bronze_2023_01_68e1f418c825_36910562': 'COMPLETED', 'bronze_2023_05_a1381b4f35a1_fea93b7f': 'COMPLETED', 'batch_validation': 'COMPLETED', 'bronze_2023_02_a703a726493c_88730bd6': 'COMPLETED', 'tb67fe5cffe_sdp_gold': 'COMPLETED', 'bronze_2023_03_9be4c75fb860_c58f4610': 'COMPLETED', 'bronze_2023_04_04291c286ef4_05264ac4': 'COMPLETED', 'tb67fe5cffe_sdp_gold_monthly': 'COMPLETED', 'tb67fe5cffe_sdp_silver': 'COMPLETED'}
+DELETE on the SDP Bronze refused: [DELTA_CANNOT_MODIFY_APPEND_ONLY] This table is configured to only allow appends. If you would like to permit updates or deletes, use 'ALTER TABLE workspace.dev_<user>_nyc_taxi_tests.__materialization_mat_<id>_tb67fe5cffe_sdp_bronze_1 SET TBLPROPERTIES (de
+___________ test_sdp_correction_and_failures_preserve_last_good_gold ___________
+----------------------------- Captured stdout call -----------------------------
+update <update 3>: COMPLETED in 41 s; flows {'batch_validation': 'COMPLETED', 'bronze_2023_03_1574b784714c_e20f76b7': 'COMPLETED', 't3a6a561c4c_sdp_silver': 'COMPLETED', 'bronze_2023_04_ae4f855acbf3_dd775c5d': 'COMPLETED', 't3a6a561c4c_sdp_gold': 'COMPLETED', 't3a6a561c4c_sdp_gold_monthly': 'COMPLETED'}
+update <update 4>: COMPLETED in 41 s; flows {'bronze_2023_04_ae4f855acbf3_dd775c5d': 'COMPLETED', 'bronze_2023_04_abfb55c58604_d0a2cd64': 'COMPLETED', 'batch_validation': 'COMPLETED', 't3a6a561c4c_sdp_gold': 'COMPLETED', 't3a6a561c4c_sdp_silver': 'COMPLETED', 't3a6a561c4c_sdp_gold_monthly': 'COMPLETED', 'bronze_2023_03_1574b784714c_e20f76b7': 'COMPLETED'}
+update <update 5>: FAILED in 31 s; flows {'bronze_2023_04_abfb55c58604_d0a2cd64': 'COMPLETED', 'bronze_2023_03_1574b784714c_e20f76b7': 'COMPLETED', 'batch_validation': 'FAILED', 't3a6a561c4c_sdp_gold_monthly': 'FAILED', 'bronze_2023_04_ae4f855acbf3_dd775c5d': 'COMPLETED', 't3a6a561c4c_sdp_silver': 'COMPLETED', 't3a6a561c4c_sdp_gold': 'FAILED'}
+   error: t3a6a561c4c_sdp_gold: Flow 'workspace.dev_<user>_nyc_taxi_tests.t3a6a561c4c_sdp_gold' has FAILED. {true, [{org.apache.spark.SparkRuntimeException, [USER_RAISED_EXCEPTION] publication blocked by validation: yellow_tripdata_2023-04.parquet 19588708a87ee2af4f5997b90cc5971cd38103436c4f4560915b0d0ac139d556 batch_in_bronze,one_load_per_batch,bronze_matches_parquet SQLSTATE: P0001, [{org.apache.spark.sql.errors.QueryExecutionErrors$, raiseError, QueryExecutionErrors.scala, 4843}, {org.apach
+   error: batch_validation: Flow 'workspace.dev_<user>_nyc_taxi_tests.batch_validation' has FAILED. {true, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet'. Input data: 'Input could not be determined from the violating output record.'. Output record: '{"source
+   error: t3a6a561c4c_sdp_gold_monthly: Flow 'workspace.dev_<user>_nyc_taxi_tests.t3a6a561c4c_sdp_gold_monthly' has FAILED. {true, [{org.apache.spark.SparkRuntimeException, [USER_RAISED_EXCEPTION] publication blocked by validation: yellow_tripdata_2023-04.parquet 19588708a87ee2af4f5997b90cc5971cd38103436c4f4560915b0d0ac139d556 batch_in_bronze,one_load_per_batch,bronze_matches_parquet SQLSTATE: P0001, [{org.apache.spark.sql.errors.QueryExecutionErrors$, raiseError, QueryExecutionErrors.scala, 4
+   error: : Update <update 5> is FAILED since flow workspace.dev_<user>_nyc_taxi_tests.batch_validation failed an expectation check. {false, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet'. Input data: 'Input could not be determined from the violating output reco
+update <update 6>: FAILED in 31 s; flows {'batch_validation': 'SKIPPED', 't3a6a561c4c_sdp_gold_monthly': 'SKIPPED', 't3a6a561c4c_sdp_silver': 'FAILED', 'bronze_2023_04_abfb55c58604_d0a2cd64': 'COMPLETED', 't3a6a561c4c_sdp_gold': 'SKIPPED', 'bronze_2023_03_8ea97e2fadc7_04bedf8d': 'COMPLETED', 'bronze_2023_04_ae4f855acbf3_dd775c5d': 'COMPLETED', 'bronze_2023_03_1574b784714c_e20f76b7': 'COMPLETED'}
+   error: t3a6a561c4c_sdp_silver: Flow 'workspace.dev_<user>_nyc_taxi_tests.t3a6a561c4c_sdp_silver' has FAILED. {true, [{org.apache.spark.SparkRuntimeException, [USER_RAISED_EXCEPTION] passenger_count: non-integer value; casting to BIGINT would lose information: 1.5 in yellow_tripdata_2023-03.parquet SQLSTATE: P0001, [{org.apache.spark.sql.errors.QueryExecutionErrors$, raiseError, QueryExecutionErrors.scala, 4843}, {com.databricks.photon.PhotonException$, getSparkException, PhotonException.sca
+   error: : Update <update 6> is FAILED since flow 'workspace.dev_<user>_nyc_taxi_tests.t3a6a561c4c_sdp_silver' has failed. {false, [{org.apache.spark.SparkRuntimeException, [USER_RAISED_EXCEPTION] passenger_count: non-integer value; casting to BIGINT would lose information: 1.5 in yellow_tripdata_2023-03.parquet SQLSTATE: P0001, [{org.apache.spark.sql.errors.QueryExecutionErrors$, raiseError, QueryExecutionErrors.scala, 4843}, {com.databricks.photon.PhotonException$, getSparkException, PhotonExce
+- generated xml file: /Volumes/workspace/dev_<user>_nyc_taxi_tests/files/results/pytest_<run>.xml -
+=========================== short test summary info ============================
+PASSED tests/test_acceptance.py::test_acceptance_writes_json_before_failing[all_match]
+PASSED tests/test_acceptance.py::test_acceptance_writes_json_before_failing[one_cent]
+PASSED tests/test_acceptance.py::test_acceptance_job_ends_with_finish
+PASSED tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[match]
+PASSED tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[mismatch]
+PASSED tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[other_versions]
+PASSED tests/test_acceptance.py::test_guard_keeps_the_reasons_and_stops_the_checks_after_it
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[a_b_b]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[a_a]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[a_a_a]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[a_b]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[a_b_a_a]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[one]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[none]
+PASSED tests/test_acceptance.py::test_sdp_idempotency_pair[no_flows]
+PASSED tests/test_acceptance.py::test_staged_flows_do_not_identify_the_approved_version
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[clean]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[flow_wrote_rows]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[more_rows_now]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[later_write]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric_and_more_rows_now]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[no_metric_and_no_history]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[history_unavailable]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[history_expired]
+PASSED tests/test_acceptance.py::test_replay_reports_missing_evidence_instead_of_success[single_update]
+PASSED tests/test_analysis.py::test_hour_with_only_zero_and_null_passengers[only_hour_without_observations]
+PASSED tests/test_analysis.py::test_hour_with_only_zero_and_null_passengers[with_valid_hour]
+PASSED tests/test_analysis.py::test_checks_compare_nulls_explicitly
+PASSED tests/test_analysis.py::test_project_window_is_the_period_of_the_answers
+PASSED tests/test_analysis.py::test_low_passenger_coverage_names_the_months_and_the_limit
+PASSED tests/test_analysis.py::test_coverage_limit_is_a_share_between_zero_and_one[90]
+PASSED tests/test_analysis.py::test_coverage_limit_is_a_share_between_zero_and_one[-0.1]
+PASSED tests/test_analysis.py::test_report_times_are_converted_to_utc
+PASSED tests/test_analysis.py::test_coverage_range_shows_ties
+PASSED tests/test_analysis.py::test_same_average_can_hide_missing_or_duplicate_groups
+PASSED tests/test_bundle.py::test_dev_is_the_default_and_only_dev_has_the_tests
+PASSED tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[dev]
+PASSED tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[prod]
+PASSED tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[dev]
+PASSED tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[prod]
+PASSED tests/test_bundle.py::test_names_and_addresses_come_from_variables
+PASSED tests/test_bundle.py::test_jobs_are_paused_and_report_failures_to_the_variable
+PASSED tests/test_bundle.py::test_serverless_compute_never_repeats_a_failed_task
+PASSED tests/test_bundle.py::test_every_task_starts_from_the_entry_point_with_its_schema
+PASSED tests/test_bundle.py::test_settings_follow_the_schema_of_the_target
+PASSED tests/test_bundle.py::test_full_names_and_paths_are_kept
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[README.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[architecture.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[decisions.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[demo.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[experiments.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[operations.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[answers.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[app_trips.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[exploration.md]
+PASSED tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[midtown.md]
+PASSED tests/test_docs.py::test_every_number_in_the_readme_comes_from_an_analysis_page
+PASSED tests/test_identity.py::test_code_identity_matches_sha256sum
+PASSED tests/test_landing.py::test_replay_and_changed_bytes
+PASSED tests/test_landing.py::test_missing_month_fails_staging
+PASSED tests/test_landing.py::test_incomplete_download_leaves_no_version
+PASSED tests/test_landing.py::test_passing_failure_is_retried_after_growing_waits
+PASSED tests/test_landing.py::test_retries_stop_and_name_the_source
+PASSED tests/test_landing.py::test_missing_file_is_not_retried[403]
+PASSED tests/test_landing.py::test_missing_file_is_not_retried[404]
+PASSED tests/test_landing.py::test_changed_file_is_never_downloaded_again
+PASSED tests/test_landing.py::test_unavailable_source_fails_staging[http]
+PASSED tests/test_landing.py::test_unavailable_source_fails_staging[network]
+PASSED tests/test_landing.py::test_corrupted_landing_file_is_not_overwritten
+PASSED tests/test_landing.py::test_matching_hash_does_not_make_an_invalid_parquet_readable
+PASSED tests/test_landing.py::test_restoring_the_manifest_recovers_from_an_incompatible_version
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[VendorID]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tpep_pickup_datetime]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tpep_dropoff_datetime]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[passenger_count]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[trip_distance]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[RatecodeID]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[store_and_fwd_flag]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[PULocationID]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[DOLocationID]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[payment_type]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[fare_amount]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[extra]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[mta_tax]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tip_amount]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[tolls_amount]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[improvement_surcharge]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[total_amount]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[congestion_surcharge]
+PASSED tests/test_landing.py::test_file_that_lost_a_known_column_is_never_staged[airport_fee]
+PASSED tests/test_landing.py::test_incomplete_replacement_reports_all_missing_columns_and_keeps_the_old_version
+PASSED tests/test_landing.py::test_january_2025_stops_at_the_column_that_bronze_does_not_know
+PASSED tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[nanoseconds]
+PASSED tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[int96]
+PASSED tests/test_landing.py::test_staging_does_not_rely_on_the_client_default_for_local_timestamps
+PASSED tests/test_landing.py::test_manifest_rejects_the_same_bytes_for_two_months
+PASSED tests/test_landing.py::test_rollback_uses_the_retained_version_after_the_source_moved_on
+PASSED tests/test_landing.py::test_rollback_without_the_explicit_flag_still_reports_the_source_change
+PASSED tests/test_landing.py::test_retained_version_must_exist_and_match_its_hash
+PASSED tests/test_landing.py::test_retained_version_must_match_the_approved_size
+PASSED tests/test_landing.py::test_unexpected_initial_column_is_not_rescued
+PASSED tests/test_monitoring.py::test_report_requires_the_same_update_before_and_after_reading_gold
+PASSED tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[FAILED]
+PASSED tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[CANCELED]
+PASSED tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[RUNNING]
+PASSED tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[None]
+PASSED tests/test_monitoring.py::test_empty_log_cannot_establish_freshness
+PASSED tests/test_monitoring.py::test_event_history_orders_by_start_and_includes_pending_updates
+PASSED tests/test_monitoring.py::test_diagnostic_query_follows_the_latest_update
+PASSED tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[no_dataset_events]
+PASSED tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[silver_only]
+PASSED tests/test_monitoring.py::test_report_requires_the_versions_approved_in_the_manifest
+PASSED tests/test_monitoring.py::test_only_a_rejection_after_the_last_refresh_is_pending
+PASSED tests/test_pipeline.py::test_module_declares_one_flow_per_staged_version_and_the_checked_tables
+PASSED tests/test_pipeline.py::test_module_connects_the_layers_and_publishes_the_correction
+PASSED tests/test_pipeline.py::test_module_blocks_both_gold_tables_for_a_version_that_was_not_staged
+PASSED tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[stage]
+PASSED tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[accept]
+PASSED tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[report]
+PASSED tests/test_run_task.py::test_bundle_tasks_and_entry_points_agree
+PASSED tests/test_scenarios.py::test_replay_keeps_identical_trips_and_stages_nothing_new
+PASSED tests/test_scenarios.py::test_approved_correction_in_april_changes_march
+PASSED tests/test_scenarios.py::test_restored_manifest_rebuilds_gold_after_an_incompatible_version
+PASSED tests/test_scenarios.py::test_version_stored_without_a_column_still_loads_and_can_be_restored
+PASSED tests/test_scenarios.py::test_leap_day_trip_in_the_march_file_counts_in_february
+PASSED tests/test_scenarios.py::test_pickup_time_defines_the_month_and_the_window
+PASSED tests/test_scenarios.py::test_january_types_are_lossless
+PASSED tests/test_scenarios.py::test_session_time_zone_preserves_pickup_hours
+PASSED tests/test_scenarios.py::test_passenger_average_excludes_zero_and_missing_counts
+PASSED tests/test_scenarios.py::test_metric_rejects_a_month_without_trips_or_amounts
+PASSED tests/test_scenarios.py::test_source_comparison_finds_a_loss_hidden_by_a_duplicate
+PASSED tests/test_scenarios.py::test_source_comparison_finds_a_truncated_passenger_count
+PASSED tests/test_scenarios.py::test_monthly_trips_match_a_recount_of_the_source_and_keep_repeated_trips
+PASSED tests/test_scenarios.py::test_acceptance_passes_an_approved_change_and_finds_lost_trips
+PASSED tests/test_scenarios.py::test_both_jobs_require_the_approved_versions
+PASSED tests/test_scenarios.py::test_both_jobs_refuse_another_window[june_added]
+PASSED tests/test_scenarios.py::test_both_jobs_refuse_another_window[no_may]
+PASSED tests/test_scenarios.py::test_report_dates_the_refresh_and_names_a_version_that_is_not_approved
+PASSED tests/test_scenarios.py::test_rejection_log_is_append_only
+PASSED tests/test_sdp.py::test_normalization_yields_the_bronze_contract[january]
+PASSED tests/test_sdp.py::test_normalization_yields_the_bronze_contract[standard]
+PASSED tests/test_sdp.py::test_sdp_rejects_inexact_integer_and_rescued_data
+PASSED tests/test_sdp.py::test_sdp_silver_rejects_fractional_values
+PASSED tests/test_sdp.py::test_every_source_value_reaches_silver[january]
+PASSED tests/test_sdp.py::test_every_source_value_reaches_silver[standard]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[all_valid]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[missing_batch]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[no_approved_version]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_unapproved_version]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[two_loads]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[only_sum_differs]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[count_differs]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_without_window_filter]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_null_pickup]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_date_outside]
+PASSED tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_null_date]
+PASSED tests/test_sdp.py::test_gold_gate_fails_even_with_empty_silver[build_gold]
+PASSED tests/test_sdp.py::test_gold_gate_fails_even_with_empty_silver[build_monthly_trips]
+PASSED tests/test_sdp.py::test_monthly_trips_separate_app_requests_and_count_unusable_passenger_counts
+PASSED tests/test_sdp.py::test_sdp_stages_only_approved_versions
+PASSED tests/test_sdp.py::test_sdp_records_rejection_when_another_file_fails
+PASSED tests/test_sdp.py::test_sdp_end_to_end_and_replay
+PASSED tests/test_sdp.py::test_sdp_correction_and_failures_preserve_last_good_gold
+SKIPPED [1] tests/test_app_trips.py:18: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_midtown.py:12: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_open_source_pipeline.py:23: Databricks runs the managed version in test_sdp.py
+SKIPPED [1] tests/test_reproduce.py:16: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_schema_pilot.py:22: See docs/operations.md#reproduce-the-schema-change
+SKIPPED [1] tests/test_sdp_snapshot.py:37: Run python -m analysis.reproduce to cache TLC files
+SKIPPED [1] tests/test_sdp_snapshot.py:56: Run python -m analysis.reproduce to cache TLC files
+================== 164 passed, 7 skipped in 749.85s (0:12:29) ==================
+pytest finished with exit code 0

@@ -3,15 +3,30 @@
 The SQL and PySpark reports share the same metric definitions. These expected values come
 from the written rules, so an error made in both implementations still shows up here."""
 
+import os
+import subprocess
+import sys
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from conftest import TestEnvironment as Environment
 from conftest import trip
 
 pytest.importorskip("duckdb")
-from analysis.report import render_answers  # noqa: E402
-from analysis.reproduce import run_queries  # noqa: E402
+from analysis.report import render_answers
+from analysis.reproduce import run_queries
+
+
+def test_published_results_need_duckdb_only():
+    """A reader who installs the base package has no Spark. Importing it anywhere would stop the runners."""
+    code = (
+        "import sys; sys.modules.update(pyspark=None, pyarrow=None); "
+        "import analysis.app_trips, analysis.midtown, analysis.reproduce"
+    )
+    root = Path(__file__).resolve().parents[1]
+    environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(root), str(root / "src")]))
+    subprocess.run([sys.executable, "-c", code], env=environment, check=True)
 
 
 @pytest.fixture
@@ -31,7 +46,7 @@ def results(tmp_path):
             [
                 trip("2023-05-01 08:10:00", 1.0, passengers=2),
                 trip("2023-05-02 08:20:00", 2.0, passengers=0),
-                trip("2023-05-03 08:30:00", 3.0, passengers=None),
+                trip("2023-05-03 08:30:00", 3.0, passengers=None) | {"payment_type": 0},  # Flex Fare
                 trip("2023-05-04 08:40:00", 4.0, passengers=4),
                 trip("2023-05-05 09:00:00", 5.0, passengers=0),
                 trip("2023-05-31 23:59:59", 6.0, passengers=1),
@@ -69,6 +84,18 @@ def test_hourly_volume_occupancy_and_coverage_use_different_denominators(results
     assert hours[9]["trips"] == 1 and hours[9]["avg_passengers"] is None
     # An hour without trips has no row, so a missing hour means zero recorded trips.
     assert sorted(hours) == [8, 9, 23]
+
+
+def test_app_trips_and_passenger_coverage_by_pickup_month(results):
+    columns = ("pickup_month", "trips", "total_amount", "flex_fare", "flex_fare_amount", "eligible")
+    assert [tuple(row[c] for c in columns) for row in results["q3_channels"]] == [
+        ("2023-01", 1, Decimal("10.1"), 0, 0, 1),
+        ("2023-02", 1, Decimal("20.2"), 0, 0, 1),
+        ("2023-03", 2, Decimal("40"), 0, 0, 2),
+        ("2023-04", 1, Decimal("-5"), 0, 0, 1),
+        ("2023-05", 6, Decimal("21"), 1, Decimal("3"), 3),  # Two zeros and one missing count
+    ]
+    assert "| 2023-05 | 6 | 1 | 16.67% | 3.00 | 3 | 50.00% |" in render_answers(results)
 
 
 def test_missing_charge_is_counted_and_named_in_the_report(tmp_path, results):

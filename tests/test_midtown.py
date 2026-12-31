@@ -10,7 +10,7 @@ import pytest
 from conftest import TestEnvironment as Environment
 
 duckdb = pytest.importorskip("duckdb")
-from analysis import midtown  # noqa: E402
+from analysis import midtown
 
 
 @pytest.fixture

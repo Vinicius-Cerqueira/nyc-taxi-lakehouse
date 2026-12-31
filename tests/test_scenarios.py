@@ -7,11 +7,11 @@ run unchanged on the same results, with a simulated event log."""
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import math
-import runpy
+import re
 import shutil
-import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import date
@@ -19,23 +19,28 @@ from decimal import Decimal
 from functools import reduce
 from pathlib import Path
 
-import acceptance
 import pyarrow.parquet as pq
 import pytest
-import run_analysis
-from acceptance import count_outside_window, multiset_difference, source_trips
-from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files, version_path
+from analysis import run_analysis
+from analysis.answers import monthly_average, monthly_totals, passengers_by_hour
 from sdp.bronze import normalize_stream
 from sdp.config import PublicationBlocked, approved_files, load_manifest
-from sdp.gold import build_gold
+from sdp.gold import build_gold, build_monthly_trips
+from sdp.landing import stage_approved_files, version_path
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import approved_versions, expected_batches, staged_versions
+from validation import acceptance, check_acceptance, reference
+from validation.acceptance import (
+    count_outside_window,
+    multiset_difference,
+    source_monthly_trips,
+    source_trips,
+)
 
 pytestmark = pytest.mark.spark
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,25 +54,33 @@ class LocalRun:
     silver: DataFrame
     validation: DataFrame
     gold: DataFrame
+    gold_monthly: DataFrame
 
 
 def run_locally(spark, cfg) -> LocalRun:
-    """Stage the approved files, then build each layer as src/sdp/pipeline.py does."""
+    """Stage the approved files, then build and store each layer as a pipeline update does."""
+
+    def store(layer: DataFrame) -> DataFrame:
+        # Without this, every later query would compute all the layers below it again.
+        return spark.createDataFrame(layer.collect(), layer.schema)
+
     stage_approved_files(spark, cfg)
     batches = expected_batches(cfg, load_manifest(cfg.manifest))
     frames = [
         normalize_stream(spark.read.parquet(version.path), version.file_name, version.sha256)
         for version in staged_versions(cfg)
     ]
-    bronze = reduce(DataFrame.unionByName, frames)
-    silver = build_silver(bronze, approved_versions(batches), cfg)
-    validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
-    return LocalRun(bronze, silver, validation, build_gold(silver, publication_gate(validation)))
+    bronze = store(reduce(DataFrame.unionByName, frames))
+    silver = store(build_silver(bronze, approved_versions(batches), cfg))
+    validation = store(validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg))
+    released = publication_gate(validation)
+    gold, gold_monthly = store(build_gold(silver, released)), store(build_monthly_trips(silver, released))
+    return LocalRun(bronze, silver, validation, gold, gold_monthly)
 
 
 def write_config(test_env, cfg) -> str:
     """Save the settings that the acceptance and report scripts read."""
-    tables = ("bronze", "silver", "gold", "publications", "rejections")
+    tables = ("bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
     settings = {
         "manifest": cfg.manifest,
         "landing": cfg.landing,
@@ -82,7 +95,8 @@ def write_config(test_env, cfg) -> str:
 @pytest.fixture
 def publish(spark, test_env, event_log):
     """Expose a local run to the job scripts as the result of one completed pipeline update."""
-    names = {layer: f"v{test_env.suffix}_{layer}" for layer in ("bronze", "silver", "gold")}
+    layers = ("bronze", "silver", "gold", "gold_monthly")
+    names = {layer: f"v{test_env.suffix}_{layer}" for layer in layers}
     views = {**names, "validation": "batch_validation"}  # The config derives this name from Silver.
 
     def create(cfg, run: LocalRun, refreshed: int = REFRESHED) -> str:
@@ -98,17 +112,15 @@ def publish(spark, test_env, event_log):
 
 
 @pytest.fixture
-def accept(test_env, monkeypatch):
-    """Run the acceptance script and return its JSON, which must exist even when the job fails."""
-    script, output = ROOT / "validation" / "check_acceptance.py", test_env.base / "acceptance.json"
+def accept(test_env):
+    """Run the acceptance job and return its JSON, which must exist even when the job fails."""
+    output = test_env.base / "acceptance.json"
 
     def run(config: str) -> dict:
         output.unlink(missing_ok=True)
-        argv = [str(script), "--root", str(ROOT), "--config", config, "--output", str(output)]
-        monkeypatch.setattr(sys, "argv", argv)
         message = ""
         try:
-            runpy.run_path(str(script), run_name="__main__")
+            check_acceptance.main(["--root", str(ROOT), "--config", config, "--output", str(output)])
         except SystemExit as error:
             message = str(error)
         result = json.loads(output.read_text(encoding="utf-8"))
@@ -147,12 +159,22 @@ def both_refuse(accept, report):
 
 
 def show(step: str, run: LocalRun, cfg) -> None:
-    """Print one step of the demonstration. Run pytest with -s to see it."""
+    """Print one step of the demonstration. Run pytest with -s to see it.
+
+    docs/demo.svg shows this output, so a line that is not there fails the test. File hashes may differ."""
     totals = ", ".join(f"{month} US$ {total.normalize():f}" for month, total in monthly_totals(run.gold, cfg).items())
-    print(f"\n{step}\n  Gold:   {run.gold.count()} trips, {totals}")
-    for layer, df in (("Bronze", run.bronze), ("Silver", run.silver)):
-        rows = df.groupBy("source_file", "sha256").count().orderBy("source_file", "sha256").collect()
-        print(f"  {layer}: " + "; ".join(f"{r[0][-15:-8]} file {r[1][:8]} ({r[2]} rows)" for r in rows))
+    trips = run.gold.count()
+    lines = [step, f"  Gold    {totals} ({trips} trip{'s' if trips != 1 else ''})"]
+    for layer, df in (("Silver", run.silver), ("Bronze", run.bronze)):
+        files = df.select("source_file", "sha256").distinct().orderBy("source_file", "sha256").collect()
+        lines.append(f"  {layer}  " + ", ".join(f"{name[-15:-8]}@{sha[:8]}" for name, sha in files))
+    print("", *lines, sep="\n")
+
+    def without_hashes(text: str) -> str:
+        return re.sub(r"@[0-9a-f]{8}", "@", text)
+
+    image = without_hashes(html.unescape((ROOT / "docs/demo.svg").read_text(encoding="utf-8")))
+    assert [line for line in lines if f">{without_hashes(line).strip()}<" not in image] == []
 
 
 def versions(df: DataFrame, file_name: str) -> set[str]:
@@ -475,6 +497,23 @@ def test_source_comparison_finds_a_truncated_passenger_count(spark, test_env):
     assert (difference["missing"], difference["unexpected"]) == (1, 1)
 
 
+def test_monthly_trips_match_a_recount_of_the_source_and_keep_repeated_trips(spark, test_env):
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    app = trip("2023-03-31 23:00:00", 12.5, passengers=None) | {"payment_type": 0}
+    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0), trip("2023-02-28 23:59:59", 9.0)])
+    apr = test_env.source("2023-04", [app, app, trip("2023-04-10 10:00:00", 40.0, passengers=0)])
+    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
+    monthly = run_locally(spark, cfg).gold_monthly
+    assert sorted(tuple(row) for row in monthly.collect()) == [
+        ("2023-03", "flex_fare", 2, Decimal("25"), 2),
+        ("2023-03", "other", 1, Decimal("30"), 0),
+        ("2023-04", "other", 1, Decimal("40"), 1),
+    ]
+    source = source_monthly_trips(spark, [str(mar), str(apr)], cfg)
+    assert source.dtypes == monthly.dtypes
+    assert multiset_difference(source, monthly) == {"missing": 0, "unexpected": 0, "samples": []}
+
+
 def five_months(test_env) -> dict[str, Path]:
     """Write one US$ 40 trip per month, from January to May."""
     months = [f"2023-{month:02d}" for month in range(1, 6)]
@@ -488,12 +527,14 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     cfg = test_env.config("2023-01-01", "2023-06-01")
     files = five_months(test_env)
     test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
+    # Flex Fare arrives without a passenger count.
+    april = trip("2023-04-10 10:00:00", 40.0, passengers=None) | {"payment_type": 0}
+    test_env.source("2023-04", [april, trip("2023-03-31 23:00:00", 10.0)])
     may = [trip("2023-05-01 08:00:00", 20.0), trip("2023-05-01 09:00:00", 20.0, passengers=0)]
     test_env.source("2023-05", may)
     test_env.write_manifest(files)
     monkeypatch.setattr(
-        acceptance, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
+        reference, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
     )
     by_hand = {
         "file_rows": 7,
@@ -504,14 +545,21 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
         "may_trips": 2,
         "may_eligible": 1,
         "may_coverage_pct": Decimal("50.00"),
+        "flex_fare_trips": 1,
+        "trips_without_passenger_count": 2,
     }
     monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
-    result = accept(publish(cfg, run_locally(spark, cfg)))
+    config = publish(cfg, run_locally(spark, cfg))
+    result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["replay"]
+    assert len(result["criteria"]) == 24  # docs/operations.md tells the operator to expect this number.
+    text = report(config)
+    assert "| 2023-04 | 1 | 1 | 100.00% | 40.00 | 0 | 0.00% |" in text
+    assert "- **Low passenger coverage**: 2023-04 (0.00%), 2023-05 (50.00%). The configured limit is 90%." in text
 
     # The correction moves the March total and leaves May with trips but no usable passenger count.
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
+    test_env.source("2023-04", [april, trip("2023-03-31 23:00:00", 12.0)])
     test_env.source("2023-05", [may[0] | {"passenger_count": None}, may[1]])
     test_env.write_manifest(files)
     corrected = run_locally(spark, cfg)
@@ -527,6 +575,12 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     eight, nine = (first_of_may & (F.hour("tpep_pickup_datetime") == hour) for hour in (8, 9))
     swapped = corrected.gold.where(~nine).unionByName(corrected.gold.where(eight))
     assert accept(publish(cfg, replace(corrected, gold=swapped)))["mismatches"] == [same_rows]
+
+    # Count the April app trip as an ordinary one. Every total stays the same.
+    same_months = "monthly Gold rows = recount of the approved Parquets by pickup month and channel"
+    relabeled = corrected.gold_monthly.withColumn("channel", F.lit("other"))
+    result = accept(publish(cfg, replace(corrected, gold_monthly=relabeled)))
+    assert result["mismatches"] == [same_months]
 
     # Without any May trip there is no coverage to compute.
     config = publish(cfg, replace(corrected, gold=corrected.gold.where(~first_of_may)))

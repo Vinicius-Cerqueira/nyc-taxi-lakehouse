@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import logging
 import os
 import shutil
@@ -11,6 +12,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from time import sleep
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -23,6 +25,8 @@ from sdp.config import Config, ManifestEntry, PublicationBlocked, load_manifest
 
 log = logging.getLogger(__name__)
 CHUNK_SIZE = 8 * 1024 * 1024
+RETRY_WAITS = (5, 15, 45)  # Seconds before the second, third and fourth attempts
+BUSY = {408, 425, 429, 500, 502, 503, 504}  # HTTP statuses that can clear up without a person
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,19 @@ class StagedFile:
 class Rejection:
     reason: str
     audit: dict | None = None
+
+
+class IncompleteDownload(OSError):
+    """The server announced more bytes than it sent."""
+
+
+TRANSFER_ERRORS = (
+    urllib.error.URLError,
+    ConnectionError,
+    TimeoutError,
+    http.client.IncompleteRead,
+    IncompleteDownload,
+)
 
 
 def version_path(landing: str, file_name: str, sha256: str) -> str:
@@ -56,8 +73,23 @@ def download_with_checksum(url: str, destination: Path, timeout: int = 300) -> t
             output.write(chunk)
             size += len(chunk)
     if expected is not None and size != int(expected):
-        raise OSError(f"Incomplete download from {url}: {size} of {expected} bytes")
+        raise IncompleteDownload(f"Incomplete download from {url}: {size} of {expected} bytes")
     return size, digest.hexdigest()
+
+
+def download_with_retries(url: str, destination: Path) -> tuple[int, str]:
+    """Repeat a transfer that failed. The caller judges a complete file by its hash, only once.
+
+    TLC answers 403 for a month it has not published, so a missing file is final."""
+    for wait in RETRY_WAITS:
+        try:
+            return download_with_checksum(url, destination)
+        except TRANSFER_ERRORS as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code not in BUSY:
+                raise
+            log.warning("Download of %s failed: %s. Trying again in %s s.", url, error, wait)
+            sleep(wait)
+    return download_with_checksum(url, destination)
 
 
 def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
@@ -77,7 +109,7 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
         try:
-            size, sha = download_with_checksum(entry.url, tmp)
+            size, sha = download_with_retries(entry.url, tmp)
         except urllib.error.URLError as error:
             return Rejection(
                 f"{entry.file_name}: missing batch: unavailable at the source ({entry.url}): {error}"

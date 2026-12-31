@@ -1,8 +1,18 @@
 # NYC Yellow Taxi trips, January to May 2023
 
-Both analyses cover **Yellow taxis only**. Months and hours use local New York pickup time.
+All analyses cover **Yellow taxis only**. Months and hours use local New York pickup time.
 
-These are reference results from the [five pinned Parquets](../config/manifest.json). The [local runner](reproduce.py) checks all three tables with DuckDB. The [local Spark test](../tests/test_sdp_snapshot.py) reproduces the five checks below using the SDP transformations. The [SDP report job](run_analysis.py) computes the same metrics against the live Gold view.
+These are reference results from the [five pinned Parquets](../config/manifest.json). The [local runner](reproduce.py) checks every table with DuckDB. The [local Spark test](../tests/test_sdp_snapshot.py) reproduces the six checks below using the SDP transformations. The [SDP report job](run_analysis.py) computes the same metrics against the live Gold tables.
+
+[SQL](answers.sql) · [PySpark](answers.py) · [Reproduce these results](#reproduce-these-results) · [Data exploration](exploration.md)
+
+## At a glance
+
+![Average monthly charges and passengers per eligible trip by pickup hour.](../docs/trip-metrics.svg)
+
+- **Charges** averaged **$90,120,269.65 per month**, weighting the five monthly totals equally. The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines `total_amount` as the amount charged to passengers. Cash tips are excluded.
+- **Passenger volume** peaked at **18:00** in May, with **10,722.35 recorded passengers per day** in that hour. The denominator is all 31 calendar days.
+- **Occupancy** peaked at **02:00**, with **1.4541 passengers per eligible trip**. Counts were positive on 95.40% of May trips. Dropping trips with zero reported passengers from Gold would remove **$1,534,041.40** in May charges.
 
 ## 1. Average of the monthly `total_amount` totals
 
@@ -82,6 +92,20 @@ Counting zeros as zero passengers and keeping nulls out, the May average would b
 
 The 30 trips with 7 or more passengers were kept. The monthly average was 1.383011. With only 1 to 6 passengers, it would be 1.382953 (difference of 0.000057).
 
+## 3. App trips and passenger coverage by month
+
+**Answer: 2.65% of the trips were Flex Fare**, requested in an app at an upfront price. They arrive without a passenger count, so the averages above leave them out. [Three years later](app_trips.md) they were about a quarter of the trips.
+
+Eligible trips have a non-null, non-zero `passenger_count`. Coverage is their share. The report job adds a warning when a month falls below the limit in the configuration.
+
+| Pickup month | Trips | Flex Fare | Share | Flex Fare charges (US$) | Eligible | Coverage |
+|---|---:|---:|---:|---:|---:|---:|
+| 2023-01 | 3,066,726 | 71,743 | 2.34% | 2,090,131.14 | 2,943,819 | 95.99% |
+| 2023-02 | 2,914,003 | 76,817 | 2.64% | 2,154,932.35 | 2,789,908 | 95.74% |
+| 2023-03 | 3,403,660 | 87,619 | 2.57% | 2,595,633.57 | 3,257,677 | 95.71% |
+| 2023-04 | 3,288,248 | 90,690 | 2.76% | 2,738,268.57 | 3,140,608 | 95.51% |
+| 2023-05 | 3,513,645 | 101,796 | 2.90% | 3,257,262.93 | 3,352,124 | 95.40% |
+
 ## Internal cross-check
 
 SQL and PySpark use the same input rows. For passenger averages, daily volume and coverage, differences below 1e-12 or nulls in both calculations are accepted.
@@ -91,5 +115,18 @@ SQL and PySpark use the same input rows. For passenger averages, daily volume an
 - [OK] Trip count and average amount per trip (difference < 0.000001)
 - [OK] Counts, passengers per trip, daily volume and coverage per hour in May
 - [OK] May daily volume and passenger average counting zeros
+- [OK] Trips and total charges by month in both Gold tables
 
 For the original five files, the [acceptance checks](../validation/check_acceptance.py) compare the primary metrics with fixed values. The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures.
+
+## Reproduce these results
+
+From the project root, use a Python 3.12 virtual environment. The first line installs this project and DuckDB, without Spark.
+
+```bash
+python -m pip install -e .
+python -m analysis.reproduce
+python -m analysis.midtown reference
+```
+
+The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares every table with this page at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.

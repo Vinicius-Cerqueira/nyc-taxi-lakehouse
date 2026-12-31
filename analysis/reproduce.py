@@ -1,4 +1,4 @@
-"""Run the two analyses from the pinned Parquet files with python -m analysis.reproduce."""
+"""Run the published analyses from the pinned Parquet files with python -m analysis.reproduce."""
 
 import hashlib
 import shutil
@@ -9,7 +9,7 @@ from urllib.request import urlopen
 import duckdb
 
 from analysis.report import format_average, format_decimal, load_queries, render_answers
-from src.sdp.config import ManifestEntry, load_config, load_manifest
+from sdp.config import ManifestEntry, load_config, load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -50,8 +50,20 @@ def run_queries(files: list[Path]) -> dict:
             SELECT tpep_pickup_datetime, total_amount, CAST(passenger_count AS BIGINT) AS passenger_count
             FROM source_files
         """)
+        # Rebuild the monthly Gold table from the source, without any pipeline code.
+        db.execute("""
+            CREATE TEMP VIEW monthly_trips AS
+            SELECT strftime(tpep_pickup_datetime, '%Y-%m') AS pickup_month,
+                   if(payment_type = 0, 'flex_fare', 'other') AS channel,
+                   count(*) AS trips,
+                   sum(CAST(total_amount AS DECIMAL(38,6))) AS total_amount,
+                   count(*) FILTER (coalesce(passenger_count, 0) = 0) AS trips_without_passenger_count
+            FROM source_files
+            GROUP BY 1, 2
+        """)
         for name, sql in load_queries(str(ROOT / "analysis/answers.sql")).items():
-            sql = sql.replace("{gold}", "trips").replace("TIMESTAMP_NTZ", "TIMESTAMP")
+            sql = sql.replace("{gold}", "trips").replace("{gold_monthly}", "monthly_trips")
+            sql = sql.replace("TIMESTAMP_NTZ", "TIMESTAMP")
             sql = sql.replace("date_format(tpep_pickup_datetime, 'yyyy-MM')", "strftime(tpep_pickup_datetime, '%Y-%m')")
             rows = db.execute(sql)
             columns = [col[0] for col in rows.description]
@@ -80,7 +92,7 @@ def main() -> None:
     published = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
     if [line for line in lines if line.startswith("|")] != [line for line in published if line.startswith("|")]:
         raise SystemExit("The computed tables differ from analysis/answers.md. Compare the two reports.")
-    print("All three tables match analysis/answers.md at displayed precision.")
+    print("All tables match analysis/answers.md at displayed precision.")
 
 
 if __name__ == "__main__":

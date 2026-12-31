@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="392" viewBox="0 0 640 392" role="img" aria-labelledby="title desc">
+  <title id="title">Yellow taxis grew only through app requests</title>
+  <desc id="desc">New York yellow taxi trips from January to June. All trips rose +17.1%, from 19.5 million in 2023 to 22.8 million in 2026. Flex Fare trips, requested in an app at an upfront price, went from 0.5 to 5.8 million. All other trips changed by −10.3%, from 19.0 to 17.0 million.</desc>
+  <rect width="640" height="392" rx="16" fill="#0e1e2c"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Yellow taxis grew only through app requests</text>
+    <text x="24" y="73" font-size="20" font-weight="400" fill="#c1ceda">New York, first half of 2026 against first half of 2023</text>
+    <text x="24" y="140" font-size="58" font-weight="700" fill="#f7fafc">+17.1%</text>
+    <text x="24" y="168" font-size="20" font-weight="400" fill="#c1ceda">all trips</text>
+    <text x="330" y="140" font-size="58" font-weight="700" fill="#f7fafc">−10.3%</text>
+    <text x="330" y="168" font-size="20" font-weight="400" fill="#c1ceda">without app trips (Flex Fare)</text>
+    <text x="24" y="213" font-size="20" font-weight="600" fill="#f7fafc">2023: 19.5 million trips</text>
+    <rect id="others-2023" x="24" y="222" width="415.24" height="34" fill="#5d7589" data-trips="18965068"/>
+    <rect id="app-2023" x="441.24" y="222" width="11.57" height="34" fill="#c98500" data-trips="528552"/>
+    <text x="36" y="246" font-size="20" font-weight="600" fill="#f7fafc">19.0 million</text>
+    <text x="461.81" y="246" font-size="20" font-weight="600" fill="#f7fafc">0.5 million</text>
+    <text x="24" y="285" font-size="20" font-weight="600" fill="#f7fafc">2026: 22.8 million trips</text>
+    <rect id="others-2026" x="24" y="294" width="372.45" height="34" fill="#5d7589" data-trips="17010750"/>
+    <rect id="app-2026" x="398.45" y="294" width="127.55" height="34" fill="#c98500" data-trips="5825780"/>
+    <text x="36" y="318" font-size="20" font-weight="600" fill="#f7fafc">17.0 million</text>
+    <text x="409.45" y="318" font-size="20" font-weight="700" fill="#0e1e2c">5.8 million</text>
+    <rect x="24" y="354" width="16" height="16" rx="3" fill="#c98500"/>
+    <text x="48" y="369" font-size="20" font-weight="400" fill="#c1ceda">App trips (Flex Fare)</text>
+    <rect x="282" y="354" width="16" height="16" rx="3" fill="#5d7589"/>
+    <text x="306" y="369" font-size="20" font-weight="400" fill="#c1ceda">All other trips</text>
+  </g>
+</svg>

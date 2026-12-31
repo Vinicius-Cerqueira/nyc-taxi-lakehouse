@@ -1,0 +1,467 @@
+"""App-requested trips on small counterexamples and on optional, cached TLC files."""
+
+import json
+import re
+import struct
+import threading
+import xml.etree.ElementTree as ET
+from dataclasses import replace
+from datetime import date
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import takewhile
+from pathlib import Path
+
+import pytest
+from conftest import TestEnvironment as Environment
+from conftest import trip
+
+duckdb = pytest.importorskip("duckdb")
+from analysis import app_trips
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def db():
+    with duckdb.connect() as connection:
+        yield connection
+
+
+@pytest.fixture
+def publish(tmp_path, monkeypatch):
+    """Write synthetic files where the analysis expects the public ones, and pin them."""
+    env = Environment(tmp_path, "default", "local")
+    monkeypatch.setattr(app_trips, "BASE_URL", env.source_dir.as_posix())
+
+    def write(deliveries):
+        files = []
+        for month, rows in deliveries.items():
+            path = env.source(month, rows, style="2026-06" if month == "2026-06" else "standard")
+            files.append(app_trips.PublicFile(month, len(rows), path.stat().st_size, f"etag-{month}"))
+        return files
+
+    return write
+
+
+def flex(pickup, source="HV0003", **changes):
+    """Build a Flex Fare record. Providers send it without a passenger count."""
+    record = trip(pickup, 20.0, passengers=None)
+    return record | {"payment_type": 0, "request_source": source} | changes
+
+
+def test_every_row_counts_once_in_the_month_of_its_file(db, publish):
+    repeated = trip("2023-01-31 23:50:00", 10.0, passengers=2)
+    app_trips.count_months(
+        db,
+        publish(
+            {
+                "2023-01": [
+                    repeated,
+                    repeated,
+                    trip("2023-01-05 10:00:00", 8.0, passengers=0),
+                    flex("2023-01-06 10:00:00"),
+                ],
+                "2023-02": [trip("2023-01-31 23:59:59", 9.0)],  # A January pickup in the February file
+            }
+        ),
+    )
+    # A recorded zero is not a passenger count. The occupancy metric leaves it out too.
+    assert db.sql(
+        "SELECT month, trips, flex_fare, others, with_passengers FROM months ORDER BY month"
+    ).fetchall() == [
+        ("2023-01", 4, 1, 3, 2),
+        ("2023-02", 1, 0, 1, 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [trip("2023-02-01 10:00:00", 10.0, passengers=None), flex("2023-02-01 10:00:00", passenger_count=1)],
+    ids=["missing_on_a_metered_trip", "present_on_flex_fare"],
+)
+def test_passenger_count_is_missing_exactly_on_flex_fare(db, publish, row):
+    files = publish({"2023-01": [flex("2023-01-01 10:00:00")], "2023-02": [row]})
+    with pytest.raises(ValueError, match=r"passenger_count.*\['2023-02'\]"):
+        app_trips.count_months(db, files)
+
+
+def test_file_with_other_rows_than_its_pin_is_named(db, publish):
+    january, february = publish(
+        {month: [trip(f"{month}-01 10:00:00", 10.0)] for month in ("2023-01", "2023-02")}
+    )
+    with pytest.raises(ValueError, match=r"2023-02.*pinned 7.*read 1"):
+        app_trips.count_months(db, [january, replace(february, rows=7)])
+
+
+def test_first_halves_stop_before_july_and_add_up_across_batches(db, publish):
+    metered, app = trip("2023-06-01 10:00:00", 10.0), flex("2023-06-01 10:00:00")
+    files = publish(
+        {
+            "2023-01": [metered, metered, app],
+            "2023-06": [metered],
+            "2023-07": [metered] * 5,
+            "2026-01": [metered, app],
+            "2026-06": [app, app],
+        }
+    )
+    app_trips.count_months(db, files[:2])
+    app_trips.count_months(db, files[2:])
+    assert db.sql("SELECT year, trips, flex_fare, others FROM first_halves ORDER BY year").fetchall() == [
+        ("2023", 4, 1, 3),
+        ("2026", 4, 3, 1),
+    ]
+
+
+def test_request_sources_keep_call_centers_and_missing_values(db, publish):
+    day = "2026-06-10 10:00:00"
+    [june] = publish({"2026-06": [flex(day), flex(day), flex(day, "CC"), flex(day, None), trip(day, 10.0)]})
+    app_trips.study_june(db, june)
+    assert db.sql("SELECT source, trips FROM request_sources ORDER BY trips DESC, source").fetchall() == [
+        ("HV0003", 2),
+        ("CC", 1),
+        (None, 1),
+    ]
+
+
+def test_request_source_on_a_metered_trip_contradicts_the_page(db, publish):
+    day = "2026-06-10 10:00:00"
+    [june] = publish({"2026-06": [flex(day), trip(day, 10.0) | {"request_source": "HV0003"}]})
+    with pytest.raises(ValueError, match="request_source.*1 trip"):
+        app_trips.study_june(db, june)
+
+
+def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
+    def pair(origin, pickup="12:00:00", **other):
+        """One Flex Fare trip at noon and one metered trip, alone in their pickup zone."""
+        metered = trip(f"2026-06-10 {pickup}", 15.0)
+        return [
+            flex("2026-06-10 12:00:00", PULocationID=origin),
+            metered | {"PULocationID": origin} | other,
+        ]
+
+    late_dropoff = trip("2026-06-10 12:20:00", 15.0)["tpep_dropoff_datetime"]
+    rows = [
+        *pair(1, "12:01:00"),
+        *pair(1, "11:59:00")[1:],  # A second candidate for the same Flex Fare trip
+        *pair(2, "12:01:01"),
+        *pair(3, trip_distance=1.75),
+        *pair(4, DOLocationID=1),
+        *pair(5, trip_distance=1.55, tpep_dropoff_datetime=late_dropoff),
+        *pair(6, "12:10:30"),
+        flex("2026-06-10 12:00:00", PULocationID=7),
+        flex("2026-06-10 12:00:00", PULocationID=7),
+    ]
+    app_trips.study_june(db, publish({"2026-06": rows})[0])
+    assert db.sql(
+        "SELECT shift, same_pickup, same_trip FROM look_alikes ORDER BY abs(shift), shift"
+    ).fetchall() == [
+        (0, 2, 1),  # Zones 1 and 5. Only zone 1 also ends at the same time.
+        (-10, 0, 0),
+        (10, 1, 1),  # Zone 6
+        (-30, 0, 0),
+        (30, 0, 0),
+    ]
+
+
+def test_refunds_and_repeated_rows_are_counted_apart(db, publish):
+    charge, app = trip("2023-01-05 10:00:00", 30.0), flex("2023-01-05 11:00:00")
+    files = publish(
+        {
+            "2023-01": [
+                charge,
+                charge | {"total_amount": -30.0},  # A refund copies the times and zones of its ride.
+                charge | {"VendorID": 2},
+                charge | {"DOLocationID": 1},
+                app,
+                app | {"total_amount": 40.0},  # The same ride with another total
+            ],
+            "2026-01": [app, app, app],
+        }
+    )
+    app_trips.study_rows(db, files)
+    assert db.sql("SELECT month, flex_fare, refunds, repeats FROM row_checks ORDER BY ALL").fetchall() == [
+        ("2023-01", False, 1, 0),
+        ("2023-01", True, 0, 1),
+        ("2026-01", True, 0, 2),
+    ]
+
+
+def test_republished_files_are_all_named(monkeypatch):
+    pinned = [app_trips.PublicFile(f"2023-0{month}", 10, 1000, f"etag-{month}") for month in range(1, 5)]
+    served = {
+        "2023-01": ("etag-1", 1000),
+        "2023-02": ("new", 1000),
+        "2023-03": ("etag-3", 999),
+        "2023-04": ("etag-4", 1000),
+    }
+    monkeypatch.setattr(app_trips, "served_version", lambda file: served[file.month])
+    with pytest.raises(ValueError, match="republished") as error:
+        app_trips.check_versions(pinned)
+    message = str(error.value)
+    assert "2023-02" in message and "2023-03" in message
+    assert "2023-01" not in message and "2023-04" not in message
+    served.update({"2023-02": ("etag-2", 1000), "2023-03": ("etag-3", 1000)})
+    app_trips.check_versions(pinned)
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Serve headers only. A GET would fail, because no body may be downloaded to compare versions."""
+    answers = {"status": 200, "requests": []}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            answers["requests"].append(self.path)
+            self.send_response(answers["status"])
+            self.send_header("ETag", '"abc-3"')
+            self.send_header("Content-Length", "47673370")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as httpd:
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        monkeypatch.setattr(app_trips, "BASE_URL", f"http://127.0.0.1:{httpd.server_port}")
+        yield answers
+        httpd.shutdown()
+
+
+def test_served_version_reads_headers_without_quotes(server):
+    file = app_trips.PublicFile("2023-01", 1, 47673370, "abc-3")
+    assert app_trips.served_version(file) == ("abc-3", 47673370)
+    assert server["requests"] == ["/yellow_tripdata_2023-01.parquet"]
+
+
+def test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows(db, publish):
+    old, new = trip("2023-01-05 10:00:00", 30.0), trip("2026-01-05 10:00:00", 30.0)
+    files = publish(
+        {
+            "2023-01": [
+                *(old | {"PULocationID": zone} for zone in range(1, 10)),
+                flex("2023-01-05 11:00:00"),
+            ],
+            "2026-01": [
+                *(new | {"PULocationID": zone} for zone in range(1, 8)),
+                new | {"PULocationID": 1, "total_amount": -30.0},
+                *[flex("2026-01-05 11:00:00")] * 2,
+                *(flex("2026-01-05 12:00:00", PULocationID=zone) for zone in (1, 2)),
+            ],
+        }
+    )
+    app_trips.count_months(db, files)
+    app_trips.study_rows(db, files)
+    assert app_trips.first_half_table(db)[2:] == [
+        "| 2023 | 10 | 1 | 10.0% | 9 |",
+        "| 2026 | 12 | 4 | 33.3% | 8 |",
+        "| **2023 to 2026** | **+20.0%** | **4.0x** | | **−11.1%** |",
+    ]
+    assert app_trips.month_table(db)[2:] == [
+        "| 2023-01 | 10 | 1 | 10.0% | 9 | 90.0% |",
+        "| 2026-01 | 12 | 4 | 33.3% | 8 | 66.7% |",
+    ]
+    # Without the refund and the repeated row, 10 trips stay 10 and 9 others become 7.
+    assert app_trips.row_table(db)[2:] == [
+        "| 2023 | 0 | 0 | 0 | 0 | 10 | 9 |",
+        "| 2026 | 0 | 1 | 1 | 0 | 10 | 7 |",
+        "| **2023 to 2026** | | | | | **+0.0%** | **−22.2%** |",
+    ]
+
+
+@pytest.fixture
+def page(publish, monkeypatch, tmp_path):
+    """Point the command at synthetic files, with an empty page that a test can fill in."""
+    files = publish(
+        {
+            "2023-01": [trip("2023-01-05 10:00:00", 30.0), flex("2023-01-05 11:00:00")],
+            "2024-07": [trip("2024-07-05 10:00:00", 30.0)] * 7,
+            "2026-06": [trip("2026-06-05 10:00:00", 30.0), *[flex("2026-06-05 11:00:00", "CC")] * 2],
+        }
+    )
+    page = tmp_path / "app_trips.md"
+    page.write_text("", encoding="utf-8")
+    monkeypatch.setattr(app_trips, "FILES", tuple(files))
+    monkeypatch.setattr(app_trips, "PAGE", page)
+    monkeypatch.setattr(app_trips, "PAUSE", 0)
+    monkeypatch.setattr(app_trips, "connect", duckdb.connect)  # The real one loads the HTTP extension.
+    monkeypatch.setattr(app_trips, "served_version", lambda file: (file.etag, file.bytes))
+    return page
+
+
+@pytest.mark.parametrize("arguments", [[], ["--all"], ["--rows"]])
+def test_command_compares_every_computed_line_with_the_page(page, capsys, arguments):
+    with pytest.raises(SystemExit, match="not on the page"):
+        app_trips.main(arguments)
+    printed = capsys.readouterr().out
+    assert "| CC | Call center | 2 | 100.0% |" in printed
+    # The default run reads only the months behind the headline.
+    assert ("| 2024-07 | 7 |" in printed) == ("--all" in arguments)
+    page.write_text(printed, encoding="utf-8")
+    app_trips.main(arguments)
+    page.write_text(printed.replace("| 2026-06 | 3 |", "| 2026-06 | 4 |"), encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"\| 2026-06 \| 3 \|"):
+        app_trips.main(arguments)
+
+
+def test_refused_request_asks_the_reader_to_wait(server, monkeypatch):
+    server["status"] = 403
+    monkeypatch.setattr(app_trips, "FILES", (app_trips.PublicFile("2023-01", 1, 1, "x"),))
+    monkeypatch.setattr(app_trips, "connect", duckdb.connect)
+    with pytest.raises(SystemExit, match="(?s)Wait a few minutes.*403"):
+        app_trips.main([])
+
+
+# The published page. These checks need no TLC file.
+
+
+def published(first_header):
+    """Read one table of the page as rows of cells. Counts become integers."""
+    lines = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"| {first_header} |"))
+    table = takewhile(lambda line: line.startswith("|"), lines[start + 2 :])
+    rows = [[cell.strip() for cell in line[1:-1].split("|")] for line in table]
+    return [[int(c.replace(",", "")) if re.fullmatch(r"[\d,]+", c) else c for c in row] for row in rows]
+
+
+def first_half(year):
+    """Add up all trips, Flex Fare and other trips from January to June in the monthly table."""
+    months = [row for row in published("File") if row[0][:4] == year and row[0][5:] <= "06"]
+    assert len(months) == 6
+    return [sum(row[column] for row in months) for column in (1, 2, 4)]
+
+
+def percent(value, places=1):
+    return f"{value:.{places}f}%"
+
+
+def test_monthly_table_covers_every_pinned_file():
+    rows = published("File")
+    assert [(row[0], row[1]) for row in rows] == [(file.month, file.rows) for file in app_trips.FILES]
+    assert len(rows) == 42 and rows[0][0] == "2023-01" and rows[-1][0] == "2026-06"
+    for _, trips, app, share, others, _ in rows:
+        assert app + others == trips
+        assert share == percent(100 * app / trips)
+
+
+def test_first_halves_add_up_the_monthly_table():
+    *years, last = published("January–June")
+    assert [row[0] for row in years] == [2023, 2024, 2025, 2026]
+    for year, trips, app, share, others in years:
+        assert [trips, app, others] == first_half(str(year))
+        assert share == percent(100 * app / trips)
+    (old, old_app, old_others), (new, new_app, new_others) = first_half("2023"), first_half("2026")
+    assert last[1:] == [
+        f"**+{percent(100 * new / old - 100)}**",
+        f"**{new_app / old_app:.1f}x**",
+        "",
+        f"**−{percent(100 - 100 * new_others / old_others)}**",
+    ]
+    assert date(2023, 7, 1) - date(2023, 1, 1) == date(2026, 7, 1) - date(2026, 1, 1)
+
+
+def test_every_number_in_the_text_comes_from_a_table():
+    page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8")
+    text = "\n".join(line for line in page.splitlines() if not line.startswith("|"))
+    months = {row[0]: row for row in published("File")}
+    (old, _, old_others), (new, _, new_others) = first_half("2023"), first_half("2026")
+    pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 7)]
+    sources = {row[0]: row[2] for row in published("`request_source`")}
+    clocks = published("Flex Fare clock")
+    june, app = months["2026-06"][1], sum(sources.values())
+    assert app == months["2026-06"][2]
+    assert [row[2] for row in clocks] == [percent(100 * row[1] / app, 2) for row in clocks]
+    assert [row[4] for row in clocks] == [percent(100 * row[3] / app, 2) for row in clocks]
+    moved = {column: [row[column] for row in clocks[1:]] for column in (2, 4)}
+    limit = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))["min_passenger_coverage"]
+    first_low = next(row for row in months.values() if float(row[5].rstrip("%")) < 100 * limit)
+    assert first_low[0] == "2024-03" and f"now {limit:.0%}. " in text and "in March 2024" in text
+    before, after, changes = published("First half")
+    assert before[5:] == [old - sum(before[1:5]), old_others - before[2] - before[4]]
+    assert after[5:] == [new - sum(after[1:5]), new_others - after[2] - after[4]]
+    assert changes[5:] == [
+        f"**+{percent(100 * after[5] / before[5] - 100)}**",
+        f"**−{percent(100 - 100 * after[6] / before[6])}**",
+    ]
+    expected = {
+        percent(100 * new / old - 100),
+        percent(100 - 100 * new_others / old_others),
+        percent(min(100 * b[1] / a[1] - 100 for a, b in pairs)),
+        percent(min(100 - 100 * b[4] / a[4] for a, b in pairs)),
+        f"{sources['HV0003']:,}",
+        f"{june:,}",
+        percent(100 * sources["HV0003"] / june),
+        f"{months['2026-06'][4]:,}",
+        *(cell for column in (2, 4) for cell in (clocks[0][column], min(moved[column]), max(moved[column]))),
+        changes[5].strip("*+"),
+        changes[6].strip("*−"),
+        "16,086",  # Checked against the cached May file below
+        months["2023-05"][5],
+        months["2026-06"][5],
+        first_low[5],
+        f"{sum(row[1] for row in months.values()):,}",
+    }
+    assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
+
+
+@pytest.mark.parametrize("name", ["app-trips", "social-preview"])
+def test_charts_draw_the_published_counts_to_scale(name):
+    root = ET.fromstring((ROOT / f"docs/{name}.svg").read_text(encoding="utf-8"))
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    assert root.attrib["role"] == "img"
+    description = root.findtext("svg:desc", namespaces=ns)
+    labels = {text.text for text in root.iterfind(".//svg:text", ns)}
+    (old, _, old_others), (new, _, new_others) = first_half("2023"), first_half("2026")
+    for change in (f"+{percent(100 * new / old - 100)}", f"−{percent(100 - 100 * new_others / old_others)}"):
+        assert change in labels and change in description
+    scales = set()
+    for year in ("2023", "2026"):
+        trips, app, others = first_half(year)
+        assert f"{year}: {trips / 1e6:.1f} million trips" in labels or year in labels
+        assert f"{trips / 1e6:.1f} " in description
+        for group, count in (("app", app), ("others", others)):
+            [bar] = root.findall(f".//svg:rect[@id='{group}-{year}']", ns)
+            assert int(bar.attrib["data-trips"]) == count
+            assert labels & {f"{count / 1e6:.1f} million", f"{count / 1e6:.1f} million by app"}
+            scales.add(round(float(bar.attrib["width"]) / count * 1e6, 1))
+    assert len(scales) == 1
+
+
+def test_sharing_image_has_the_size_that_github_asks_for():
+    """GitHub and LinkedIn take a PNG. It is a render of the SVG checked above."""
+    image = (ROOT / "docs/social-preview.png").read_bytes()
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", image[16:24]) == (1280, 640)
+    assert len(image) < 1_000_000
+
+
+@pytest.mark.parametrize("directory", ["data", "artifacts/schema-pilot", "artifacts/midtown-2026"])
+def test_cached_files_give_the_published_lines(db, monkeypatch, directory):
+    if not (ROOT / directory).exists():
+        pytest.skip(f"Optional local files ({directory})")
+    monkeypatch.setattr(app_trips, "BASE_URL", (ROOT / directory).as_posix())
+    files = [file for file in app_trips.FILES if Path(file.url).exists()]
+    assert files and [Path(file.url).stat().st_size for file in files] == [file.bytes for file in files]
+    app_trips.count_months(db, files)
+    computed = app_trips.month_table(db)
+    if files[-1].month == "2026-06":
+        app_trips.study_june(db, files[-1])
+        computed += app_trips.source_table(db) + app_trips.look_alike_table(db)
+    page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
+    assert [line for line in computed if line not in page] == []
+
+
+def test_repeated_week_in_may_2026_is_what_the_page_describes(db, monkeypatch):
+    if not (ROOT / "artifacts/midtown-2026").exists():
+        pytest.skip("Optional local files (artifacts/midtown-2026)")
+    monkeypatch.setattr(app_trips, "BASE_URL", (ROOT / "artifacts/midtown-2026").as_posix())
+    may = app_trips.FILES[-2]
+    app_trips.study_rows(db, [may])
+    assert db.sql("SELECT repeats FROM row_checks WHERE flex_fare").fetchall() == [(16086,)]
+    # Pair the copies. They have the same fare, and one has twice the total.
+    assert db.sql("""
+        SELECT count(*), list(DISTINCT a.VendorID), min(a.tpep_pickup_datetime)::DATE, max(a.tpep_pickup_datetime)::DATE,
+               bool_and(b.fare_amount = a.fare_amount AND abs(b.total_amount - 2 * a.total_amount) < 0.01)
+        FROM trips a JOIN trips b USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime,
+                                         PULocationID, DOLocationID, trip_distance, payment_type)
+        WHERE payment_type = 0 AND a.total_amount < b.total_amount
+    """).fetchall() == [(16086, [1], date(2026, 5, 10), date(2026, 5, 16), True)]

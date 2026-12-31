@@ -1,16 +1,23 @@
 """Exercise failure and concurrency handling without a live Databricks pipeline."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import run_analysis
 
+from analysis import run_analysis
 from sdp import monitoring
 from sdp.config import PublicationBlocked
 
+ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ("batch_validation", "gold_trips")
-CFG = SimpleNamespace(gold="taxi.gold_trips", validation="taxi.batch_validation", publications="taxi.events")
+CFG = SimpleNamespace(
+    gold="taxi.gold_trips",
+    gold_monthly="taxi.gold_monthly_trips",
+    validation="taxi.batch_validation",
+    publications="taxi.events",
+)
 APPROVED = [("april.parquet", "b" * 64)]
 
 
@@ -25,15 +32,19 @@ def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypat
     queries, versions = Mock(return_value={}), Mock()
     monkeypatch.setattr(run_analysis, "run_queries", queries)
     monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
-    monkeypatch.setattr(monitoring, "require_approved_versions", versions)
-    history = Mock(return_value=[_update("v1")])
+    monkeypatch.setattr(run_analysis, "require_approved_versions", versions)
+    refreshed = (*DATASETS, "gold_monthly_trips")
+    history = Mock(return_value=[_update("v1", completed=refreshed)])
     monkeypatch.setattr(monitoring, "update_history", history)
 
     run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
-    queries.assert_called_once_with(spark, "queries.sql", CFG.gold)
+    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly)
     versions.assert_called_once_with(spark, CFG.validation, APPROVED)
-    history.side_effect = [[_update("v1")], [_update("v2")]]
+    history.side_effect = [[_update("v1", completed=refreshed)], [_update("v2", completed=refreshed)]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):
+        run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
+    history.side_effect = [[_update("v3")]]  # Only one of the two Gold tables was refreshed.
+    with pytest.raises(PublicationBlocked, match="without evidence.*gold_monthly_trips"):
         run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
 
 
@@ -72,6 +83,25 @@ def test_event_history_orders_by_start_and_includes_pending_updates(spark, event
     assert pending["update_state"] is None
     with pytest.raises(PublicationBlocked, match="pending"):
         monitoring.require_completed_update(spark, log, DATASETS)
+
+
+@pytest.mark.spark
+def test_diagnostic_query_follows_the_latest_update(spark, event_log):
+    log = event_log(
+        ("old", 1, "ERROR", "flow_progress", None, "silver_trips", "FAILED"),
+        ("new", 2, "INFO", "create_update", None, None, None),
+        ("new", 3, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
+        ("new", 4, "INFO", "update_progress", "FAILED", None, None),
+    )
+    sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
+    rows = spark.sql(sql.replace("{event_log}", log)).collect()
+    assert [
+        (r["update_id"], r["flow"], r["flow_state"], r["update_state"], r["error_message"]) for r in rows
+    ] == [
+        ("new", None, None, None, None),
+        ("new", "gold_trips", "FAILED", None, "test message"),
+        ("new", None, None, "FAILED", None),
+    ]
 
 
 FULL_REFRESH = [

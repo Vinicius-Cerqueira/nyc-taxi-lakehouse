@@ -9,9 +9,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-import acceptance
 import pytest
-from acceptance import AcceptanceReport, check_replay, idempotency_pair, staged_flows
+
+from sdp.config import PublicationBlocked
+from validation import acceptance
+from validation.acceptance import (
+    AcceptanceReport,
+    ChecksStopped,
+    check_replay,
+    idempotency_pair,
+    staged_flows,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 MEAN = "average of the five monthly totals (US$, 2 decimal places)"
@@ -21,7 +29,7 @@ SCRIPT = (
     """
 import sys
 from decimal import Decimal
-from acceptance import AcceptanceReport
+from validation.acceptance import AcceptanceReport
 c = AcceptanceReport()
 c.check("rows in the period (published Gold)", 16186282, 16186282)
 c.check(%r, Decimal("90120269.65"), Decimal(sys.argv[2]))
@@ -42,7 +50,7 @@ print("after finish")
 )
 def test_acceptance_writes_json_before_failing(tmp_path, actual, exit_code, mismatches):
     output = tmp_path / "checks" / "acceptance.json"
-    paths = [os.path.dirname(acceptance.__file__), os.environ.get("PYTHONPATH", "")]
+    paths = [str(ROOT), str(ROOT / "src"), os.environ.get("PYTHONPATH", "")]
     test_env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=os.pathsep.join(c for c in paths if c))
     process = subprocess.run(
         [sys.executable, "-B", "-c", SCRIPT, str(output), actual],
@@ -61,12 +69,11 @@ def test_acceptance_writes_json_before_failing(tmp_path, actual, exit_code, mism
     assert ("mismatched criteria" in process.stderr) == (exit_code != 0)
 
 
-def test_acceptance_script_ends_with_finish():
-    """The shared entry point must let the report object write JSON and set the exit status."""
+def test_acceptance_job_ends_with_finish():
+    """The job must let the report object write JSON and set the exit status."""
     tree = ast.parse((ROOT / "validation" / "check_acceptance.py").read_text(encoding="utf-8"))
-    latest = tree.body[-1]
-    assert isinstance(latest, ast.Expr) and isinstance(latest.value, ast.Call)
-    assert ast.unparse(latest.value) == "acceptance.finish(args.output)"
+    [main] = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main"]
+    assert ast.unparse(main.body[-1]) == "report.finish(args.output)"
     calls = {ast.unparse(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     assert "json.dump" not in calls and "open" not in calls
 
@@ -77,13 +84,27 @@ def test_acceptance_script_ends_with_finish():
     ids=["match", "mismatch", "other_versions"],
 )
 def test_fixed_reference_applies_only_to_the_versions_it_was_computed_on(
-    same_versions, observed, mismatches, inconclusive
+    monkeypatch, same_versions, observed, mismatches, inconclusive
 ):
     """An approved correction may change a total. A different total on the same bytes is a defect."""
+    monkeypatch.setattr(acceptance, "REFERENCE", {"file_rows": 5})
     report = AcceptanceReport()
-    report.check_reference("rows", 5, observed, same_versions)
+    report.same_versions = same_versions
+    report.check_reference("rows", "file_rows", observed)
     assert report.mismatches() == mismatches
     assert len(report.result["inconclusive"]) == inconclusive
+
+
+def test_guard_keeps_the_reasons_and_stops_the_checks_after_it():
+    def blocked(month):
+        raise PublicationBlocked([f"no data for {month}"])
+
+    report = AcceptanceReport()
+    assert report.guard("months", len, ["2023-01"]) == 1
+    with pytest.raises(ChecksStopped):
+        report.guard("charges", blocked, "2023-05")
+    assert report.mismatches() == ["charges"]
+    assert report.result["criteria"][-1]["observed"] == "['no data for 2023-05']"
 
 
 # Selecting runs for idempotency checks
@@ -130,8 +151,9 @@ BRONZE_HISTORY = [{"version": 1, "timestamp": 5, "rows_written": 3}]
 
 
 def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
-    """Replay the same staged versions. rows is the count reported by the last Bronze flow."""
-    runs = [dict(_update(i, A), end=i * 10, output_rows={A: rows}) for i in range(1, updates + 1)]
+    """Replay the same staged versions. Flow A reports rows and flow B never reports a count."""
+    output = {A: rows, B: None}
+    runs = [dict(_update(i, A, B), end=i * 10, output_rows=output) for i in range(1, updates + 1)]
 
     def read_history():
         if isinstance(history, Exception):
@@ -154,7 +176,9 @@ def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
             [True, True, False],
             0,
         ),
-        ({"rows": None}, [True, True], 1),  # A missing metric is not a count of zero.
+        ({"rows": None}, [True, True], 0),  # Databricks reports no count for a flow without new files.
+        ({"rows": None, "current_rows": 6}, [False, True], 0),
+        ({"rows": None, "history": PermissionError("no access")}, [], 1),  # Not a count of zero.
         ({"history": PermissionError("no access")}, [True], 1),
         ({"history": []}, [True], 1),
         ({"updates": 1}, [], 1),
@@ -165,6 +189,8 @@ def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
         "more_rows_now",
         "later_write",
         "no_metric",
+        "no_metric_and_more_rows_now",
+        "no_metric_and_no_history",
         "history_unavailable",
         "history_expired",
         "single_update",

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import duckdb
 
-from validation.acceptance import REFERENCE_VERSIONS
+from validation.reference import REFERENCE_VERSIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 
