@@ -101,8 +101,8 @@ def coverage_notes(months: list[dict], limit: float) -> list[str]:
 def main(argv=None) -> None:
     args = parse_args(argv)
     identity = print_code_identity(args.root)
-    spark = SparkSession.builder.getOrCreate()
     cfg = load_config(os.path.join(args.root, args.config), schema=args.schema)
+    spark = SparkSession.builder.getOrCreate()
     require_period(cfg)
     manifest = load_manifest(cfg.manifest)
     approved = approved_files(cfg, manifest)

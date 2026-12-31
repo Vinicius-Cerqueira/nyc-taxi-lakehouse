@@ -1,5 +1,6 @@
 """Start a job task by file path, as Databricks does, from a folder where nothing is installed."""
 
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,8 @@ def test_task_imports_the_deployed_project_by_path(tmp_path, task):
     result = subprocess.run(
         [sys.executable, "-E", str(deployed / "src/run_task.py"), task, "--root", str(deployed)],
         cwd=tmp_path,
+        # On Databricks a child process cannot open Spark. A wrong configuration must show up before that.
+        env=os.environ | {"SPARK_REMOTE": "unix:///no-spark-here"},
         check=False,
         capture_output=True,
         encoding="utf-8",
