@@ -1,5 +1,6 @@
 """Exercise failure and concurrency handling without a live Databricks pipeline."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -9,6 +10,7 @@ from analysis import run_analysis
 from sdp import monitoring
 from sdp.config import PublicationBlocked
 
+ROOT = Path(__file__).resolve().parents[1]
 DATASETS = ("batch_validation", "gold_trips")
 CFG = SimpleNamespace(
     gold="taxi.gold_trips",
@@ -81,6 +83,25 @@ def test_event_history_orders_by_start_and_includes_pending_updates(spark, event
     assert pending["update_state"] is None
     with pytest.raises(PublicationBlocked, match="pending"):
         monitoring.require_completed_update(spark, log, DATASETS)
+
+
+@pytest.mark.spark
+def test_diagnostic_query_follows_the_latest_update(spark, event_log):
+    log = event_log(
+        ("old", 1, "ERROR", "flow_progress", None, "silver_trips", "FAILED"),
+        ("new", 2, "INFO", "create_update", None, None, None),
+        ("new", 3, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
+        ("new", 4, "INFO", "update_progress", "FAILED", None, None),
+    )
+    sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
+    rows = spark.sql(sql.replace("{event_log}", log)).collect()
+    assert [
+        (r["update_id"], r["flow"], r["flow_state"], r["update_state"], r["error_message"]) for r in rows
+    ] == [
+        ("new", None, None, None, None),
+        ("new", "gold_trips", "FAILED", None, "test message"),
+        ("new", None, None, "FAILED", None),
+    ]
 
 
 FULL_REFRESH = [

@@ -21,10 +21,11 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
     parser.add_argument("--config", default="config/sdp.json")
+    parser.add_argument("--schema", help="catalog.schema of the target, instead of the one in the config")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     print_code_identity(args.root)
-    cfg = load_config(os.path.join(args.root, args.config))
+    cfg = load_config(os.path.join(args.root, args.config), schema=args.schema)
     spark = SparkSession.builder.getOrCreate()
     log.info("spark.version=%s", spark.version)
     for staging in stage_approved_files(spark, cfg):

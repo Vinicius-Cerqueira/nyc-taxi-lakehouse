@@ -116,7 +116,8 @@ def declare(monkeypatch, tmp_path):
         config = tmp_path / "sdp.json"
         config.write_text(json.dumps(settings), encoding="utf-8")
         pipeline = RecordedPipeline()
-        session = LocalSession(spark, {"taxi.root": str(ROOT), "taxi.config": str(config)}, pipeline)
+        conf = {"taxi.root": str(ROOT), "taxi.config": str(config), "taxi.schema": "lab.dev_ana_nyc_taxi"}
+        session = LocalSession(spark, conf, pipeline)
         with monkeypatch.context() as patch:
             patch.setattr(pyspark, "pipelines", pipeline, raising=False)
             patch.setitem(sys.modules, "pyspark.pipelines", pipeline)

@@ -1,40 +1,42 @@
 # Databricks deployment for NYC Taxi Lakehouse.
+#
+# dev is the default target. Development mode adds a personal prefix to every name, schemas included, so it
+# never writes to the prod tables. The scenario tests exist only in dev.
 
 bundle:
   name: nyc-taxi-lakehouse
   engine: direct
 
-targets:
-  dev:
-    default: true
-    workspace:
-      root_path: ~/.bundle/${bundle.name}/${bundle.target}
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds the schemas.
+    default: workspace
+  schema:
+    description: Schema for the tables, the landing files and the results.
+    default: nyc_taxi
+  failure_emails:
+    description: >-
+      Addresses that receive an email when a job fails. Keep them out of the repository, in
+      .databricks/bundle/<target>/variable-overrides.json, which Git ignores.
+    type: complex
+    default: []
 
 resources:
   schemas:
-    tests:
-      catalog_name: workspace
-      name: nyc_taxi_tests
-      comment: Temporary tables and files for scenario tests.
     schema_sdp:
-      catalog_name: workspace
-      name: nyc_taxi
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
       comment: Yellow Taxi trips processed with Auto Loader and Spark Declarative Pipelines.
 
   volumes:
-    test_files:
-      catalog_name: workspace
-      schema_name: ${resources.schemas.tests.name}
-      name: files
-      volume_type: MANAGED
     landing_sdp:
-      catalog_name: workspace
+      catalog_name: ${var.catalog}
       schema_name: ${resources.schemas.schema_sdp.name}
       name: landing
       volume_type: MANAGED
       comment: Verified TLC files for Auto Loader, organized by file name and SHA-256.
     sdp_results:
-      catalog_name: workspace
+      catalog_name: ${var.catalog}
       schema_name: ${resources.schemas.schema_sdp.name}
       name: results
       volume_type: MANAGED
@@ -43,7 +45,7 @@ resources:
   pipelines:
     sdp_pipeline:
       name: nyc-taxi-lakehouse-bronze-to-gold
-      catalog: workspace
+      catalog: ${var.catalog}
       schema: ${resources.schemas.schema_sdp.name}
       serverless: true
       development: false
@@ -55,31 +57,11 @@ resources:
       configuration:
         taxi.root: ${workspace.file_path}
         taxi.config: ${workspace.file_path}/config/sdp.json
+        taxi.schema: ${var.catalog}.${resources.schemas.schema_sdp.name}
       event_log:
-        catalog: workspace
+        catalog: ${var.catalog}
         schema: ${resources.schemas.schema_sdp.name}
         name: pipeline_events
-
-    # Same code, another schema and another configuration, written by the tests before each
-    # update; every test uses its own table names (Bronze cannot be reset).
-    sdp_test_pipeline:
-      name: nyc-taxi-lakehouse-bronze-to-gold-test
-      catalog: workspace
-      schema: ${resources.schemas.tests.name}
-      serverless: true
-      development: true
-      continuous: false
-      channel: CURRENT
-      libraries:
-        - file:
-            path: ./src/sdp/pipeline.py
-      configuration:
-        taxi.root: ${workspace.file_path}
-        taxi.config: /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/sdp_e2e/config.json
-      event_log:
-        catalog: workspace
-        schema: ${resources.schemas.tests.name}
-        name: sdp_pipeline_events
 
   jobs:
     # The first task downloads the TLC files and checks them against the manifest.
@@ -88,6 +70,13 @@ resources:
       name: nyc-taxi-lakehouse-sdp
       max_concurrent_runs: 1
       timeout_seconds: 7200
+      # A monthly run notices when TLC replaces an approved file. Paused until someone wants it.
+      schedule:
+        quartz_cron_expression: 0 0 9 5 * ?
+        timezone_id: America/New_York
+        pause_status: PAUSED
+      email_notifications:
+        on_failure: ${var.failure_emails}
       tasks:
         - task_key: download_and_verify_tlc_files
           environment_key: staging
@@ -98,6 +87,8 @@ resources:
               - stage
               - --root
               - ${workspace.file_path}
+              - --schema
+              - ${var.catalog}.${resources.schemas.schema_sdp.name}
         - task_key: refresh_trip_tables
           max_retries: 0
           depends_on:
@@ -117,6 +108,8 @@ resources:
       name: nyc-taxi-lakehouse-analysis
       max_concurrent_runs: 1
       timeout_seconds: 3600
+      email_notifications:
+        on_failure: ${var.failure_emails}
       tasks:
         - task_key: analyze_trips
           environment_key: analysis
@@ -127,6 +120,8 @@ resources:
               - report
               - --root
               - ${workspace.file_path}
+              - --schema
+              - ${var.catalog}.${resources.schemas.schema_sdp.name}
               - --run-id
               - "{{job.run_id}}"
       environments:
@@ -138,6 +133,8 @@ resources:
       name: nyc-taxi-lakehouse-sdp-checks
       max_concurrent_runs: 1
       timeout_seconds: 3600
+      email_notifications:
+        on_failure: ${var.failure_emails}
       tasks:
         - task_key: check_sdp_results
           environment_key: sdp_checks
@@ -148,8 +145,10 @@ resources:
               - accept
               - --root
               - ${workspace.file_path}
+              - --schema
+              - ${var.catalog}.${resources.schemas.schema_sdp.name}
               - --output
-              - /Volumes/workspace/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_sdp_{{job.run_id}}.json
+              - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_sdp_{{job.run_id}}.json
       environments:
         - environment_key: sdp_checks
           spec:
@@ -157,37 +156,101 @@ resources:
             dependencies:
               - pyarrow==21.0.0
 
-    scenario_tests:
-      name: nyc-taxi-lakehouse-scenario-tests
-      max_concurrent_runs: 1
-      timeout_seconds: 3600
-      parameters:
-        - name: filter
-          default: ""
-      tasks:
-        - task_key: run_scenario_tests
-          environment_key: tests
-          max_retries: 0  # Without this, serverless retried tasks that failed in the tests on its own.
-          spark_python_task:
-            python_file: ./src/run_task.py
-            parameters:
-              - test
-              - --root
-              - ${workspace.file_path}
-              - --base
-              - /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/runs
-              - --schema
-              - workspace.${resources.schemas.tests.name}
-              - --junit
-              - /Volumes/workspace/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/results/pytest_{{job.run_id}}.xml
-              - --filter-expr
-              - "{{job.parameters.filter}}"
-              - --test-pipeline
-              - ${resources.pipelines.sdp_test_pipeline.id}
-      environments:
-        - environment_key: tests
-          spec:
-            environment_version: "5"
-            dependencies:
-              - pytest==8.3.5
-              - pyarrow==21.0.0
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      root_path: ~/.bundle/${bundle.name}/${bundle.target}
+    resources:
+      schemas:
+        tests:
+          catalog_name: ${var.catalog}
+          name: ${var.schema}_tests
+          comment: Temporary tables and files for scenario tests.
+
+      volumes:
+        test_files:
+          catalog_name: ${var.catalog}
+          schema_name: ${resources.schemas.tests.name}
+          name: files
+          volume_type: MANAGED
+
+      pipelines:
+        # Same code, another schema and another configuration, written by the tests before each
+        # update; every test uses its own table names (Bronze cannot be reset).
+        sdp_test_pipeline:
+          name: nyc-taxi-lakehouse-bronze-to-gold-test
+          catalog: ${var.catalog}
+          schema: ${resources.schemas.tests.name}
+          serverless: true
+          development: true
+          continuous: false
+          channel: CURRENT
+          libraries:
+            - file:
+                path: ./src/sdp/pipeline.py
+          configuration:
+            taxi.root: ${workspace.file_path}
+            taxi.config: /Volumes/${var.catalog}/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/sdp_e2e/config.json
+            taxi.schema: ${var.catalog}.${resources.schemas.tests.name}
+          event_log:
+            catalog: ${var.catalog}
+            schema: ${resources.schemas.tests.name}
+            name: sdp_pipeline_events
+
+      jobs:
+        scenario_tests:
+          name: nyc-taxi-lakehouse-scenario-tests
+          max_concurrent_runs: 1
+          timeout_seconds: 3600
+          parameters:
+            - name: filter
+              default: ""
+          tasks:
+            - task_key: run_scenario_tests
+              environment_key: tests
+              max_retries: 0  # Without this, serverless retried tasks that failed in the tests on its own.
+              spark_python_task:
+                python_file: ./src/run_task.py
+                parameters:
+                  - test
+                  - --root
+                  - ${workspace.file_path}
+                  - --base
+                  - /Volumes/${var.catalog}/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/runs
+                  - --schema
+                  - ${var.catalog}.${resources.schemas.tests.name}
+                  - --junit
+                  - /Volumes/${var.catalog}/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/results/pytest_{{job.run_id}}.xml
+                  - --filter-expr
+                  - "{{job.parameters.filter}}"
+                  - --test-pipeline
+                  - ${resources.pipelines.sdp_test_pipeline.id}
+          environments:
+            - environment_key: tests
+              spec:
+                environment_version: "5"
+                dependencies:
+                  - pytest==8.3.5
+                  - pyarrow==21.0.0
+
+  prod:
+    mode: production
+    workspace:
+      root_path: ~/.bundle/${bundle.name}/${bundle.target}
+    resources:
+      schemas:
+        # Landing keeps the file versions that a rollback needs. Destroying the bundle must not take them.
+        schema_sdp:
+          catalog_name: ${var.catalog}
+          name: ${var.schema}
+          lifecycle:
+            prevent_destroy: true
+      volumes:
+        landing_sdp:
+          catalog_name: ${var.catalog}
+          schema_name: ${resources.schemas.schema_sdp.name}
+          name: landing
+          lifecycle:
+            prevent_destroy: true

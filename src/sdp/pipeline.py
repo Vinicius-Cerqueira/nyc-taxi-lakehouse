@@ -3,7 +3,8 @@
 The preceding job task stages the approved files. Register one Auto Loader flow per
 staged version and retain older flows so a restored version keeps its checkpoint.
 Gold runs its own checks because a failed validation view can retain earlier results.
-Pipeline settings taxi.root and taxi.config point to the project and its JSON config."""
+The pipeline settings give the project folder (taxi.root), its JSON config (taxi.config) and the
+catalog.schema of the target (taxi.schema)."""
 
 import os
 import sys
@@ -30,7 +31,7 @@ from sdp.versions import (
     staged_versions,
 )
 
-CFG = load_config(spark.conf.get("taxi.config"), root=_ROOT)
+CFG = load_config(spark.conf.get("taxi.config"), root=_ROOT, schema=spark.conf.get("taxi.schema"))
 BATCHES = expected_batches(CFG, load_manifest(CFG.manifest))
 APPROVED = approved_versions(BATCHES)
 STAGED = staged_versions(CFG)
