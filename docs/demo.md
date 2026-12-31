@@ -8,7 +8,7 @@ The amounts below are **synthetic**. They are small enough to check by hand and 
 
 ## Run it
 
-Prepare the environment once. Use Linux or WSL with Python 3.12, Java 21 and `JAVA_HOME` set.
+Prepare the environment once. Use Linux or WSL with Python 3.12, Java 21 and `JAVA_HOME` set, or open the repository in [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse), where the [dev container](../.devcontainer/devcontainer.json) installs all of it.
 
 ```bash
 python -m pip install -r requirements.txt
