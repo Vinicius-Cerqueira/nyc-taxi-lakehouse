@@ -541,6 +541,7 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["replay"]
+    assert len(result["criteria"]) == 24  # docs/operations.md tells the operator to expect this number.
     text = report(config)
     assert "| 2023-04 | 1 | 1 | 100.00% | 40.00 | 0 | 0.00% |" in text
     assert "- **Low passenger coverage**: 2023-04 (0.00%), 2023-05 (50.00%). The configured limit is 90%." in text

@@ -65,6 +65,32 @@ Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` 
 
 The [fingerprint](../src/sdp/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
 
+## Script for the next Databricks run
+
+This version has not run on Databricks. Follow the steps in order and stop at the first failure. Add `--profile <profile>` to every command. Never start two steps at once: [Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations) allows one active pipeline per pipeline type and five concurrent job tasks, and steps 2, 5 and 6 each update a pipeline.
+
+| Step | Command | What to check | What to capture |
+| --- | --- | --- | --- |
+| 1. Deploy | `databricks bundle validate --strict`, then `databricks bundle deploy`, then `databricks bundle summary` | No warning. The deploy asks to delete nothing. The summary shows the prefixed schemas. | The summary |
+| 2. First load | `databricks bundle run sdp_workflow` | Both tasks succeed. The staging log lists five files with 16,186,386 rows. The pipeline shows five Bronze flows and both Gold tables, and all seven expectations pass. | The job run with both tasks, and the pipeline graph with its row counts |
+| 3. Acceptance | `databricks bundle run sdp_checks` | The log ends with `criteria: 24; mismatches: 0; inconclusive: 1`. The inconclusive one is the replay. | The last lines of the log. Download the JSON from the `results` Volume. |
+| 4. Report | `databricks bundle run analysis` | Six `[OK]` lines and the tables of [answers.md](../analysis/answers.md). No low-coverage warning. | The header with the update ID, and the third table |
+| 5. Replay | `databricks bundle run sdp_workflow`, then `databricks bundle run sdp_checks` | `criteria: 27; mismatches: 0; inconclusive: 0`. Bronze writes no row. Note whether Silver and both Gold tables recompute. | The second pipeline graph |
+| 6. Failures and rollback | `databricks bundle run scenario_tests` | No failure in the JUnit file. The two end-to-end tests run instead of skipping. Only tests that need DuckDB or cached TLC files skip. | The pytest summary |
+| 7. Lineage | Open `gold_monthly_trips` in Catalog Explorer | Its lineage reaches Bronze. | The lineage graph |
+
+**Keep the evidence.** Save the captures in `docs/evidence/`, without emails, user names or the workspace address. Add a row to the [validation history](#validation-history) with the date, the commit, the CLI version, the run IDs and the `code identity` line that every job prints. Then update the first limit in the [README](../README.md#limits).
+
+**If the download fails.** Free Edition restricts outbound access to trusted domains, and the TLC server may not be one of them. Download and verify the files on your computer with `python -m analysis.reproduce`. Copy each one to the landing Volume, at the path that this prints:
+
+```bash
+python -c "import json; [print(f\"{f['file_name'][:-8]}/sha256_{f['sha256']}/{f['file_name']}\") for f in json.load(open('config/manifest.json'))['files']]"
+```
+
+Create the folders with `databricks fs mkdir` and copy with `databricks fs cp`. Add `"use_retained_copy": true` to the five manifest entries, deploy again and repeat step 2. Staging then verifies those copies instead of downloading.
+
+**If this bundle was already deployed.** Until December 2026, `dev` used the schema `nyc_taxi` without a prefix. Step 1 would then ask to delete that schema, with its tables and its landing files. Answer no. To keep them, run `databricks bundle deployment unbind <key>` for `schema_sdp`, `tests`, `landing_sdp`, `sdp_results` and `test_files`, and deploy again. This has not been exercised.
+
 ## Diagnose a failed refresh
 
 1. **Check staging first.** A download failure prevents the refresh task from starting. The last successful pipeline event can predate the failed job. Read the task log. If a file was rejected for a hash, size or approval mismatch, inspect the `rejection_log` table. It is created on the first recorded rejection.
@@ -170,7 +196,7 @@ python -m pytest -q -rs tests/test_schema_pilot.py
 | Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 23 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 13 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
 | [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
 | Second Gold table, December 31, 2026 | On the five real files, local Spark compared `gold_monthly_trips` with a recount of the source files and found no difference in its ten rows. DuckDB gave the same 428,665 Flex Fare trips and 702,146 trips without a usable passenger count. All six SQL/PySpark comparisons passed. |
-| Deployment, December 31, 2026 | The Databricks CLI validated an earlier bundle with `--strict`. The current one, with two targets, was only checked against the JSON schema in the CLI repository and by [local tests](../tests/test_bundle.py). It still needs `databricks bundle validate` and an end-to-end run on Databricks. |
+| Deployment, December 31, 2026 | The Databricks CLI validated an earlier bundle with `--strict`. The current one, with two targets, was only checked against the JSON schema in the CLI repository and by [local tests](../tests/test_bundle.py). It still needs `databricks bundle validate` and the [run described above](#script-for-the-next-databricks-run). |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
 
