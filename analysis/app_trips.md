@@ -4,6 +4,8 @@
 
 **From trips requested in an app.** New York's yellow taxis recorded 17.1% more trips in the first half of 2026 than in the first half of 2023. Without Flex Fare, the upfront-price trips that riders request in an app, they recorded 10.3% fewer.
 
+![New York yellow taxi trips, first half of 2026 against first half of 2023. All trips rose 17.1%, from 19.5 to 22.8 million. App trips went from 0.5 to 5.8 million. All other trips fell 10.3%, from 19.0 to 17.0 million.](../docs/app-trips.svg)
+
 ## The counts
 
 | January–June | All trips | Flex Fare | Share | Other trips |

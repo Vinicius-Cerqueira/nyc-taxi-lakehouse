@@ -2,6 +2,7 @@
 
 import re
 import threading
+import xml.etree.ElementTree as ET
 from dataclasses import replace
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -393,6 +394,27 @@ def test_every_number_in_the_text_comes_from_a_table():
         months["2026-06"][5],
     }
     assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
+
+
+def test_chart_draws_the_published_counts_to_scale():
+    root = ET.fromstring((ROOT / "docs/app-trips.svg").read_text(encoding="utf-8"))
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    assert root.attrib["role"] == "img"
+    description = root.findtext("svg:desc", namespaces=ns)
+    labels = {text.text for text in root.iterfind(".//svg:text", ns)}
+    (old, _, old_others), (new, _, new_others) = first_half("2023"), first_half("2026")
+    for change in (f"+{percent(100 * new / old - 100)}", f"−{percent(100 - 100 * new_others / old_others)}"):
+        assert change in labels and change in description
+    scales = set()
+    for year in ("2023", "2026"):
+        trips, app, others = first_half(year)
+        assert f"{year}: {trips / 1e6:.1f} million trips" in labels
+        for name, count in (("app", app), ("others", others)):
+            [bar] = root.findall(f".//svg:rect[@id='{name}-{year}']", ns)
+            assert int(bar.attrib["data-trips"]) == count
+            assert f"{count / 1e6:.1f} million" in labels
+            scales.add(round(float(bar.attrib["width"]) / count * 1e6, 1))
+    assert len(scales) == 1
 
 
 @pytest.mark.parametrize("directory", ["data", "artifacts/schema-pilot", "artifacts/midtown-2026"])
