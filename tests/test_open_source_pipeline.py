@@ -69,7 +69,8 @@ def refresh(test_env, tmp_path):
         result = subprocess.run(
             ["spark-pipelines", "--remote", "local[2]", "run", "--spec", "spark-pipeline.yml"],
             cwd=folder,
-            env=os.environ | {"SPARK_CONF_DIR": str(folder / "conf")},
+            # SPARK_TESTING makes Spark Connect take a free port. Its default, 15002, may be in use.
+            env=os.environ | {"SPARK_CONF_DIR": str(folder / "conf"), "SPARK_TESTING": "1"},
             check=False,
             capture_output=True,
             encoding="utf-8",
