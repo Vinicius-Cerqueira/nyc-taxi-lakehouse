@@ -39,7 +39,7 @@ An [acceptance job](validation/check_acceptance.py) then compares every Gold row
 python -m pip install duckdb==1.5.5 && python -m analysis.app_trips
 ```
 
-**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, and no Databricks account.
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install. No Databricks account.
 
 ```bash
 python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
