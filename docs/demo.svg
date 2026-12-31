@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="678" viewBox="0 0 680 678" role="img" aria-labelledby="title desc">
+  <title id="title">Output of the demonstration</title>
+  <desc id="desc">Local Spark on synthetic files. A replay changes nothing. A correction takes March from US$ 40 to US$ 42, and a rollback takes it back to US$ 40. April stays at US$ 40. A file without VendorID is rejected, and the retained version recovers the table.</desc>
+  <rect width="680" height="678" rx="12" fill="#0e1e2c"/>
+  <circle cx="26" cy="24" r="6" fill="#ff7b72"/>
+  <circle cx="46" cy="24" r="6" fill="#ffcc4b"/>
+  <circle cx="66" cy="24" r="6" fill="#5be4c1"/>
+  <g font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="15">
+    <text xml:space="preserve" x="22" y="66" fill="#f7fafc" font-weight="700">Replay of the same files</text>
+    <text xml:space="preserve" x="40" y="87" fill="#ffcc4b">Gold    2023-01 US$ 20, 2023-02 US$ 5 (3 trips)</text>
+    <text xml:space="preserve" x="40" y="108" fill="#c1ceda">Silver  2023-01@770d309a, 2023-02@c3400985</text>
+    <text xml:space="preserve" x="40" y="129" fill="#c1ceda">Bronze  2023-01@770d309a, 2023-02@c3400985</text>
+    <text xml:space="preserve" x="22" y="171" fill="#f7fafc" font-weight="700">1. Initial load</text>
+    <text xml:space="preserve" x="40" y="192" fill="#ffcc4b">Gold    2023-03 US$ 40, 2023-04 US$ 40 (3 trips)</text>
+    <text xml:space="preserve" x="40" y="213" fill="#c1ceda">Silver  2023-03@1574b784, 2023-04@ae4f855a</text>
+    <text xml:space="preserve" x="40" y="234" fill="#c1ceda">Bronze  2023-03@1574b784, 2023-04@ae4f855a</text>
+    <text xml:space="preserve" x="22" y="276" fill="#f7fafc" font-weight="700">2. Approved correction, US$ 10 to US$ 12</text>
+    <text xml:space="preserve" x="40" y="297" fill="#ffcc4b">Gold    2023-03 US$ 42, 2023-04 US$ 40 (3 trips)</text>
+    <text xml:space="preserve" x="40" y="318" fill="#c1ceda">Silver  2023-03@1574b784, 2023-04@abfb55c5</text>
+    <text xml:space="preserve" x="40" y="339" fill="#c1ceda">Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a</text>
+    <text xml:space="preserve" x="22" y="381" fill="#f7fafc" font-weight="700">3. Rollback to the retained version</text>
+    <text xml:space="preserve" x="40" y="402" fill="#ffcc4b">Gold    2023-03 US$ 40, 2023-04 US$ 40 (3 trips)</text>
+    <text xml:space="preserve" x="40" y="423" fill="#c1ceda">Silver  2023-03@1574b784, 2023-04@ae4f855a</text>
+    <text xml:space="preserve" x="40" y="444" fill="#c1ceda">Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a</text>
+    <text xml:space="preserve" x="22" y="486" fill="#f7fafc" font-weight="700">Incompatible version</text>
+    <text xml:space="preserve" x="40" y="507" fill="#ff7b72">yellow_tripdata_2023-04.parquet: missing required column: VendorID</text>
+    <text xml:space="preserve" x="22" y="549" fill="#f7fafc" font-weight="700">Recovery from the retained version</text>
+    <text xml:space="preserve" x="40" y="570" fill="#ffcc4b">Gold    2023-04 US$ 40 (1 trip)</text>
+    <text xml:space="preserve" x="40" y="591" fill="#c1ceda">Silver  2023-04@7b8487b8</text>
+    <text xml:space="preserve" x="40" y="612" fill="#c1ceda">Bronze  2023-04@7b8487b8</text>
+    <text xml:space="preserve" x="22" y="654" fill="#5be4c1" font-weight="700">3 passed, 16 deselected in 74.63s (0:01:14)</text>
+  </g>
+</svg>

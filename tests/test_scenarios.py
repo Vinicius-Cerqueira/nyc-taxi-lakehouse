@@ -7,8 +7,10 @@ run unchanged on the same results, with a simulated event log."""
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import math
+import re
 import shutil
 import time
 from dataclasses import dataclass, replace
@@ -157,12 +159,22 @@ def both_refuse(accept, report):
 
 
 def show(step: str, run: LocalRun, cfg) -> None:
-    """Print one step of the demonstration. Run pytest with -s to see it."""
+    """Print one step of the demonstration. Run pytest with -s to see it.
+
+    docs/demo.svg shows this output, so a line that is not there fails the test. File hashes may differ."""
     totals = ", ".join(f"{month} US$ {total.normalize():f}" for month, total in monthly_totals(run.gold, cfg).items())
-    print(f"\n{step}\n  Gold:   {run.gold.count()} trips, {totals}")
-    for layer, df in (("Bronze", run.bronze), ("Silver", run.silver)):
-        rows = df.groupBy("source_file", "sha256").count().orderBy("source_file", "sha256").collect()
-        print(f"  {layer}: " + "; ".join(f"{r[0][-15:-8]} file {r[1][:8]} ({r[2]} rows)" for r in rows))
+    trips = run.gold.count()
+    lines = [step, f"  Gold    {totals} ({trips} trip{'s' if trips != 1 else ''})"]
+    for layer, df in (("Silver", run.silver), ("Bronze", run.bronze)):
+        files = df.select("source_file", "sha256").distinct().orderBy("source_file", "sha256").collect()
+        lines.append(f"  {layer}  " + ", ".join(f"{name[-15:-8]}@{sha[:8]}" for name, sha in files))
+    print("", *lines, sep="\n")
+
+    def without_hashes(text: str) -> str:
+        return re.sub(r"@[0-9a-f]{8}", "@", text)
+
+    image = without_hashes(html.unescape((ROOT / "docs/demo.svg").read_text(encoding="utf-8")))
+    assert [line for line in lines if f">{without_hashes(line).strip()}<" not in image] == []
 
 
 def versions(df: DataFrame, file_name: str) -> set[str]:

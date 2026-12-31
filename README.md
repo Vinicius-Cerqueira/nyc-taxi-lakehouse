@@ -39,11 +39,13 @@ An [acceptance job](validation/check_acceptance.py) then compares every Gold row
 python -m pip install duckdb==1.5.5 && python -m analysis.app_trips
 ```
 
-**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It needs Linux or WSL and Java 21, and no Databricks account.
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, and no Databricks account.
 
 ```bash
 python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
 ```
+
+[![Output of the demonstration. The March total goes from US$ 40 to US$ 42 after the correction and back to US$ 40 after the rollback. A file without VendorID is rejected.](docs/demo.svg)](docs/demo.md)
 
 [What the demonstration shows](docs/demo.md) · [Reproduce the published answers](analysis/answers.md#reproduce-these-results) · [Deploy to Databricks](docs/operations.md#run-on-databricks)
 
