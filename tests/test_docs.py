@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "analysis").glob("*.md"))]
+PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")), *sorted((ROOT / "analysis").glob("*.md"))]
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 DEFINITION = re.compile(r"(?:def|class) |[A-Z_]+ = |-- name: ")
 NUMBER = re.compile(r"\d[\d,]*\.\d+%?|\d{1,3}(?:,\d{3})+")
