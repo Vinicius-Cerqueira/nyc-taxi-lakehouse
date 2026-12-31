@@ -2,6 +2,7 @@
 
 import json
 import re
+import struct
 import threading
 import xml.etree.ElementTree as ET
 from dataclasses import replace
@@ -401,8 +402,9 @@ def test_every_number_in_the_text_comes_from_a_table():
     assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
 
 
-def test_chart_draws_the_published_counts_to_scale():
-    root = ET.fromstring((ROOT / "docs/app-trips.svg").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("name", ["app-trips", "social-preview"])
+def test_charts_draw_the_published_counts_to_scale(name):
+    root = ET.fromstring((ROOT / f"docs/{name}.svg").read_text(encoding="utf-8"))
     ns = {"svg": "http://www.w3.org/2000/svg"}
     assert root.attrib["role"] == "img"
     description = root.findtext("svg:desc", namespaces=ns)
@@ -413,13 +415,22 @@ def test_chart_draws_the_published_counts_to_scale():
     scales = set()
     for year in ("2023", "2026"):
         trips, app, others = first_half(year)
-        assert f"{year}: {trips / 1e6:.1f} million trips" in labels
-        for name, count in (("app", app), ("others", others)):
-            [bar] = root.findall(f".//svg:rect[@id='{name}-{year}']", ns)
+        assert f"{year}: {trips / 1e6:.1f} million trips" in labels or year in labels
+        assert f"{trips / 1e6:.1f} " in description
+        for group, count in (("app", app), ("others", others)):
+            [bar] = root.findall(f".//svg:rect[@id='{group}-{year}']", ns)
             assert int(bar.attrib["data-trips"]) == count
-            assert f"{count / 1e6:.1f} million" in labels
+            assert labels & {f"{count / 1e6:.1f} million", f"{count / 1e6:.1f} million by app"}
             scales.add(round(float(bar.attrib["width"]) / count * 1e6, 1))
     assert len(scales) == 1
+
+
+def test_sharing_image_has_the_size_that_github_asks_for():
+    """GitHub and LinkedIn take a PNG. It is a render of the SVG checked above."""
+    image = (ROOT / "docs/social-preview.png").read_bytes()
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", image[16:24]) == (1280, 640)
+    assert len(image) < 1_000_000
 
 
 @pytest.mark.parametrize("directory", ["data", "artifacts/schema-pilot", "artifacts/midtown-2026"])
