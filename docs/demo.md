@@ -8,19 +8,25 @@ The amounts below are **synthetic**. They are small enough to check by hand and 
 
 ## Run it
 
-Prepare the environment once. Use Linux or WSL with Python 3.12, Java 21 and `JAVA_HOME` set. The first Spark run downloads the Delta libraries from Maven.
+Prepare the environment once. Use Linux or WSL with Python 3.12, Java 21 and `JAVA_HOME` set.
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-Then run the demonstration. It needs no Databricks account and no TLC file. It took 24 seconds on the review machine with the libraries cached.
+This downloads about 530 MB, mostly Spark. The first Spark run adds 85 MB of Delta libraries from Maven.
+
+Then run the demonstration. It needs no Databricks account and no TLC file. With everything downloaded, it took 75 seconds on a computer with 4 cores.
 
 ```bash
 python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
 ```
 
 `-s` prints each step. `2>/dev/null` hides the Spark log, so remove it to investigate a failure.
+
+![Output of the demonstration. The March total goes from US$ 40 to US$ 42 after the correction and back to US$ 40 after the rollback. A file without VendorID is rejected.](demo.svg)
+
+Each file version appears as its month and the start of its SHA-256.
 
 ## 1. Initial load
 
@@ -40,9 +46,9 @@ The charge of the 23:00 trip changes from US$ 10 to US$ 12 in the April file. Af
 
 ```text
 2. Approved correction, US$ 10 to US$ 12
-  Gold:   3 trips, 2023-03 US$ 42, 2023-04 US$ 40
-  Bronze: 2023-03 file 1574b784 (1 rows); 2023-04 file abfb55c5 (2 rows); 2023-04 file ae4f855a (2 rows)
-  Silver: 2023-03 file 1574b784 (1 rows); 2023-04 file abfb55c5 (2 rows)
+  Gold    2023-03 US$ 42, 2023-04 US$ 40 (3 trips)
+  Silver  2023-03@1574b784, 2023-04@abfb55c5
+  Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a
 ```
 
 Bronze keeps both April versions. Silver reads the approved one.
@@ -67,4 +73,4 @@ Restoring the earlier manifest entry with the retained copy rebuilds the previou
 
 ## What this does not show
 
-File reads replace Auto Loader, and each run builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline. They skip locally and have not run on this version of the code.
+File reads replace Auto Loader, and each step builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline. They skip locally and have not run on this version of the code.
