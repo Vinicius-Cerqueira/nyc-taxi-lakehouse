@@ -265,7 +265,7 @@ FROM collisions;
 ## Reproduce locally
 
 1. Use the [local runner](answers.md#reproduce-these-results) to download and verify the five Parquets, or place the files from the [manifest URLs](../config/manifest.json) in `data/` with their original names. Git ignores this directory.
-2. Run `duckdb` from the project root. The queries were verified with DuckDB 1.5.6 and require no Databricks workspace.
+2. Run `duckdb` from the project root. The queries were verified with DuckDB 1.5.5 and require no Databricks workspace.
 3. Run the setup below once, then run the SQL sections above in the same session. The [source check](#1-source-profile) should return five inputs, five matches and 264,426,470 bytes for this snapshot.
 
 ```sql
