@@ -53,18 +53,23 @@ class LocalRun:
 
 
 def run_locally(spark, cfg) -> LocalRun:
-    """Stage the approved files, then build each layer as src/sdp/pipeline.py does."""
+    """Stage the approved files, then build and store each layer as a pipeline update does."""
+
+    def store(layer: DataFrame) -> DataFrame:
+        # Without this, every later query would compute all the layers below it again.
+        return spark.createDataFrame(layer.collect(), layer.schema)
+
     stage_approved_files(spark, cfg)
     batches = expected_batches(cfg, load_manifest(cfg.manifest))
     frames = [
         normalize_stream(spark.read.parquet(version.path), version.file_name, version.sha256)
         for version in staged_versions(cfg)
     ]
-    bronze = reduce(DataFrame.unionByName, frames)
-    silver = build_silver(bronze, approved_versions(batches), cfg)
-    validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
+    bronze = store(reduce(DataFrame.unionByName, frames))
+    silver = store(build_silver(bronze, approved_versions(batches), cfg))
+    validation = store(validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg))
     released = publication_gate(validation)
-    gold, gold_monthly = build_gold(silver, released), build_monthly_trips(silver, released)
+    gold, gold_monthly = store(build_gold(silver, released)), store(build_monthly_trips(silver, released))
     return LocalRun(bronze, silver, validation, gold, gold_monthly)
 
 
@@ -91,9 +96,7 @@ def publish(spark, test_env, event_log):
 
     def create(cfg, run: LocalRun, refreshed: int = REFRESHED) -> str:
         for layer, view in views.items():
-            # A completed update leaves stored rows. Every check would otherwise recompute all the layers.
-            result = getattr(run, layer)
-            spark.createDataFrame(result.collect(), result.schema).createOrReplaceTempView(view)
+            getattr(run, layer).createOrReplaceTempView(view)
         flows = [("run", refreshed, "INFO", "flow_progress", None, v, "COMPLETED") for v in views.values()]
         log = event_log(*flows, ("run", refreshed, "INFO", "update_progress", "COMPLETED", None, None))
         return write_config(test_env, replace(cfg, **names, publications=log))
