@@ -50,14 +50,77 @@ def test_missing_month_fails_staging(april):
     assert len(staged_versions(cfg)) == 1  # A March pickup in April cannot replace the March file.
 
 
-def test_incomplete_download_leaves_no_version(april, truncate_download):
+def test_incomplete_download_leaves_no_version(april, truncate_download, retry_waits):
     env, path = april
     cfg = env.config("2023-04-01", "2023-05-01")
     truncate_download(path)
     with pytest.raises(OSError, match="Incomplete download"):
         landing.stage_approved_files(None, cfg)
+    assert retry_waits == list(landing.RETRY_WAITS)
     assert not staged_versions(cfg)
     assert not list((Path(cfg.landing) / "_tmp").iterdir())
+
+
+@pytest.fixture
+def fail_downloads(monkeypatch):
+    """Make the next downloads fail with the given errors, then let the real ones through."""
+    original, attempts = urllib.request.urlopen, []
+
+    def install(*errors):
+        pending = list(errors)
+
+        def open_url(*args, **kwargs):
+            attempts.append(args)
+            if pending:
+                raise pending.pop(0)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(urllib.request, "urlopen", open_url)
+        return attempts
+
+    return install
+
+
+def http_error(status):
+    return urllib.error.HTTPError("url", status, "", None, None)
+
+
+def test_passing_failure_is_retried_after_growing_waits(april, fail_downloads, retry_waits):
+    env, _ = april
+    attempts = fail_downloads(ConnectionResetError("reset"), http_error(503), TimeoutError("timed out"))
+    [staged] = landing.stage_approved_files(None, env.config("2023-04-01", "2023-05-01"))
+    assert staged.file_rows == 1
+    assert len(attempts) == 4
+    assert retry_waits == list(landing.RETRY_WAITS) == sorted(set(landing.RETRY_WAITS))
+
+
+def test_retries_stop_and_name_the_source(april, fail_downloads):
+    env, _ = april
+    attempts = fail_downloads(*[http_error(503)] * 9)
+    with pytest.raises(PublicationBlocked, match="unavailable at the source.*503"):
+        landing.stage_approved_files(None, env.config("2023-04-01", "2023-05-01"))
+    assert len(attempts) == 1 + len(landing.RETRY_WAITS)
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_missing_file_is_not_retried(april, fail_downloads, retry_waits, status):
+    env, _ = april
+    attempts = fail_downloads(*[http_error(status)] * 9)
+    with pytest.raises(PublicationBlocked, match=f"unavailable at the source.*{status}"):
+        landing.stage_approved_files(None, env.config("2023-04-01", "2023-05-01"))
+    assert len(attempts) == 1 and retry_waits == []
+
+
+def test_changed_file_is_never_downloaded_again(april, fail_downloads, monkeypatch, retry_waits):
+    """Another hash means another file. A second download could only hide the change."""
+    env, _ = april
+    cfg = env.config("2023-04-01", "2023-05-01")
+    env.source("2023-04", [trip("2023-03-31 23:59:00", 12.0)])
+    monkeypatch.setattr(landing, "record_rejections", lambda *args: None)
+    attempts = fail_downloads()
+    with pytest.raises(PublicationBlocked, match="differs from approved"):
+        landing.stage_approved_files(None, cfg)
+    assert len(attempts) == 1 and retry_waits == []
 
 
 @pytest.mark.parametrize(
