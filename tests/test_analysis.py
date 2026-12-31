@@ -10,10 +10,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-import report
-from answers import require_period
-from run_analysis import coverage_notes, cross_check, run_queries, utc
 
+from analysis import report
+from analysis.answers import require_period
+from analysis.run_analysis import coverage_notes, cross_check, run_queries, utc
 from sdp.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]

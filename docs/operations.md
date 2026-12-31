@@ -48,7 +48,7 @@ Run `sdp_workflow` a second time with identical inputs, then rerun `sdp_checks` 
 - **Did the replay append to Bronze?** Flow metrics and Bronze history answer this. If either is unavailable, or only one update qualifies, the check is listed under `inconclusive`. The job still succeeds, so read that list before claiming idempotency.
 - **Is Gold right for the approved files?** Every row of `gold_trips` is compared with the approved Parquets, including repeated rows and nulls. `gold_monthly_trips` is compared with a recount of the same files. Matching flow names cannot answer this, because approving B and then restoring A leaves both flows in place.
 
-The [fingerprint](../src/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from src.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
+The [fingerprint](../src/sdp/identity.py) identifies Python, SQL, configuration and bundle files. From the repository root, run `python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`. It excludes the input bytes, dependency environment and live table contents.
 
 ## Diagnose a failed refresh
 
@@ -79,7 +79,7 @@ The table above assumes that Gold keeps its previous rows after a failed refresh
 
 For an expected source correction, record the reason, compare the Parquet schema and totals, then review the new size and hash together. Keep the old version in landing. Two approved files with the same hash are refused, because a copied entry would double one month and still pass every count.
 
-The fixed [reference values](../validation/acceptance.py) belong to the five original files. On those files, a mismatch is evidence to investigate. After a correction, `sdp_checks` lists the values under `inconclusive` next to the observed ones, and the comparison of every Gold row with the approved files decides. To use fixed values again, recompute them with the [exploration SQL](../analysis/exploration.md) and replace them together with their file versions.
+The fixed [reference values](../validation/reference.py) belong to the five original files. On those files, a mismatch is evidence to investigate. After a correction, `sdp_checks` lists the values under `inconclusive` next to the observed ones, and the comparison of every Gold row with the approved files decides. To use fixed values again, recompute them with the [exploration SQL](../analysis/exploration.md) and replace them together with their file versions.
 
 If the new version is wrong, restore the previous size and hash in the manifest. The source probably still serves the new bytes, so also add `"use_retained_copy": true` to that entry:
 

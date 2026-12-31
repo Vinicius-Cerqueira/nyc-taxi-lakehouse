@@ -14,18 +14,19 @@ from tempfile import TemporaryDirectory
 
 import pyarrow.parquet as pq
 import pytest
-from acceptance import REFERENCE, multiset_difference, source_monthly_trips, source_trips
 from pyspark.sql import DataFrame
-from report import render_answers
-from run_analysis import analyze
 
-import landing
+from analysis.report import render_answers
+from analysis.run_analysis import analyze
+from sdp import landing
 from sdp.bronze import normalize_stream
 from sdp.config import approved_files, load_config, load_manifest
 from sdp.gold import build_gold, build_monthly_trips
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import ExpectedBatch, approved_versions
+from validation.acceptance import multiset_difference, source_monthly_trips, source_trips
+from validation.reference import REFERENCE
 
 ROOT = Path(__file__).resolve().parents[1]
 needs_tlc_files = pytest.mark.skipif(

@@ -9,9 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import runpy
 import shutil
-import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import date
@@ -19,23 +17,28 @@ from decimal import Decimal
 from functools import reduce
 from pathlib import Path
 
-import acceptance
 import pyarrow.parquet as pq
 import pytest
-import run_analysis
-from acceptance import count_outside_window, multiset_difference, source_monthly_trips, source_trips
-from answers import monthly_average, monthly_totals, passengers_by_hour
 from conftest import trip
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from landing import stage_approved_files, version_path
+from analysis import run_analysis
+from analysis.answers import monthly_average, monthly_totals, passengers_by_hour
 from sdp.bronze import normalize_stream
 from sdp.config import PublicationBlocked, approved_files, load_manifest
 from sdp.gold import build_gold, build_monthly_trips
+from sdp.landing import stage_approved_files, version_path
 from sdp.quality import expected_batches_df, publication_gate, validate_batches
 from sdp.silver import build_silver
 from sdp.versions import approved_versions, expected_batches, staged_versions
+from validation import acceptance, check_acceptance, reference
+from validation.acceptance import (
+    count_outside_window,
+    multiset_difference,
+    source_monthly_trips,
+    source_trips,
+)
 
 pytestmark = pytest.mark.spark
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,17 +110,15 @@ def publish(spark, test_env, event_log):
 
 
 @pytest.fixture
-def accept(test_env, monkeypatch):
-    """Run the acceptance script and return its JSON, which must exist even when the job fails."""
-    script, output = ROOT / "validation" / "check_acceptance.py", test_env.base / "acceptance.json"
+def accept(test_env):
+    """Run the acceptance job and return its JSON, which must exist even when the job fails."""
+    output = test_env.base / "acceptance.json"
 
     def run(config: str) -> dict:
         output.unlink(missing_ok=True)
-        argv = [str(script), "--root", str(ROOT), "--config", config, "--output", str(output)]
-        monkeypatch.setattr(sys, "argv", argv)
         message = ""
         try:
-            runpy.run_path(str(script), run_name="__main__")
+            check_acceptance.main(["--root", str(ROOT), "--config", config, "--output", str(output)])
         except SystemExit as error:
             message = str(error)
         result = json.loads(output.read_text(encoding="utf-8"))
@@ -521,7 +522,7 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     test_env.source("2023-05", may)
     test_env.write_manifest(files)
     monkeypatch.setattr(
-        acceptance, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
+        reference, "REFERENCE_VERSIONS", dict(approved_files(cfg, load_manifest(cfg.manifest)))
     )
     by_hand = {
         "file_rows": 7,

@@ -258,7 +258,7 @@ FROM collisions;
 
 | Where | Decision | Evidence to check |
 |:--|:--|:--|
-| [Landing](../src/landing.py#L95) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
+| [Landing](../src/sdp/landing.py#L95) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
 | [Silver](../src/sdp/silver.py) | Validate integer conversions and assign trips by local pickup time. | [File versus pickup month](../validation/check_acceptance.py) |
 | [Gold](../src/sdp/pipeline.py) and [analysis](answers.sql) | Preserve the five consumer fields. Apply exclusions separately for each metric. | [Monthly totals and 24 hourly means](answers.md) |
 

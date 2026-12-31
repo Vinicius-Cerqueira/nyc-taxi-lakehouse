@@ -11,7 +11,7 @@ from conftest import TestEnvironment as Environment
 from conftest import trip
 from pyspark.sql import types as T
 
-import landing
+from sdp import landing
 from sdp.bronze import BRONZE_COLUMNS, RESCUED_COLUMN, plan_bronze_casts
 from sdp.config import PublicationBlocked, load_manifest
 from sdp.versions import staged_versions

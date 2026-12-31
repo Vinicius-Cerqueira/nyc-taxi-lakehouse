@@ -80,7 +80,7 @@ def download_with_checksum(url: str, destination: Path, timeout: int = 300) -> t
 def download_with_retries(url: str, destination: Path) -> tuple[int, str]:
     """Repeat a transfer that failed. The caller judges a complete file by its hash, only once.
 
-    TLC answers 403 or 404 for a month it has not published, so those two are final."""
+    TLC answers 403 for a month it has not published, so a missing file is final."""
     for wait in RETRY_WAITS:
         try:
             return download_with_checksum(url, destination)

@@ -29,7 +29,7 @@ ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 def retry_waits(monkeypatch):
     """Record the waits between download attempts instead of spending them."""
     waits = []
-    monkeypatch.setattr("landing.sleep", waits.append)
+    monkeypatch.setattr("sdp.landing.sleep", waits.append)
     return waits
 
 

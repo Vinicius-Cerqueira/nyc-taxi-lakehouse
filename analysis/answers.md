@@ -121,10 +121,10 @@ For the original five files, the [acceptance checks](../validation/check_accepta
 
 ## Reproduce these results
 
-From the project root, use a Python 3.12 virtual environment. The report requires only DuckDB.
+From the project root, use a Python 3.12 virtual environment. The first line installs this project and DuckDB, without Spark.
 
 ```bash
-python -m pip install duckdb==1.5.5
+python -m pip install -e .
 python -m analysis.reproduce
 python -m analysis.midtown reference
 ```

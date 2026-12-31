@@ -7,49 +7,26 @@ from __future__ import annotations
 
 import json
 import os
-from decimal import Decimal
+from functools import reduce
 from typing import Callable, Hashable, Sequence, TypeVar
 
+from pyspark.sql import functions as F
+
+from sdp.config import PublicationBlocked
+from sdp.silver import pickup_window
+from validation.reference import GOLD_CONTRACT, REFERENCE
+
 T = TypeVar("T")
-GOLD_CONTRACT = {
-    "VendorID": "bigint",
-    "passenger_count": "bigint",
-    "total_amount": "double",
-    "tpep_pickup_datetime": "timestamp_ntz",
-    "tpep_dropoff_datetime": "timestamp_ntz",
-}
-MONTHLY_CONTRACT = {
-    "pickup_month": "string",
-    "channel": "string",
-    "trips": "bigint",
-    "total_amount": "decimal(38,6)",
-    "trips_without_passenger_count": "bigint",
-}
-# Computed separately in DuckDB on exactly these five files.
-REFERENCE = {
-    "file_rows": 16_186_386,
-    "period_rows": 16_186_282,
-    "march_in_april_file": 41,
-    "period_in_other_month_file": 333,
-    "average_of_monthly_totals": Decimal("90120269.65"),
-    "may_trips": 3_513_645,
-    "may_eligible": 3_352_124,
-    "may_coverage_pct": Decimal("95.40"),
-    "flex_fare_trips": 428_665,
-    "trips_without_passenger_count": 702_146,
-}
-REFERENCE_VERSIONS = {
-    "yellow_tripdata_2023-01.parquet": "32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572",
-    "yellow_tripdata_2023-02.parquet": "4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a",
-    "yellow_tripdata_2023-03.parquet": "e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e",
-    "yellow_tripdata_2023-04.parquet": "95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6",
-    "yellow_tripdata_2023-05.parquet": "9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591",
-}
+
+
+class ChecksStopped(Exception):
+    """A check failed and the next ones would read the wrong rows. The JSON is still saved."""
 
 
 class AcceptanceReport:
     def __init__(self, **metadata_fields):
         self.result = {**metadata_fields, "criteria": [], "inconclusive": [], "details": {}}
+        self.same_versions = False  # True when the manifest approves the versions behind REFERENCE
 
     def check(self, name: str, reference, actual, matches: bool | None = None) -> bool:
         matches = (reference == actual) if matches is None else matches
@@ -59,9 +36,24 @@ class AcceptanceReport:
         print(f"[{'OK' if matches else 'MISMATCH'}] {name}: reference {reference} | observed {actual}")
         return bool(matches)
 
-    def check_reference(self, name: str, reference, actual, same_versions: bool) -> None:
+    def require(self, name: str, reference, actual) -> None:
+        if not self.check(name, reference, actual):
+            raise ChecksStopped(name)
+
+    def guard(self, name: str, function: Callable, *inputs):
+        """Run a guard that also blocks the report job. If it blocks, keep its reasons and stop."""
+        result, reasons = None, []
+        try:
+            result = function(*inputs)
+        except PublicationBlocked as error:
+            reasons = error.reasons
+        self.require(name, [], reasons)
+        return result
+
+    def check_reference(self, name: str, key: str, actual) -> None:
         """An approved correction can change a total, so a fixed value says nothing about it."""
-        if same_versions:
+        reference = REFERENCE[key]
+        if self.same_versions:
             self.check(name, reference, actual)
         else:
             self.inconclusive(name, f"observed {actual}, but the reference {reference} is for other versions")
@@ -104,10 +96,6 @@ class AcceptanceReport:
 
 def count_outside_window(df, cfg) -> int:
     """Count missing pickups and timestamps outside [start, end)."""
-    from pyspark.sql import functions as F
-
-    from sdp.silver import pickup_window
-
     return df.where(~F.coalesce(pickup_window(cfg), F.lit(False))).count()
 
 
@@ -119,8 +107,6 @@ def source_trips(spark, paths: Sequence[str], cfg, columns: Sequence[str] = tupl
 
     This path uses no pipeline transformation and no cast. Spark widens the types when it unions
     the files and Gold, so a value truncated by the pipeline stays visible as a difference."""
-    from functools import reduce
-
     window = (
         f"tpep_pickup_datetime >= TIMESTAMP_NTZ '{cfg.start} 00:00:00' "
         f"AND tpep_pickup_datetime < TIMESTAMP_NTZ '{cfg.end} 00:00:00'"
@@ -151,8 +137,6 @@ def multiset_difference(expected, actual) -> dict:
     """Count row copies present on one side only. NULLs compare as equal.
 
     One aggregation over signed copies needs a single shuffle, unlike EXCEPT ALL in both directions."""
-    from pyspark.sql import functions as F
-
     signed = expected.withColumn("copies", F.lit(1)).unionByName(actual.withColumn("copies", F.lit(-1)))
     different = signed.groupBy(*expected.columns).agg(F.sum("copies").alias("copies")).where("copies != 0")
     totals = different.agg(

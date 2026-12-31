@@ -1,6 +1,6 @@
 """Compare the code fingerprint with a known sha256sum result from the same sample files."""
 
-from identity import code_identity, source_files
+from sdp.identity import code_identity, source_files
 
 
 def test_code_identity_matches_sha256sum(tmp_path):
