@@ -2,7 +2,7 @@
 
 [Architecture](../README.md#architecture) · [Operations](operations.md) · [Pipeline](../src/sdp/pipeline.py)
 
-The first change is a read-time check of SDP update health. The next experiments use that signal to measure one change at a time. Keep the current pipeline as a control until each candidate passes the same correctness checks.
+The first change is a read-time check of SDP update health. The next experiments use that signal to measure one change at a time. Keep the current pipeline as a control until each candidate passes the same correctness checks. The [open-source pipeline test](operations.md#local-tests) can run a candidate graph before it reaches Databricks. It says nothing about incremental refreshes, Auto Loader or cost.
 
 ## 1. Observability · implemented locally
 

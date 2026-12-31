@@ -42,3 +42,19 @@ jobs:
           java-version: "21"
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q -rs -m spark
+
+  # The module that Databricks runs, on open-source declarative pipelines with Delta tables.
+  open-source-pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: python -m pip install -e ".[dev,pipelines]"
+      - run: python -m pytest -q -rs tests/test_open_source_pipeline.py

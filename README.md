@@ -51,7 +51,7 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 
 ## Limits
 
-- **This version has not run on Databricks.** A predecessor did, on December 18, 2026. Since then the layers, the pipeline module and the acceptance job have run in local Spark, with file reads in place of Auto Loader and a simulated event log. [What was checked, and when](docs/operations.md#validation-history).
+- **This version has not run on Databricks.** A predecessor did, on December 18, 2026. The same pipeline module now runs on open-source Spark, with Delta tables and streaming checkpoints, in [one test](tests/test_open_source_pipeline.py). A file stream replaces Auto Loader there. The acceptance and report jobs ran only on a simulated event log. [What was checked, and when](docs/operations.md#validation-history).
 - **The tables stop in May 2023.** Files from 2025 on have a new column, and [staging blocks them](docs/operations.md#reproduce-the-schema-change) until someone reviews the schema.
 - **No saving has been measured.** DuckDB would be enough for a static report. [When this pipeline earns its cost](docs/decisions.md#would-duckdb-be-enough).
 

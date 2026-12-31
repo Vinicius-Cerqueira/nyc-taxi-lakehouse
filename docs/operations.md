@@ -196,6 +196,7 @@ python -m pytest -q -rs tests/test_schema_pilot.py
 | Local review after the changes to staging, checks and report, December 29, 2026 | With the same harness and files, the acceptance script passed 23 criteria, including the 10 fixed references. After a simulated approved correction of US$ 2 to a March trip in the April file, those 10 became inconclusive and the other 13 passed. When one trip was then replaced with a copy of another, only the row comparison failed. |
 | [Schema and replay](#source-schema-and-replay), December 29, 2026 | Removing one column at a time from a synthetic file exposed 14 silent omissions in `30c2058`. Staging now rejects all 19 incomplete versions. The [five original files](../tests/test_sdp_snapshot.py) passed both initial staging and replay locally. Spark found no missing or extra trips in Gold, including duplicates. |
 | Second Gold table, December 31, 2026 | On the five real files, local Spark compared `gold_monthly_trips` with a recount of the source files and found no difference in its ten rows. DuckDB gave the same 428,665 Flex Fare trips and 702,146 trips without a usable passenger count. All six SQL/PySpark comparisons passed. |
+| Open-source pipeline, December 31, 2026 | The pipeline module ran on Spark 4.2.0 declarative pipelines with Delta 4.5.0 and synthetic files. Two refreshes published both Gold tables, and the second one loaded only the corrected April file. In that refresh the engine once started `batch_validation` before Silver was new. The flow failed and passed on its automatic retry. Auto Loader, serverless compute and the managed event log took no part. |
 | Deployment, December 31, 2026 | The Databricks CLI validated an earlier bundle with `--strict`. The current one, with two targets, was only checked against the JSON schema in the CLI repository and by [local tests](../tests/test_bundle.py). It still needs `databricks bundle validate` and the [run described above](#script-for-the-next-databricks-run). |
 
 Wall-clock timings from different jobs do not establish a cost advantage. No DBUs or currency amounts have been measured. The [experiment plan](experiments.md) defines comparable workloads.
@@ -224,3 +225,10 @@ python -m pytest -q tests/test_sdp_snapshot.py tests/test_monitoring.py
 ```
 
 These two files read Parquet directly and use a synthetic event log. Auto Loader and managed refreshes require Databricks. Review the test schema after managed runs because pipeline-owned tables can remain there.
+
+One test runs the [pipeline module](../src/sdp/pipeline.py) itself, on the [declarative pipelines of open-source Spark](https://spark.apache.org/docs/latest/declarative-pipelines-programming-guide.html). It refreshes Delta tables, corrects the April file and refreshes again. The streaming checkpoints must skip the files loaded before. A [small adapter](../tests/open_source_pipeline.py) supplies expectations and a file stream in place of Auto Loader. The test skips without this extra:
+
+```bash
+python -m pip install -e ".[dev,pipelines]"
+python -m pytest -q tests/test_open_source_pipeline.py
+```
