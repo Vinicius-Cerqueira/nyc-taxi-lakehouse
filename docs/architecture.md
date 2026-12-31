@@ -37,7 +37,7 @@ The `sdp_workflow` job has two tasks. [Python](../src/sdp/landing.py) downloads 
 | `total_amount` | `DECIMAL(38,6)` | Sum of the charges, each converted to `DECIMAL` before adding. |
 | `trips_without_passenger_count` | `BIGINT` | Trips whose `passenger_count` is `NULL` or zero. The occupancy metric leaves them out. |
 
-Identical rows are legitimate. After a failed refresh, we expect direct queries to return the last published Gold. This version still needs a Databricks run to confirm that behavior. Only the [acceptance](../validation/check_acceptance.py) and [report](../analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
+Identical rows are legitimate. After a failed refresh, direct queries still return the last published Gold. The [Databricks run of December 31, 2026](evidence/README.md) confirmed that behavior at commit `085234e`. Only the [acceptance](../validation/check_acceptance.py) and [report](../analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
 
 ## Code layout
 
