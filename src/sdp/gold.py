@@ -35,7 +35,9 @@ MONTHLY_COLUMNS = {
     "trips_recorded_twice": "BIGINT",
     "amount_recorded_twice": SUM_TYPE,
 }
-# TLC publishes no trip ID. Records that agree in all of these fields, in one file, are the same ride.
+# TLC publishes no trip ID, so the rides are an estimate. Records of one file that agree in all of these fields count
+# as one ride. With the file in the key, a correction cannot move the rides of another file. What the rule misses, and
+# how little other rules would change, is in analysis/ride_key.md.
 RIDE = [
     "source_file",
     "VendorID",
@@ -62,14 +64,14 @@ def build_gold(silver: DataFrame, gate: DataFrame) -> DataFrame:
 
 
 def build_monthly_trips(silver: DataFrame, gate: DataFrame) -> DataFrame:
-    """Count records and rides by pickup month and type of fare.
+    """Count trip records and estimated rides by pickup month and type of fare.
 
     payment_type 0 is Flex Fare, a price agreed before the trip. Most of those requests come from apps. A trip
     without a passenger count still counts as a trip. Only the occupancy columns leave it out, and a count of
     zero is as unusable as a missing one.
 
     A ride can have several records. A negative charge reverses an earlier one. Any other record after the first
-    is a ride recorded twice. Since July 2026 one provider sends some Flex Fare rides again as ordinary trips."""
+    is a probable duplicate. Since July 2026 one provider seems to send some Flex Fare rides again as ordinary trips."""
     flex_fare = F.coalesce(F.col("payment_type") == 0, F.lit(False))
     counted = F.col("passenger_count") > 0
     charge = F.col("total_amount").cast(SUM_TYPE)

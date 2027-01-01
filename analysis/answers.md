@@ -1,20 +1,39 @@
 # Yellow taxi trips, January 2023 to October 2026
 
-[Overview](../README.md) · [Flex Fare study](app_trips.md) · [SQL](answers.sql) · [Reproduce these results](#reproduce-these-results)
+[Overview](../README.md) · [Flex Fare study](app_trips.md) · [Other ways to count rides](ride_key.md) · [Green taxis](green.md) · [SQL](answers.sql) · [Reproduce these results](#reproduce-these-results)
 
-The report job writes both tables of this page from Gold, which holds 166,147,858 records of these 46 months and US$ 4.7 billion in charges. DuckDB computes the same tables from the public files, without any pipeline code.
+The report job writes these tables from Gold, which holds 166,147,858 trip records of these 46 months and US$ 4.7 billion in charges. DuckDB computes the same tables from the public files, without any pipeline code.
 
 ## Did yellow taxis grow?
 
-**It depends on what you count.** From January–October 2023 to January–October 2026, records rose 20.1%. A ride can have more than one record, such as a refund. With each ride counted once, the total rose 19.3%, and outside Flex Fare it fell 10.5%. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same files say that trips fell 8.3%.
+**It depends on what you count.** From January–October 2023 to January–October 2026, trip records rose 20.1%. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The estimated rides rose 19.3%, and outside Flex Fare they fell 10.5%. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same files say that trips fell 8.3%.
 
 | January–October | 2023 | 2024 | 2025 | 2026 | 2023 to 2026 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Records | 31,593,869 | 33,854,948 | 40,236,149 | 37,945,446 | **+20.1%** |
-| Rides, each counted once | 31,327,577 | 33,419,165 | 39,602,045 | 37,370,212 | **+19.3%** |
-| Rides outside Flex Fare | 30,330,899 | 30,043,939 | 30,200,374 | 27,154,467 | **−10.5%** |
+| Trip records | 31,593,869 | 33,854,948 | 40,236,149 | 37,945,446 | **+20.1%** |
+| Estimated rides | 31,327,577 | 33,419,165 | 39,602,045 | 37,370,212 | **+19.3%** |
+| Estimated rides outside Flex Fare | 30,330,899 | 30,043,939 | 30,200,374 | 27,154,467 | **−10.5%** |
 | Records with a passenger count above zero | 30,098,079 | 30,121,094 | 30,613,184 | 27,599,563 | **−8.3%** |
 | Passenger coverage | 95.27% | 88.97% | 76.08% | 72.73% | |
+
+**Why the filter changes the answer.** It keeps the first row of this table and drops the next two. A Flex Fare trip comes without a passenger count, and a provider sends zero when the driver enters nothing.
+
+| Passenger count, January–October | 2023 | 2026 | Change |
+| --- | ---: | ---: | ---: |
+| Above zero | 30,098,079 | 27,599,563 | −2,498,516 |
+| Zero or less | 499,112 | 114,052 | −385,060 |
+| Missing | 996,678 | 10,231,831 | +9,235,153 |
+| All trip records | 31,593,869 | 37,945,446 | **+6,351,577** |
+
+## What changed in the last year?
+
+**In the last year, estimated rides fell 5.6%.** From January–October 2025 to January–October 2026, Flex Fare rides rose 8.7% and the others fell 10.1%. These counts do not say why, or whether anyone moved from one to the other.
+
+| Estimated rides, January–October | 2025 | 2026 | Change | Change in % |
+| --- | ---: | ---: | ---: | ---: |
+| Flex Fare | 9,401,671 | 10,215,745 | +814,074 | +8.7% |
+| Other fares | 30,200,374 | 27,154,467 | −3,045,907 | −10.1% |
+| All | 39,602,045 | 37,370,212 | **−2,231,833** | **−5.6%** |
 
 ## Three changes that no schema check can see
 
@@ -24,7 +43,7 @@ The columns and their types stayed the same. What the values mean did not. The [
 | --- | --- | --- |
 | March 2024 | Passenger coverage fell below 90% for the first time. In October 2026 it is 69.4%, because Flex Fare trips never have a passenger count. | Dropping the rows without one turns growth into a fall. |
 | December 2025 | The average recorded charge of a Flex Fare trip went from US$ 15.03 to US$ 34.16 in one month. The other trips stayed between US$ 28.14 and US$ 30.22 from then on. | Flex Fare charges before and after are not comparable. The files do not say why. |
-| July 2026 | One provider sends some Flex Fare rides twice, the second time as an ordinary trip. | 387,200 rides and US$ 9.7 million count twice. [How they were found](app_trips.md#is-any-ride-counted-twice). |
+| July 2026 | One provider seems to send some Flex Fare rides twice, the second time as an ordinary trip. | 387,200 pairs of records look like one ride each. The second records hold US$ 9.7 million. [How they were found](app_trips.md#is-any-ride-counted-twice). |
 
 Two alarms also rang for something else. In January 2025 the average charge of a Flex Fare trip fell from US$ 27.56 to US$ 20.09. The number of these trips rose by two thirds in that month, so cheaper trips may explain it. And in September 2024, October 2024 and May 2026 some rides have a [repeated record](app_trips.md#is-any-ride-counted-twice) of the same type of fare.
 
@@ -32,7 +51,7 @@ Two alarms also rang for something else. In January 2025 the average charge of a
 
 A trip counts in its local pickup month, even when TLC delivered it in the file of another month. Late trips came up to 2 files after their month, so 2026-09 and 2026-10 can still change.
 
-| Pickup month | Records | Rides | Flex Fare | Charges (US$ million) | Per Flex Fare trip | Per other trip | Passenger coverage | From other files | Recorded twice |
+| Pickup month | Trip records | Estimated rides | Flex Fare | Charges (US$ million) | Per Flex Fare trip | Per other trip | Passenger coverage | From other files | Probable duplicates |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2023-01 | 3,066,731 | 3,044,745 | 2.3% | 82.9 | 29.13 | 26.97 | 96.0% | 13 | 0 |
 | 2023-02 | 2,914,003 | 2,892,182 | 2.6% | 78.4 | 28.05 | 26.87 | 95.7% | 103 | 2 |
@@ -83,10 +102,17 @@ A trip counts in its local pickup month, even when TLC delivered it in the file 
 
 ## How to read these numbers
 
-- **A record is one row of the files, and a ride can have several.** TLC publishes no trip ID. Records with the same provider, times, zones and distance in one file are one ride. Most of the others are refunds. "Recorded twice" counts the ones that are not.
-- **Flex Fare is a price agreed before the trip.** Most of these requests come from apps. "Outside Flex Fare" can still include metered trips that someone requested in an app.
+- **A trip record is one row of the files. The rides are an estimate.** TLC publishes no trip ID, so records with the same provider, times, zones and distance in one file count as one ride. Most of the others are refunds. "Probable duplicates" counts the ones that are not. [Four other rules](ride_key.md) leave the direction of every change as it is.
+- **Flex Fare is a price agreed before the trip, and not a channel.** Most of these requests come from apps. A metered trip that someone requested in an app is outside Flex Fare.
 - **Coverage is the share of records with a passenger count above zero.** Zero is what a provider sends when the driver enters nothing. [Dropping only the missing counts](app_trips.md#what-this-does-to-a-pipeline) gives a slightly larger fall.
 - **Charges are `total_amount`,** including negative values and without cash tips, as the [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines it.
+
+## What these numbers do not show
+
+- **Who changed from one fare to the other.** No field identifies a rider. Flex Fare rose while the other fares fell, and the files say nothing more.
+- **Why.** The files record trips that happened. They have no request that failed, no price that was refused and no driver who stayed home.
+- **What anyone earned.** `total_amount` adds taxes, tolls and surcharges to the fare, subtracts refunds and leaves out cash tips.
+- **A passenger who paid twice.** A probable duplicate is two records. The files do not show two payments, and do not say which total is right.
 
 ## Reproduce these results
 

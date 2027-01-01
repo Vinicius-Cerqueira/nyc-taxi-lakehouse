@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
   <title id="title">NYC Taxi Lakehouse</title>
-  <desc id="desc">A lakehouse with 166 million New York taxi records from 47 files in 4 schemas, on Databricks with Spark Declarative Pipelines, Auto Loader and Delta Lake. 387,200 rides are recorded twice in the public files.</desc>
+  <desc id="desc">A lakehouse with 166 million New York taxi records from 47 files in 4 schemas, on Databricks with Spark Declarative Pipelines, Auto Loader and Delta Lake. 387,200 rides have a probable duplicate in the public files.</desc>
   <rect width="1280" height="640" fill="#0e1e2c"/>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="72" y="138" font-size="96" font-weight="700" fill="#f7fafc">NYC Taxi Lakehouse</text>
@@ -13,7 +13,7 @@
     <text x="530" y="452" font-size="32" font-weight="400" fill="#c1ceda">in 4 schemas. Any one</text>
     <text x="530" y="494" font-size="32" font-weight="400" fill="#c1ceda">can be rolled back</text>
     <text x="900" y="392" font-size="76" font-weight="700" fill="#c98500">387,200</text>
-    <text x="902" y="452" font-size="32" font-weight="400" fill="#c1ceda">rides recorded twice,</text>
+    <text x="902" y="452" font-size="32" font-weight="400" fill="#c1ceda">probable duplicates</text>
     <text x="902" y="494" font-size="32" font-weight="400" fill="#c1ceda">in the public files</text>
     <text x="72" y="588" font-size="32" font-weight="600" fill="#f7fafc">Every New York yellow taxi trip since January 2023</text>
   </g>

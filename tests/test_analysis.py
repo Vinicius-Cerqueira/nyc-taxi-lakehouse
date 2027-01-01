@@ -59,7 +59,7 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
     page = report.render(results, report.check_results(results))
     assert "| 2023-01 | 2 | 1 | 50.0% | 0.0 | 0.20 | 10.10 | 50.0% | 1 | 1 |" in page
     assert "| 2023-02 | 1 | 1 | 0.0% | 0.0 | no trips | -5.00 | 0.0% | 0 | 0 |" in page
-    assert "\n".join(page).count("[OK]") == 2 and "2023-03" not in "\n".join(page)
+    assert "\n".join(page).count("[OK]") == 3 and "2023-03" not in "\n".join(page)
 
 
 def test_low_passenger_coverage_names_the_first_month_and_the_worst():
@@ -94,7 +94,7 @@ def test_a_jump_in_the_average_charge_names_the_fare_and_both_values():
     assert report.charge_note([month("2023-01", 9, 9), months[0]], 0.25) != []  # Only one fare has an average.
 
 
-def test_rides_recorded_twice_are_reported_above_a_share_of_the_month():
+def test_probable_duplicates_are_reported_above_a_share_of_the_month():
     """One provider sends some Flex Fare rides twice since July 13, 2026. Nothing else in the files says so."""
     months = [
         month("2026-06", 1_000_000, 700_000, recorded_twice=1000, amount_recorded_twice=Decimal("9")),  # The limit
@@ -102,7 +102,8 @@ def test_rides_recorded_twice_are_reported_above_a_share_of_the_month():
         month("2026-08", 3_336_716, 2_408_057, recorded_twice=86_858, amount_recorded_twice=Decimal("2147386.22")),
     ]
     [note] = report.twice_note(months, CFG.max_recorded_twice)
-    assert "145,238 records with US$ 3,605,139.62 repeat a ride, in 2026-07, 2026-08." in note
+    assert note.startswith("- **Probable duplicate records**: 145,238 records with US$ 3,605,139.62 seem to repeat a ride")
+    assert "in 2026-07, 2026-08." in note
     assert "The highest share is 2.6%, in 2026-08" in note
     assert report.twice_note(months[:1], CFG.max_recorded_twice) == []
 
@@ -110,6 +111,80 @@ def test_rides_recorded_twice_are_reported_above_a_share_of_the_month():
 def test_late_trips_keep_the_last_two_months_open():
     page = "\n".join(report.render_answers({"same_months": [], "months": [month(f"2023-0{m}", 9, 9) for m in range(1, 6)]}))
     assert "so 2023-04 and 2023-05 can still change" in page
+
+
+def answers(rides: dict[str, tuple[int, int]], recount=()) -> list[str]:
+    """Render the page for January to March of these years, given their Flex Fare and other rides."""
+    years = [
+        {"year": name, "trips": flex + other, "rides": flex + other, "flex_rides": flex, "other_rides": other}
+        | {"with_passenger_count": other}
+        for name, (flex, other) in rides.items()
+    ]
+    months = [month(f"{max(rides)}-0{number}", 9, 9) for number in (1, 2, 3)]
+    return report.render_answers({"same_months": years, "months": months, "recount": recount})
+
+
+def test_last_year_is_split_between_flex_fare_and_the_other_rides():
+    """Growth since the first year can hide a fall in the last one."""
+    page = answers({"2023": (10, 70), "2025": (40, 60), "2026": (50, 45)})
+    start = page.index("| Estimated rides, January–March | 2025 | 2026 | Change | Change in % |")
+    assert page[start + 2 : start + 5] == [
+        "| Flex Fare | 40 | 50 | +10 | +25.0% |",
+        "| Other fares | 60 | 45 | −15 | −25.0% |",
+        "| All | 100 | 95 | **−5** | **−5.0%** |",
+    ]
+    [text] = [line for line in page if line.startswith("**In the last year")]
+    assert "estimated rides fell 5.0%" in text and "Flex Fare rides rose 25.0% and the others fell 25.0%" in text
+    assert "From January–March 2025 to January–March 2026" in text
+
+
+def test_year_before_that_is_incomplete_is_not_replaced_by_an_older_one():
+    """The query leaves out a year without all the months. 2024 to 2026 would not be the last year."""
+    page = "\n".join(answers({"2023": (10, 70), "2024": (40, 60), "2026": (50, 45)}))
+    assert "Estimated rides, January–March" not in page
+    assert "There is no comparison with 2025, because not all of its months from January–March are here." in page
+
+
+def test_change_from_zero_has_no_percentage():
+    assert report.change(0, 5) == "n/a" and report.movement(0, 5) == "went from 0 to 5"
+    page = answers({"2025": (0, 60), "2026": (5, 60)})
+    assert "| Flex Fare | 0 | 5 | +5 | n/a |" in page
+    assert "| Other fares | 60 | 60 | +0 | +0.0% |" in page
+
+
+def test_rides_of_an_unknown_fare_type_fail_the_report():
+    """The change of the year is explained by two parts. A third one would leave the explanation short."""
+    good = {"year": "2026", "rides": 100, "flex_rides": 40, "other_rides": 60}
+    results = {"same_months": [good], "months": [month("2026-01", 9, 9)], "recount": [month("2026-01", 9, 9)]}
+    name = "Flex Fare and the other rides add up to all rides in every year"
+    assert report.check_results(results)[name] is True
+    assert report.check_results(results | {"same_months": [good | {"other_rides": 59}]})[name] is False
+
+
+def test_filter_on_the_passenger_count_is_explained_by_what_it_drops():
+    """The rows that the filter keeps fell. The ones without a count, which it drops, grew more."""
+
+    def counted(name, above, zero, missing):
+        return {"pickup_month": name, "trips": above + zero + missing, "with_passenger_count": above} | {
+            "zero_count": zero,
+            "missing_count": missing,
+        }
+
+    recount = [
+        counted("2023-01", 50, 6, 1),
+        counted("2023-03", 30, 2, 1),
+        counted("2023-04", 999, 999, 999),  # The last year does not have this month yet.
+        counted("2024-01", 999, 999, 999),
+        counted("2026-02", 72, 1, 30),
+    ]
+    page = answers({"2023": (2, 88), "2024": (9, 99), "2026": (30, 73)}, recount)
+    start = page.index("| Passenger count, January–March | 2023 | 2026 | Change |")
+    assert page[start + 2 : start + 6] == [
+        "| Above zero | 80 | 72 | −8 |",
+        "| Zero or less | 8 | 1 | −7 |",
+        "| Missing | 2 | 30 | +28 |",
+        "| All trip records | 90 | 103 | **+13** |",
+    ]
 
 
 def test_changes_are_rounded_once_and_said_in_words():

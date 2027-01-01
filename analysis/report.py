@@ -33,11 +33,20 @@ def percentage(part: int, whole: int, places: int = 2) -> str:
 
 
 def change(before: int, after: int) -> str:
+    """Write a change in percent. A change from zero has none."""
+    if not before:
+        return "n/a"
     return f"{round_half_up((Decimal(after) / before - 1) * 100, 1):+}%".replace("-", "−")
+
+
+def difference(before: int, after: int) -> str:
+    return f"{after - before:+,}".replace("-", "−")
 
 
 def movement(before: int, after: int) -> str:
     """Say a change in words, as in rose 17.1%."""
+    if not before:
+        return f"went from 0 to {after:,}"
     percent = change(before, after)
     return f"{'fell' if percent.startswith('−') else 'rose'} {percent[1:]}"
 
@@ -62,6 +71,9 @@ def check_results(results: dict) -> dict[str, bool]:
     return {
         "Both Gold tables have the same trips, charges and passenger counts in every month": monthly == trips,
         "The delivered months follow each other without a gap": not missing_months(results["months"]),
+        "Flex Fare and the other rides add up to all rides in every year": all(
+            row["flex_rides"] + row["other_rides"] == row["rides"] for row in results["same_months"]
+        ),
     }
 
 
@@ -114,14 +126,14 @@ def charge_note(months: list[dict], limit: float) -> list[str]:
 
 
 def twice_note(months: list[dict], limit: float) -> list[str]:
-    """Name the months in which too many records repeat a ride. Refunds do not count."""
+    """Name the months in which too many records seem to repeat a ride. Refunds do not count."""
     affected = [row for row in months if row["recorded_twice"] > Decimal(str(limit)) * row["trips"]]
     if not affected:
         return []
     worst = max(affected, key=lambda row: Decimal(row["recorded_twice"]) / row["trips"])
     records, charges = (sum(row[name] for row in affected) for name in ("recorded_twice", "amount_recorded_twice"))
     return [
-        f"- **Rides recorded twice**: {records:,} records with US$ {format_decimal(charges)} repeat a ride, in "
+        f"- **Probable duplicate records**: {records:,} records with US$ {format_decimal(charges)} seem to repeat a ride, in "
         f"{', '.join(row['pickup_month'] for row in affected)}. The highest share is "
         f"{percentage(worst['recorded_twice'], worst['trips'], 1)}, in {worst['pickup_month']}. Gold keeps these "
         "records and counts them in trips_recorded_twice."
@@ -147,13 +159,58 @@ def year_table(rows: list[dict], period: str) -> list[str]:
     return markdown(
         [period, *(row["year"] for row in rows), f"{first['year']} to {last['year']}"],
         [
-            line("Records", "trips"),
-            line("Rides, each counted once", "rides"),
-            line("Rides outside Flex Fare", "other_rides"),
+            line("Trip records", "trips"),
+            line("Estimated rides", "rides"),
+            line("Estimated rides outside Flex Fare", "other_rides"),
             line("Records with a passenger count above zero", "with_passenger_count"),
             ("Passenger coverage", *coverage, ""),
         ],
     )
+
+
+def passenger_table(years: list[dict], recount: list[dict], last_month: str) -> list[str]:
+    """Split the trip records of the first and the last year by their passenger count. A filter keeps one part."""
+    ends = [years[0]["year"], years[-1]["year"]]
+    months = {year: [row for row in recount if year <= row["pickup_month"] <= year + last_month[4:]] for year in ends}
+
+    def line(title: str, column: str, mark: str = "") -> tuple:
+        before, after = (sum(int(row[column]) for row in months[year]) for year in ends)
+        return (title, before, after, f"{mark}{difference(before, after)}{mark}")
+
+    return markdown(
+        [f"Passenger count, {months_from_january(last_month)}", *ends, "Change"],
+        [
+            line("Above zero", "with_passenger_count"),
+            line("Zero or less", "zero_count"),
+            line("Missing", "missing_count"),
+            line("All trip records", "trips", "**"),
+        ],
+    )
+
+
+def last_year(years: list[dict], period: str) -> list[str]:
+    """Say what each type of fare added to the change of the last year. Never use an older year in its place."""
+    last = years[-1]
+    name = str(int(last["year"]) - 1)
+    before = next((row for row in years if row["year"] == name), None)
+    if before is None:
+        return [f"There is no comparison with {name}, because not all of its months from {period} are here.", ""]
+    parts = (("Flex Fare", "flex_rides", ""), ("Other fares", "other_rides", ""), ("All", "rides", "**"))
+    flex, others, total = (movement(before[column], last[column]) for _, column, _ in parts)
+    return [
+        f"**In the last year, estimated rides {total}.** From {period} {name} to {period} {last['year']}, Flex Fare rides "
+        f"{flex} and the others {others}. These counts do not say why, or whether anyone moved from one to the other.",
+        "",
+        *markdown(
+            [f"Estimated rides, {period}", name, last["year"], "Change", "Change in %"],
+            [
+                (title, int(before[column]), int(last[column]))
+                + tuple(f"{mark}{text(before[column], last[column])}{mark}" for text in (difference, change))
+                for title, column, mark in parts
+            ],
+        ),
+        "",
+    ]
 
 
 def month_table(rows: list[dict]) -> list[str]:
@@ -162,8 +219,8 @@ def month_table(rows: list[dict]) -> list[str]:
         return ["no trips" if mean is None else format_decimal(round_half_up(mean)) for mean in means]
 
     return markdown(
-        ["Pickup month", "Records", "Rides", "Flex Fare", "Charges (US$ million)", "Per Flex Fare trip", "Per other trip"]
-        + ["Passenger coverage", "From other files", "Recorded twice"],
+        ["Pickup month", "Trip records", "Estimated rides", "Flex Fare", "Charges (US$ million)", "Per Flex Fare trip"]
+        + ["Per other trip", "Passenger coverage", "From other files", "Probable duplicates"],
         [
             (
                 row["pickup_month"],
@@ -186,7 +243,8 @@ def render_answers(results: dict) -> list[str]:
     years, months = results["same_months"], results["months"]
     md = []
     if len(years) > 1:
-        first, last, period = years[0], years[-1], months_from_january(months[-1]["pickup_month"])
+        first, last, last_month = years[0], years[-1], months[-1]["pickup_month"]
+        period = months_from_january(last_month)
         records, rides, others, counted = (
             movement(first[column], last[column])
             for column in ("trips", "rides", "other_rides", "with_passenger_count")
@@ -194,13 +252,21 @@ def render_answers(results: dict) -> list[str]:
         md += [
             "## Did yellow taxis grow?",
             "",
-            f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, records "
-            f"{records}. A ride can have more than one record, such as a refund. With each ride counted once, the "
-            f"total {rides}, and outside Flex Fare it {others}. Keep only the rows with a passenger count above zero, "
-            f"as a routine cleaning step would, and the same files say that trips {counted}.",
+            f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, trip records "
+            f"{records}. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The "
+            f"estimated rides {rides}, and outside Flex Fare they {others}. Keep only the rows with a passenger count "
+            f"above zero, as a routine cleaning step would, and the same files say that trips {counted}.",
             "",
             *year_table(years, period),
             "",
+            "**Why the filter changes the answer.** It keeps the first row of this table and drops the next two. A Flex "
+            "Fare trip comes without a passenger count, and a provider sends zero when the driver enters nothing.",
+            "",
+            *passenger_table(years, results["recount"], last_month),
+            "",
+            "## What changed in the last year?",
+            "",
+            *last_year(years, period),
         ]
     still_open = [row["pickup_month"] for row in months[-LATE_FILES:]]
     return [
