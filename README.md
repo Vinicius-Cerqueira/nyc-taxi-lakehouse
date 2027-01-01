@@ -54,7 +54,7 @@ A reviewed manifest decides which version counts. Bronze keeps all of them, and 
 
 ## What makes it hard
 
-- **Read only what changed.** The first incremental design took 184 seconds to add a month to Silver. Computing all of Silver again took 52. After [one join was inverted](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), a new month takes 10.
+- **Read only what changed.** The first incremental design took 184 seconds to add a month to Silver. Computing all of Silver again took 52. After [one join was inverted](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), a new month takes 10. In Gold, the same kind of refresh is [no faster at this size](docs/evidence/README.md#what-each-run-did).
 - **Where a check runs matters.** In an incremental refresh, a validation rejected a month that was right, and another check blocked the way back from a wrong file. [Both now run once, on the final numbers](docs/decisions.md#2-checks-that-ran-in-the-middle-of-a-change).
 - **Nothing is deleted as a duplicate.** TLC publishes no trip ID, and `DISTINCT` does not find the 387,200 rides recorded twice, because the two records differ. Gold keeps both and counts the second ones apart.
 - **A failed validation publishes nothing.** Gold also checks that its rows are the ones that were validated, because a failed update leaves the previous result of the validation in place.

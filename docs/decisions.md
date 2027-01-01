@@ -2,9 +2,9 @@
 
 [Overview](../README.md) · [Architecture](architecture.md) · [Databricks runs](evidence/README.md) · [Demonstration](demo.md) · [Operations](operations.md)
 
-Three designs of this pipeline were replaced after something was measured on Databricks. They come first. The table below has the other decisions, with the alternative that was rejected and what would reopen each one.
+Three earlier designs of this pipeline were replaced. They come first, because the first two problems showed up only on Databricks. The table below has the other decisions, with the alternative that was rejected and what would reopen each one.
 
-## What the measurements changed
+## Designs that were replaced
 
 ### 1. The incremental refresh was slower than a full one
 
@@ -18,7 +18,7 @@ The [current design](../src/sdp/silver.py) asks the opposite question. Silver ke
 
 **A wrong file blocked the way back.** Silver raised an error for a passenger count that is not a whole number. A test on Databricks approved such a file by mistake and then restored the right one. Silver kept failing on the wrong file, although its query leaves replaced files out.
 
-**The same test on two commits found the cause.** They differ only in the validation. [With the joins](evidence/join-test-fails.txt), the step that adds a month failed on 51 synthetic rows, with the same rules broken and the same empty Bronze. [With one aggregate](evidence/join-test-passes.txt), it passed. The likely mechanism is that an incremental refresh computes the change of a join in parts, and runs the check on rows that the finished query does not have.
+**The same test on two commits showed what had rejected June.** They differ only in the validation. [With the joins](evidence/join-test-fails.txt), the step that adds a month failed on 51 synthetic rows, with the same rules broken and the same empty Bronze. [With one aggregate](evidence/join-test-passes.txt), it passed. The likely mechanism is that an incremental refresh computes the change of a join in parts, and runs the check on rows that the finished query does not have.
 
 Silver therefore raises no error any more. The [validation is one aggregate](../src/sdp/quality.py) over the union of the tables, and each file version gets one result with all its numbers. Both failures were safe: Gold kept its previous rows.
 
@@ -39,6 +39,7 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 | Correct a file and be able to go back | The unit of correction is a file version, its name plus its SHA-256. Bronze keeps every version, and a reviewed manifest decides which one Silver reads. | Overwriting the month, or a merge by trip | A whole file is replaced even for one changed row. | TLC publishes a trip ID |
 | Publish only what somebody reviewed | The manifest is in the repository. `prod` refuses any other one, and the report says when a run in `dev` used one. | A list that the job can change | A new month waits for a person. | |
 | Stop when a file changes at the source | One replaced file stops the whole run, with the new month too, until somebody decides. `use_retained_copy` goes on with the approved version. | Going on with a warning | A change in an old file can delay a new month. | TLC replaces files often |
+| Leave the published rows alone when a month arrives | The pipeline asks for incremental refreshes with `refresh_policy`. A full refresh makes every row a change for the next table that reads Gold. | The automatic policy. It [computed Gold again for May](evidence/may-2026.txt), because the new row is a tenth of the bytes in the small table of approved files | It is [no faster at this size](evidence/README.md#what-each-run-did). And after a change in the definition of Silver, `gold_trips` took 169 seconds, when a full refresh takes less than a minute | No table reads Gold incrementally, or definitions change often |
 | Charge the right month | The local pickup time decides. | The month in the file name | A correction can change a neighboring month. | A consumer needs the months as delivered |
 | Keep every record | Nothing is deleted as a duplicate. Gold counts records and [rides](../analysis/app_trips.md#is-any-ride-counted-twice). | `DISTINCT`. It [misses the double records](../analysis/exploration.md#5-repeated-rows), and on a few columns it deletes different trips | The consumer has to choose between records and rides. | TLC publishes a trip ID |
 | Notice a schema change | Each schema is a contract that a person approved. An unknown column stops the file. | Automatic schema evolution. A new column would arrive without anyone reading it | A new schema waits for a review. | |
@@ -53,4 +54,4 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 - **The comparison with the files** reads all of them in every run. It is the first thing to restrict to the months that changed.
 - **The manifest and the stored files** are hashed again in every run, 2.9 GB now.
 - **Storage** grows by a whole file with each correction. Nothing removes old versions, because a rollback needs them.
-- **`gold_trips` is one table without clustering.** At 2.4 GB it is not worth it. [Liquid clustering](https://docs.databricks.com/aws/en/delta/clustering) by pickup time would be the next step if consumers filtered by date.
+- **`gold_trips` is one table without clustering.** At 2.2 GB it is not worth it. [Liquid clustering](https://docs.databricks.com/aws/en/delta/clustering) by pickup time would be the next step if consumers filtered by date.
