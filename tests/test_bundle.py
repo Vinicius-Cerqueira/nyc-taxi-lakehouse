@@ -1,13 +1,15 @@
 """Check the deployment file and the settings it feeds. The Databricks CLI still has to validate the bundle."""
 
+import argparse
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from run_task import TASKS
-from sdp.config import load_config
+from sdp.config import add_options, config_from, load_config
 
 yaml = pytest.importorskip("yaml")
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,9 +48,9 @@ def test_references_point_to_declared_variables_and_resources(target):
 
 def test_names_and_addresses_come_from_variables():
     defaults = {name: variable["default"] for name, variable in BUNDLE["variables"].items()}
-    assert defaults == {"catalog": "workspace", "schema": "nyc_taxi", "failure_emails": []}
+    assert defaults == {"catalog": "workspace", "schema": "nyc_yellow_taxi", "failure_emails": []}
     deployed = json.dumps([BUNDLE["resources"], BUNDLE["targets"]])
-    assert "nyc_taxi" not in deployed and '"workspace"' not in deployed.replace('"workspace": {', "")
+    assert "nyc_yellow_taxi" not in deployed and '"workspace"' not in deployed.replace('"workspace": {', "")
     assert not re.search(r"[\w.]+@[\w.]+", TEXT)
 
 
@@ -65,6 +67,20 @@ def test_serverless_compute_never_repeats_a_failed_task():
     protected = {task["task_key"] for task in tasks if task.get("disable_auto_optimization") is True}
     # Databricks drops the setting from a pipeline task, and every plan would then show a pending change.
     assert protected == {task["task_key"] for task in tasks if "spark_python_task" in task}
+
+
+def test_one_job_verifies_refreshes_compares_and_reports_in_this_order():
+    """The report must not run on tables that failed the comparison with the files."""
+    [(name, job)] = resources(PROD)["jobs"].items()
+    assert name == "sdp_workflow"
+    first, *others = job["tasks"]
+    assert "depends_on" not in first
+    previous = first["task_key"]
+    for task in others:
+        assert task["depends_on"] == [{"task_key": previous}]
+        previous = task["task_key"]
+    steps = [t["spark_python_task"]["parameters"][0] if "spark_python_task" in t else "pipeline" for t in job["tasks"]]
+    assert steps == ["stage", "pipeline", "accept", "report"]
 
 
 def test_every_task_starts_from_the_entry_point_with_its_schema():
@@ -84,14 +100,35 @@ def test_every_task_starts_from_the_entry_point_with_its_schema():
 
 
 def test_settings_follow_the_schema_of_the_target():
-    dev = load_config(ROOT / "config/sdp.json", schema="lab.dev_ana_nyc_taxi")
-    assert dev.gold == "lab.dev_ana_nyc_taxi.gold_trips"
-    assert dev.validation == "lab.dev_ana_nyc_taxi.batch_validation"
-    assert dev.landing == "/Volumes/lab/dev_ana_nyc_taxi/landing"
+    dev = load_config(ROOT / "config/sdp.json", schema="lab.dev_ana_nyc_yellow_taxi")
+    assert dev.gold == "lab.dev_ana_nyc_yellow_taxi.gold_trips"
+    assert dev.validation == "lab.dev_ana_nyc_yellow_taxi.batch_validation"
+    assert dev.landing == "/Volumes/lab/dev_ana_nyc_yellow_taxi/landing"
     # Without a target, the settings use the defaults of the bundle.
     variables = BUNDLE["variables"]
     default = f"{variables['catalog']['default']}.{variables['schema']['default']}"
     assert load_config(ROOT / "config/sdp.json").gold == f"{default}.gold_trips"
+
+
+def test_one_run_can_stop_at_a_month_or_use_another_manifest():
+    """The job passes empty values by default, and they must change nothing."""
+    parser = argparse.ArgumentParser()
+    add_options(parser)
+
+    def configured(**options):
+        arguments = [item for name, value in options.items() for item in (f"--{name}", value)]
+        return config_from(parser.parse_args(["--root", str(ROOT), *arguments]))
+
+    default = configured(until="", manifest="")
+    assert default == load_config(ROOT / "config/sdp.json")
+    until_march = configured(until="2026-03")
+    assert until_march.months() == default.months()[:-3] and until_march.months()[-1] == "2026-03"
+    assert configured(until="2023-12").end == date(2024, 1, 1)
+    assert configured(manifest="/Volumes/x/drill.json").manifest == "/Volumes/x/drill.json"
+    with pytest.raises(ValueError, match="2031-01 is after the configured window"):
+        configured(until="2031-01")
+    parameters = {item["name"]: item["default"] for item in resources(PROD)["jobs"]["sdp_workflow"]["parameters"]}
+    assert parameters == {"until": "", "manifest": ""}
 
 
 def test_full_names_and_paths_are_kept(tmp_path):

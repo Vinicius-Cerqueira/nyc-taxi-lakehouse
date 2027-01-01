@@ -17,6 +17,7 @@ CFG = SimpleNamespace(
     gold_monthly="taxi.gold_monthly_trips",
     validation="taxi.batch_validation",
     publications="taxi.events",
+    months=lambda: ["2023-04"],
 )
 APPROVED = [("april.parquet", "b" * 64)]
 
@@ -28,10 +29,8 @@ def _update(id_, state="COMPLETED", completed=DATASETS, **fields):
 def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypatch):
     assert run_analysis.parse_args(["--root", "."]).config == "config/sdp.json"
     spark = Mock()
-    spark.sql.return_value.dtypes = [("tpep_pickup_datetime", "timestamp_ntz")]
-    queries, versions = Mock(return_value={}), Mock()
+    queries, versions = Mock(return_value={"months": [{"pickup_month": "2023-04"}]}), Mock()
     monkeypatch.setattr(run_analysis, "run_queries", queries)
-    monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
     monkeypatch.setattr(run_analysis, "require_approved_versions", versions)
     refreshed = (*DATASETS, "gold_monthly_trips")
     history = Mock(return_value=[_update("v1", completed=refreshed)])
