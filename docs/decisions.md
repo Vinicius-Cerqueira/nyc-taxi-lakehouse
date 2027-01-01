@@ -1,43 +1,53 @@
 # Design decisions
 
-[Overview](../README.md) · [Demonstration](demo.md) · [Operations](operations.md) · [Experiments](experiments.md)
+[Overview](../README.md) · [Architecture](architecture.md) · [Databricks run](evidence/README.md) · [Demonstration](demo.md) · [Operations](operations.md)
 
-Suppose TLC republishes the April file with a corrected March trip. The right month must change, trips that look identical must survive, and consumers must not read a stale result as current. Each decision below names the requirement behind it, its cost and the observation that would reopen it.
+Each decision names the alternative that was rejected, what it costs and what would reopen it. Three of them replaced an earlier design after a measurement on Databricks.
 
 ## Would DuckDB be enough?
 
-For the published report, yes. The [local runner](../analysis/reproduce.py) computes the same tables from the five files in about two seconds once they are cached, with no cluster. If the only consumer were a static report on a closed period, that would be the right design.
+For the published report, yes. The [local runner](../analysis/reproduce.py) computes the same tables from the 47 files in about two minutes on a laptop, without a cluster. If one person needed one report on a closed period, that would be the right design.
 
-SDP earns its cost when several of these hold: consumers query a governed table continuously, corrections arrive after publication, a bad version must not replace a good result, and someone other than the author must trace which file version is being served. If corrections stop and the report stays the only consumer, the pipeline should be retired in favor of the local runner.
+The pipeline earns its cost when several of these hold: consumers query a governed table all the time, files are corrected after publication, a wrong file must not replace a good result, and someone else has to find out which version of a file is being served.
 
-## The four decisions behind the design
+## Decisions
 
-**File identity and trip identity are different.** The five Gold columns contain 137 pairs of identical rows that differ in other source fields. A `DISTINCT` would discard $2,388.01 in reported charges. The pipeline handles replay at the file-version level and preserves the [original multiplicity](../analysis/exploration.md#6-trip-identity-and-duplicates).
+| Requirement | Choice | Rejected | Cost | Reopen when |
+| --- | --- | --- | --- | --- |
+| Correct a file and be able to go back | The unit of correction is a file version, its name plus its SHA-256. Bronze keeps every version, and a reviewed manifest decides which one Silver reads. | Overwriting the month, or a merge by trip | A whole file is replaced even for one changed row. | TLC publishes a trip ID |
+| Charge the right month | The local pickup time decides. | The month in the file name | A correction can change a neighboring month. | A consumer needs the months as delivered |
+| Keep every legitimate record | Nothing is deleted as a duplicate. Rides with two records are [counted apart](../analysis/app_trips.md#is-any-ride-counted-twice). | `DISTINCT`. It [misses those rides](../analysis/exploration.md#5-repeated-rows) and deletes others | The consumer has to choose between records and rides. | TLC publishes a trip ID |
+| Notice a schema change | Each schema is a contract that a person approved. An unknown column stops the file. | Automatic schema evolution. A new column would arrive without anyone reading it | A new schema waits for a review. | |
+| Notice a change of meaning | The report warns about low passenger coverage, a jump in the average charge and rides with two records. | Schema and row counts alone. They saw none of the three | Each alarm needs a limit that someone chose. | An alarm rings without a reason |
+| Do not download 2.9 GB in every run | Compare the server's ETag and check the hash of the stored copy. | Downloading everything to hash it | It trusts the server to change the ETag. | A file changes under the same ETag |
+| Read only what changed | Silver leaves out the versions in a small table of replaced files. | See [the first design](#1-the-incremental-refresh-was-slower-than-a-full-one) | The approvals have to be published as tables before each refresh. | |
+| One verdict per file version | The checks are one aggregate over a union. | See [the join](#2-a-check-that-saw-half-of-a-change) | Less familiar than a join. | |
+| Never publish a failed check | Each Gold query compares its own Silver rows with the verdict about them. | Trusting the verdict alone. A failed update leaves the earlier one visible | One more aggregate in each Gold table. | |
+| One stream per schema | Auto Loader reads the folder of each contract. | See [one stream per file](#3-one-stream-per-file) | A file with another schema must go to another folder. | |
+| Trust the published rows | The same job reads the source files again and compares every trip with Gold. | A separate job that someone has to remember | It is more than a third of the run time, and it runs after the publication. | The run time matters more than finding out the same day |
+| Do not report an old result as current | The report requires the approved versions and one completed update, before and after its queries. | Trusting the state of the last update | It blocks when an event is late. | False blocks become frequent |
 
-**Pickup time determines the business period.** The April file includes 41 March pickups. Across the dataset, 333 in-range trips belong to a different month than the file label. The pipeline keeps the source file for traceability and uses `TIMESTAMP_NTZ` for the New York wall clock.
+## What the measurements changed
 
-**Gold checks its own inputs.** A failed refresh can leave an earlier validation result visible. The [publication check](../src/sdp/quality.py) also runs inside Gold, including when Silver is empty. This adds work. On a [replay in Databricks](evidence/README.md#why-gold-recomputes-on-a-replay), at commit `a7cabc4`, Silver was skipped while validation and both Gold tables were recomputed. [Tests](../tests/test_sdp.py) cover missing versions, duplicate loads and mismatched sums.
+### 1. The incremental refresh was slower than a full one
 
-**Why SDP here?** The static report alone would not justify it. [DuckDB is enough for that](#would-duckdb-be-enough). SDP serves a table that is corrected after publication, with managed checkpoints, a declared dependency graph and an event log to trace failures. One flow per version is manageable for this snapshot but grows with the file count. SDP is the only workflow. An earlier batch version was removed because it reused the same transformations, so comparing the two could not reveal a shared error, while it doubled the jobs and code to maintain. The [acceptance job](../validation/check_acceptance.py) now compares every Gold row with the approved source files instead. The [DuckDB report](../analysis/reproduce.py) calculates the metrics from the source files without Spark.
+The first design joined Silver with the table of approved files. Each new month was a new row in that table, and a new row could match anything in Bronze, so the engine read all of it. Adding April 2026 took 184 seconds in Silver. Computing everything again took 52.
 
-## Decision log
+The [current design](../src/sdp/silver.py) inverts the question. Silver keeps every version that is not in `replaced_files`. A new month does not change that table, so the refresh reads the new file and nothing else. June 2026 took 12 seconds.
 
-| Requirement | Choice | Rejected alternative | Evidence | Cost | Reopen when |
-| --- | --- | --- | --- | --- | --- |
-| Correct a file without losing legitimate repeats | Identity is file name plus SHA-256 | `DISTINCT` or a trip key | 137 repeated pairs worth US$ 2,388.01 differ in [other source fields](../analysis/exploration.md#6-trip-identity-and-duplicates) | Replaces a whole file even for one changed row | TLC publishes a trip identifier |
-| Charge the right month | Group by local pickup time | Month in the file name | 333 trips sit in another month's file. [The demonstration](demo.md) shows a correct total with two wrong months | A correction can change neighboring months | A consumer needs the reporting month as delivered |
-| Notice a source change, and still be able to go back | Download on every run, with an explicit `use_retained_copy` for rollback | Always reuse the landing copy | [Rollback tests](../tests/test_landing.py) cover both paths | About 264 MB per replay | Transfer cost or source outages matter more than early detection |
-| Distinguish a missing column from a recorded null | Require all 19 columns on first storage of each file version | Require all 19 even for historical replays | [Staging tests](../tests/test_landing.py) remove each column in turn. A [rollback test](../tests/test_scenarios.py) restores a stored version without `congestion_surcharge` | An intentional removal also blocks ingestion. A legacy version needs its retained bytes for rollback | TLC changes the schema or a consumer needs completeness guarantees for column values |
-| Never publish a failed reconciliation | Gold repeats the validation inside its own query | Read the `batch_validation` view | [Gate tests](../tests/test_sdp.py), including an empty Silver | Validation runs three times per refresh, once for its own view and once in each Gold table | [Experiment 2](experiments.md#2-incremental-processing--planned) shows a cheaper gate that still blocks |
-| Follow app trips and passenger coverage without changing `gold_trips` for its consumers | A second Gold table by pickup month and channel, behind the same gate | Add `payment_type` to `gold_trips` | The [acceptance job](../validation/check_acceptance.py) recounts it from the source files. [Gate tests](../tests/test_sdp.py) cover both tables | One more validation per refresh. Each table has its own flow, so one can be new while the other is old. The checks and the report require both | A consumer needs the channel of each trip |
-| Detect a lost trip hidden by a duplicate | Compare Gold with the source files in the acceptance job | Compare on every refresh | Counts and sums miss it. The [row comparison](../validation/acceptance.py) finds it | A full read of source and Gold. 13 to 16 s locally for 16.2 million rows on each side | A defect reaches consumers between refresh and acceptance |
-| Accept an approved correction without editing the checks | Fixed reference values decide only for the file versions they were computed on | Fail until someone updates the values | [Script test](../tests/test_scenarios.py) with a correction, then a swapped trip | After a correction, Spark reads both sides of the row comparison, and no independent total backs it until the values are recomputed | Corrections become frequent enough to generate the values by command |
-| Do not report a stale Gold as current | In the checks and in the report, require a completed Gold flow and the approved versions. Name a changed source file without blocking | Trust the state of the latest update | [Guard tests](../tests/test_monitoring.py) with a selective refresh after a failure. [Both jobs](../tests/test_scenarios.py) refuse a rollback made only in the manifest, although the Gold rows are identical | Blocks a valid report after a dry run, or when an event is lost. A reader can overlook the notice | False blocks become frequent, or someone acts on a superseded figure despite the notice |
-| Answer for the months the queries cover | The checks and the report refuse any window other than January to May 2023 | Read the dates from the configuration | With June added, the acceptance job passed while the SQL still covered five months. [Both jobs](../tests/test_scenarios.py) now refuse it | A new month needs changes in the SQL, the PySpark metrics and the reference values | The report needs a moving period |
-| Keep a checkpoint for each staged version | One Auto Loader flow per version | One flow per folder | Restoring a version finds its existing flow | Flow count grows with files and corrections | See below |
+### 2. A check that saw half of a change
 
-## What changes with 500 files
+The validation joined three summaries: approvals, Bronze and Silver. When Databricks refreshed it incrementally, it rejected June 2026. The record in the error had the June trips of Silver and no trip in Bronze, although both tables were complete. The engine computes the change of a join in parts and evaluates the expectations in between.
 
-Five files produce five flows, and every correction adds one permanently. With 500 files, each update would plan at least 500 streams to discover that almost all have nothing new. No limit has been measured here. [Experiment 3](experiments.md#3-auto-loader-scalability--planned) compares 5, 50 and 500 files against a single flow per schema.
+It failed safe, because Gold kept its previous rows. But the same join would have failed on some later day without anyone changing the code. The [checks are now one aggregate](../src/sdp/quality.py) over the union of the tables, where each file version gets one verdict with all its numbers.
 
-Three other costs grow with the file count: the download on every replay, the footer read of every approved file while the pipeline graph is built, and the length of the approved-version filter in Silver.
+### 3. One stream per file
+
+The five-month version declared one Auto Loader stream for each file, because two schemas cannot share a stream. That meant 47 streams now, and one more per month. The files of one schema now share a folder and a stream. There are four.
+
+## What grows with the data
+
+- **The comparison with the files** reads all of them in every run. It is the first thing to restrict to the months that changed.
+- **The manifest and the stored files** are hashed again in every run, 2.9 GB now.
+- **Storage** grows by a whole file with each correction. Nothing removes old versions, because a rollback needs them.
+- **`gold_trips` is one table without clustering.** At 2.4 GB it is not worth it. [Liquid clustering](https://docs.databricks.com/aws/en/delta/clustering) by pickup time would be the next step if consumers filtered by date.
