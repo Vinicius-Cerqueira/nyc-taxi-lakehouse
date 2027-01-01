@@ -22,7 +22,8 @@ from pyspark.sql import functions as F
 from pyspark.sql.pandas.types import from_arrow_schema
 
 from sdp.config import Config, ManifestEntry, PublicationBlocked, load_manifest
-from sdp.contracts import CONTRACTS, contract_for
+from sdp.contracts import SourceContract, contract_for
+from sdp.services import YELLOW, Service
 
 log = logging.getLogger(__name__)
 CHUNK_SIZE = 8 * 1024 * 1024
@@ -58,19 +59,19 @@ TRANSFER_ERRORS = (
 )
 
 
-def contract_folder(landing: str, first_month: str) -> str:
-    """Each contract has its own folder, so one Auto Loader stream reads files of a single schema."""
-    return f"{landing}/schema_{first_month}"
+def contract_folder(landing: str, contract: SourceContract) -> str:
+    """Each contract has its own folder, so one Auto Loader stream reads files of a single service and schema."""
+    return f"{landing}/{contract.folder}"
 
 
 def version_path(landing: str, file_name: str, sha256: str) -> str:
-    folder = contract_folder(landing, contract_for(file_name).first_month)
+    folder = contract_folder(landing, contract_for(file_name))
     return f"{folder}/{file_name.removesuffix('.parquet')}/sha256_{sha256}/{file_name}"
 
 
-def stored_versions(landing: Path) -> set[tuple[str, str]]:
-    """List every version that landing keeps, including the ones that a later approval replaced."""
-    paths = landing.glob("schema_*/*/sha256_*/*.parquet")
+def stored_versions(landing: Path, service: Service = YELLOW) -> set[tuple[str, str]]:
+    """List every version of this service that landing keeps, including the ones that a later approval replaced."""
+    paths = [path for contract in service.contracts for path in landing.glob(f"{contract.folder}/*/sha256_*/*.parquet")]
     return {(path.name, path.parent.name.removeprefix("sha256_")) for path in paths}
 
 
@@ -201,8 +202,8 @@ def stage_approved_files(spark: SparkSession, cfg: Config) -> list[StagedFile]:
     expected = cfg.expected_files()
     for outside in sorted(set(manifest) - set(expected)):
         log.warning("Ignoring manifest entry outside the expected files: %s", outside)
-    for contract in CONTRACTS:  # Auto Loader needs the folder even before its first file.
-        os.makedirs(contract_folder(cfg.landing, contract.first_month), exist_ok=True)
+    for contract in cfg.service.contracts:  # Auto Loader needs the folder even before its first file.
+        os.makedirs(contract_folder(cfg.landing, contract), exist_ok=True)
 
     with ThreadPoolExecutor(PARALLEL_FILES) as pool:
         futures = [

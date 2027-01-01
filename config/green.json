@@ -1,0 +1,16 @@
+{
+  "manifest": "config/green_manifest.json",
+  "window": {"start": "2023-01-01", "end": "2026-11-01", "first_delivery": "2022-12-01"},
+  "file_prefix": "green_tripdata_",
+  "schema": "workspace.nyc_green_taxi",
+  "landing": "landing",
+  "tables": {
+    "approvals": "approved_files",
+    "replaced": "replaced_files",
+    "bronze": "bronze_trips",
+    "silver": "silver_trips",
+    "publications": "pipeline_events",
+    "rejections": "rejection_log",
+    "service_months": "service_months"
+  }
+}

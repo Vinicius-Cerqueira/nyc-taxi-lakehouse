@@ -1,7 +1,7 @@
-"""The schemas that TLC has delivered, each one approved by a person.
+"""The schemas that TLC has delivered for each taxi service. A person approves each one before a file is stored.
 
-The month in the file name decides which contract applies. The pickup time cannot, because every file
-also holds a few trips of the months next to it."""
+The file name decides which contract applies. It has the service and the month of the delivery. The pickup time
+cannot decide, because every file also holds a few trips of the months next to it."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 _DELIVERY_MONTH = re.compile(r"\d{4}-\d{2}")
+_FILE_NAME = re.compile(r"(?:(?P<service>[a-z]+)_tripdata_)?(?P<month>\d{4}-\d{2})(?:\.parquet)?")
 
 
 @dataclass(frozen=True)
@@ -17,10 +18,19 @@ class SourceContract:
 
     first_month: str
     columns: dict[str, str]  # Name and Spark type, as in the Parquet footer
+    service: str = "yellow"
 
     @property
     def ddl(self) -> str:
-        return ", ".join(f"`{name}` {data_type}" for name, data_type in self.columns.items())
+        """Write the schema for the reader. Parquet stores a column of the null type as integers without values."""
+        return ", ".join(
+            f"`{name}` {'INT' if data_type == 'VOID' else data_type}" for name, data_type in self.columns.items()
+        )
+
+    @property
+    def folder(self) -> str:
+        """Name the landing folder of this contract. The streams know the yellow ones without the service."""
+        return ("" if self.service == "yellow" else f"{self.service}_") + f"schema_{self.first_month}"
 
     def differences(self, delivered: dict[str, str]) -> list[str]:
         """Name every column that is missing, new or of another type."""
@@ -69,12 +79,57 @@ _JANUARY_2025 = _FEBRUARY_2023 | {"cbd_congestion_fee": "DOUBLE"}
 # TLC began to say which app or call center requested a trip.
 _JUNE_2026 = _JANUARY_2025 | {"request_source": "STRING"}
 
-CONTRACTS = (
+CONTRACTS = (  # Yellow taxis
     SourceContract("2022-12", _DECEMBER_2022),
     SourceContract("2023-02", _FEBRUARY_2023),
     SourceContract("2025-01", _JANUARY_2025),
     SourceContract("2026-06", _JUNE_2026),
 )
+
+# Green files changed in the same months. They have the type of trip and a fee that TLC never filled in, and no
+# airport fee. The payment and trip types were decimals too. These four describe the files of config/green_manifest.json.
+_GREEN_DECEMBER_2022 = {
+    "VendorID": "BIGINT",
+    "lpep_pickup_datetime": "TIMESTAMP_NTZ",
+    "lpep_dropoff_datetime": "TIMESTAMP_NTZ",
+    "store_and_fwd_flag": "STRING",
+    "RatecodeID": "DOUBLE",
+    "PULocationID": "BIGINT",
+    "DOLocationID": "BIGINT",
+    "passenger_count": "DOUBLE",
+    "trip_distance": "DOUBLE",
+    "fare_amount": "DOUBLE",
+    "extra": "DOUBLE",
+    "mta_tax": "DOUBLE",
+    "tip_amount": "DOUBLE",
+    "tolls_amount": "DOUBLE",
+    "ehail_fee": "VOID",
+    "improvement_surcharge": "DOUBLE",
+    "total_amount": "DOUBLE",
+    "payment_type": "DOUBLE",
+    "trip_type": "DOUBLE",
+    "congestion_surcharge": "DOUBLE",
+}
+_GREEN_FEBRUARY_2023 = _GREEN_DECEMBER_2022 | {
+    "VendorID": "INT",
+    "RatecodeID": "BIGINT",
+    "PULocationID": "INT",
+    "DOLocationID": "INT",
+    "passenger_count": "BIGINT",
+    "ehail_fee": "DOUBLE",
+    "payment_type": "BIGINT",
+    "trip_type": "BIGINT",
+}
+_GREEN_JANUARY_2025 = _GREEN_FEBRUARY_2023 | {"cbd_congestion_fee": "DOUBLE"}
+_GREEN_JUNE_2026 = _GREEN_JANUARY_2025 | {"request_source": "STRING"}
+
+GREEN_CONTRACTS = (
+    SourceContract("2022-12", _GREEN_DECEMBER_2022, "green"),
+    SourceContract("2023-02", _GREEN_FEBRUARY_2023, "green"),
+    SourceContract("2025-01", _GREEN_JANUARY_2025, "green"),
+    SourceContract("2026-06", _GREEN_JUNE_2026, "green"),
+)
+_BY_SERVICE = {"yellow": CONTRACTS, "green": GREEN_CONTRACTS}
 
 
 def delivery_month(file_name: str) -> str:
@@ -82,9 +137,14 @@ def delivery_month(file_name: str) -> str:
 
 
 def contract_for(file_name: str) -> SourceContract:
-    """Return the last contract that started by the month of this file."""
-    month = delivery_month(file_name)
-    started = [contract for contract in CONTRACTS if contract.first_month <= month]
+    """Return the last contract of this service that started by the month of this file.
+
+    The name has both, as in green_tripdata_2026-10.parquet. A month alone means a yellow file."""
+    name = _FILE_NAME.fullmatch(file_name)
+    contracts = name and _BY_SERVICE.get(name["service"] or "yellow")
+    if not contracts:
+        raise ValueError(f"{file_name}: nobody approved a schema for files with this name")
+    started = [contract for contract in contracts if contract.first_month <= name["month"]]
     if not started:
-        raise ValueError(f"{file_name}: the first approved schema is from {CONTRACTS[0].first_month}")
+        raise ValueError(f"{file_name}: the first approved schema is from {contracts[0].first_month}")
     return started[-1]
