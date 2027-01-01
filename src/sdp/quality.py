@@ -10,7 +10,7 @@ from functools import reduce
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from sdp.silver import VERSION, published
+from sdp.silver import VERSION, published, whole_counts
 
 SUM_TYPE = "DECIMAL(38,6)"
 
@@ -24,6 +24,7 @@ RULES = {
     "bronze_silver_count": "bronze_window_rows = silver_rows",
     "bronze_silver_sum": "bronze_window_sum <=> silver_sum",
     "silver_in_window": "silver_window_rows = silver_rows",
+    "whole_counts": "broken_counts = 0",
 }
 
 
@@ -46,6 +47,7 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame,
             F.lit(layer).alias("layer"),
             F.coalesce(published(start), F.lit(False)).alias("in_window"),
             F.col("total_amount").cast(SUM_TYPE).alias("amount"),
+            whole_counts().alias("whole"),
             "ingested_at",
         )
 
@@ -61,6 +63,7 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame,
             F.countDistinct(F.when(in_bronze, F.col("ingested_at"))).alias("loads"),
             F.count(F.when(in_bronze & in_window, 1)).alias("bronze_window_rows"),
             F.sum(F.when(in_bronze & in_window, F.col("amount"))).alias("bronze_window_sum"),
+            F.count(F.when(in_bronze & in_window & ~F.col("whole"), 1)).alias("broken_counts"),
             F.count(F.when(in_silver, 1)).alias("silver_rows"),
             F.count(F.when(in_silver & in_window, 1)).alias("silver_window_rows"),
             F.sum(F.when(in_silver, F.col("amount"))).alias("silver_sum"),
@@ -71,7 +74,7 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame,
         F.array(*[F.when(~F.expr(rule), F.lit(name)) for name, rule in RULES.items()]),
         lambda m: m.isNotNull(),
     )
-    # The rules also read silver_window_rows, which stays out of the persisted schema.
+    # The rules also read silver_window_rows and broken_counts, which stay out of the persisted schema.
     return batches.select(
         "source_file",
         "sha256",

@@ -23,7 +23,7 @@ from sdp.contracts import CONTRACTS, contract_for
 from sdp.gold import build_gold, build_monthly_trips
 from sdp.landing import stage_approved_files
 from sdp.quality import publication_gate, validate_batches
-from sdp.silver import build_silver
+from sdp.silver import build_silver, whole_counts
 from validation.reference import GOLD_CONTRACT, MONTHLY_CONTRACT
 
 pytestmark = pytest.mark.spark
@@ -105,14 +105,31 @@ def test_bronze_rejects_an_inexact_integer_and_rescued_data(spark, test_env):
         read(spark, march, rescued='{"new_column": 1}').collect()
 
 
-# 2. Silver rejects fractional counts.
+# 2. A count that is not a whole number blocks its file, and only its file.
 
 
-def test_silver_rejects_fractional_values(spark, test_env):
-    bronze = read(spark, test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5)]))
-    nothing_replaced = spark.createDataFrame([], ddl(REPLACED))
-    with pytest.raises(Exception, match="passenger_count: non-integer value"):
-        build_silver(bronze, nothing_replaced, START).collect()
+def test_count_that_is_not_whole_blocks_the_file_until_it_is_replaced(spark, test_env):
+    """Silver must not raise the error itself. On Databricks, an incremental refresh ran such a check on the rows
+    of a file that had already been replaced, so the rollback failed too."""
+    january = test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5), trip("2023-01-11 08:00:00", 5.0)])
+    bronze = read(spark, january)
+    approved = spark.createDataFrame([(JAN, VERSION, 2)], ddl(APPROVALS))
+
+    def verdict(replaced, approvals):
+        silver = build_silver(bronze, spark.createDataFrame(replaced, ddl(REPLACED)), START)
+        rows = silver.orderBy("tpep_pickup_datetime").select("passenger_count").collect()
+        reasons = [list(row["reasons"]) for row in validate_batches(bronze, silver, approvals, START).collect()]
+        return [row[0] for row in rows], reasons
+
+    # The cast would turn 1.5 passengers into one. Silver leaves the value out, and Bronze keeps it.
+    assert verdict([], approved) == ([None, 1], [["whole_counts"]])
+    assert verdict([(JAN, VERSION)], approved.limit(0)) == ([], [])
+
+
+@pytest.mark.parametrize("value", [1.5, float("nan"), float("inf"), 2.0**63, -0.5])
+def test_numbers_that_do_not_fit_an_integer_are_named(spark, value):
+    rows = spark.createDataFrame([(value, 1.0), (None, 2.0), (3.0, -4.0)], "passenger_count DOUBLE, RatecodeID DOUBLE")
+    assert [row[0] for row in rows.select(whole_counts()).collect()] == [False, True, True]
 
 
 # 3. Per-batch checks
@@ -120,7 +137,8 @@ def test_silver_rejects_fractional_values(spark, test_env):
 BATCH_SCHEMA = (
     "source_file STRING, sha256 STRING, VendorID BIGINT, passenger_count BIGINT, total_amount DOUBLE, "
     "tpep_pickup_datetime TIMESTAMP_NTZ, tpep_dropoff_datetime TIMESTAMP_NTZ, ingested_at TIMESTAMP, "
-    "payment_type BIGINT, PULocationID BIGINT, DOLocationID BIGINT, trip_distance DOUBLE, request_source STRING"
+    "payment_type BIGINT, PULocationID BIGINT, DOLocationID BIGINT, trip_distance DOUBLE, request_source STRING, "
+    "RatecodeID BIGINT"
 )
 BATCH_COLUMNS = [column.split()[0] for column in BATCH_SCHEMA.split(", ")]
 H1, H2, H3 = "1" * 64, "2" * 64, "3" * 64
@@ -129,7 +147,7 @@ LOAD_TIME, SECOND_LOAD_TIME = datetime(2024, 1, 1, 12, 0), datetime(2024, 1, 2, 
 
 def _row(file_name, sha, pickup, total, load_time=LOAD_TIME, passengers=1, payment=1):
     p = datetime.fromisoformat(pickup)
-    return (file_name, sha, 1, passengers, total, p, p, load_time, payment, 1, 2, 1.5, None)
+    return (file_name, sha, 1, passengers, total, p, p, load_time, payment, 1, 2, 1.5, None, 1)
 
 
 BRONZE = [
@@ -139,7 +157,7 @@ BRONZE = [
     _row(FEB, H2, "2023-02-05 10:00:00", 5.0),
 ]
 APPROVED = [(JAN, H1, 3), (FEB, H2, 1)]
-NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1, 1, 2, 1.5, None)
+NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1, 1, 2, 1.5, None, 1)
 
 
 def _window(rows):
@@ -613,7 +631,7 @@ def test_sdp_correction_failures_and_rollback_preserve_gold(spark, test_env, sdp
     test_env.write_manifest({"2023-01": jan, "2023-02": feb})
     first_manifest = test_env.manifest.read_text(encoding="utf-8")
     cfg = sdp_pipeline.configure(test_env, start="2023-01-01", end="2023-03-01")
-    silver_name, gold_name, monthly_name = (_short_name(t) for t in (cfg.silver, cfg.gold, cfg.gold_monthly))
+    gold_name, monthly_name = (_short_name(t) for t in (cfg.gold, cfg.gold_monthly))
 
     def totals() -> dict[str, Decimal]:
         return {row["pickup_month"]: row["total_amount"] for row in spark.table(cfg.gold_monthly).collect()}
@@ -658,16 +676,16 @@ def test_sdp_correction_failures_and_rollback_preserve_gold(spark, test_env, sdp
     assert any("batch_validation" in e and "batch_in_bronze" in e for e in u.errors), u.errors
     assert published() == corrected_publication
 
-    # A fractional passenger count must fail before the cast. Only the oldest schema can hold one.
+    # A fractional passenger count must block its file. Only the oldest schema can hold one.
     january_bytes = jan.read_bytes()
     test_env.source("2023-01", [trip("2023-01-10 10:00:00", 30.0, passengers=1.5)])
     test_env.write_manifest({"2023-01": jan, "2023-02": feb})
     assert _approve(spark, cfg) == 2
     u = sdp_pipeline.refresh()
     assert u.state == "FAILED"
-    assert u.flows.get(silver_name) == "FAILED", u.flows
-    assert u.flows.get(gold_name) != "COMPLETED", u.flows
-    assert any("passenger_count: non-integer value" in e for e in u.errors), u.errors
+    assert u.flows.get("batch_validation") == "FAILED", u.flows
+    assert "COMPLETED" not in (u.flows.get(gold_name), u.flows.get(monthly_name)), u.flows
+    assert any("whole_counts" in e for e in u.errors), u.errors
     assert published() == corrected_publication
 
     # Roll both files back, although the source still serves the corrected February.
