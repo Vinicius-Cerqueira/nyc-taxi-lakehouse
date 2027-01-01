@@ -6,7 +6,7 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 
 | Task | What it does | If it fails |
 | --- | --- | --- |
-| `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes the approvals](../src/sdp/approvals.py) as a table. | Nothing is published. The message names the file and the column or hash. |
+| `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes two small tables](../src/sdp/approvals.py), the approved versions and the replaced ones. | Nothing is published. The message names the file and the column or hash. |
 | `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation and both Gold tables. | Gold keeps its previous rows. |
 | `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run, and the job sends the failure email. |
 | `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns about low passenger coverage. | |
@@ -17,28 +17,28 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 | --- | --- | --- |
 | Landing | Keep each approved version under its schema, name and content hash. | The server's ETag says whether a file changed. Only a changed or new file is downloaded. |
 | Bronze | Append every file version through Auto Loader, in one schema, with its name and hash. | One stream per schema finds the new files. Older versions stay. |
-| Silver | Keep the trips of approved versions in the months that are open. | It joins Bronze with the approvals table. Only the rows of changed versions move. |
-| Validation | Reconcile Parquet, Bronze and Silver per file with [seven rules](../src/sdp/quality.py). | Recomputed when a file changed. |
+| Silver | Keep the trips of the current file versions, from the first published day on. | It leaves out the versions in `replaced_files`. A new month does not touch that table, so only the new rows are read. |
+| Validation | Reconcile Parquet, Bronze and Silver per file version with [seven rules](../src/sdp/quality.py). | One aggregate over the three tables. Only the changed versions are computed again. |
 | Gold | One row per trip in `gold_trips`, and monthly totals by type of fare in `gold_monthly_trips`. | Each query first checks that its Silver rows are the ones that were validated. |
 
-Every view reads only Delta tables. When none of them changed, Databricks skips the refresh of all four.
+Every view reads only Delta tables with row tracking. When none of them changed, Databricks skips all four. [What each refresh cost](evidence/README.md).
 
 ## Schemas that changed
 
-TLC changed its files three times in these 43 months. Each schema is a [contract](../src/sdp/contracts.py) that a person approved, in force from the file of one month on. The month in the file name decides, because files also hold trips of the months next to them.
+TLC changed its files three times in these 47 files. Each schema is a [contract](../src/sdp/contracts.py) that a person approved, in force from the file of one month on. The month in the file name decides, because files also hold trips of the months next to them.
 
 | From the file of | Columns | What changed |
 | --- | ---: | --- |
 | December 2022 | 19 | Passenger counts and rate codes are `DOUBLE`. |
 | February 2023 | 19 | They became integers, some identifiers became narrower, and `airport_fee` became `Airport_fee`. |
 | January 2025 | 20 | `cbd_congestion_fee`, the charge for entering Manhattan's congestion zone. |
-| June 2026 | 21 | `request_source`, the app or call center that asked for the trip. |
+| June 2026 | 21 | `request_source`, the app or call center that sent the request. |
 
 A file with a missing, new or retyped column stops in the first task until someone approves another contract. Bronze holds the union of all columns, and a field that did not exist yet is `NULL`. Auto Loader needs one stream for each contract, because Parquet cannot read a `BIGINT` column as `DOUBLE`.
 
 ## What a consumer can rely on
 
-`gold_trips` has one row for each recorded trip with a pickup from January 1, 2023 to June 30, 2026, in local New York time.
+`gold_trips` has one row for each record with a pickup from January 1, 2023 on, in local New York time.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -62,10 +62,13 @@ A file with a missing, new or retyped column stops in the first task until someo
 | `trips_with_passenger_count` | `BIGINT` | Trips with a count above zero. Divide by `trips` for the coverage. |
 | `passengers` | `BIGINT` | Passengers of those trips only. |
 | `trips_from_other_files` | `BIGINT` | Trips that TLC delivered in the file of another month. |
+| `trips_recorded_twice` | `BIGINT` | Ordinary records of a ride that is also there as Flex Fare. `trips` minus this is the number of rides. |
 
-**A month can still change after it is published.** Late trips came up to two files after their month, so the last two months are open. The trips of a month that was not delivered yet wait in Bronze until its file is approved.
+**A month can still change after it is published.** Late trips came up to two files after their month. A file can also bring a few trips of the next month, which appear at once. The report names the months that can still change and leaves out the ones without a file.
 
-**Identical rows are legitimate.** TLC publishes no trip ID. After a failed refresh, direct queries still return the last published Gold, and the two tables refresh in separate steps. The comparison and the report check both. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
+**No record is deleted as a duplicate.** TLC publishes no trip ID. The [rides recorded twice](../analysis/app_trips.md#is-any-ride-counted-twice) keep both records and are counted apart, so a consumer can choose.
+
+**The two tables refresh in separate steps.** After a failed refresh, direct queries still return the last published Gold. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
 
 ## Code layout
 
