@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pyspark.sql import functions as F
 
 from analysis import run_analysis
 from sdp import monitoring
@@ -89,17 +90,20 @@ def test_diagnostic_query_follows_the_latest_update(spark, event_log):
     log = event_log(
         ("old", 1, "ERROR", "flow_progress", None, "silver_trips", "FAILED"),
         ("new", 2, "INFO", "create_update", None, None, None),
-        ("new", 3, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
-        ("new", 4, "INFO", "update_progress", "FAILED", None, None),
+        ("new", 3, "INFO", "planning_information", None, "gold_trips", None),
+        ("new", 4, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
+        ("new", 5, "INFO", "update_progress", "FAILED", None, None),
     )
+    planned = "if(event_type = 'planning_information', 'Flow gold_trips has been planned to be executed as ROW_BASED.', message)"
+    spark.table(log).withColumn("message", F.expr(planned)).createOrReplaceTempView(f"{log}_planned")
     sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
-    rows = spark.sql(sql.replace("{event_log}", log)).collect()
-    assert [
-        (r["update_id"], r["flow"], r["flow_state"], r["update_state"], r["error_message"]) for r in rows
-    ] == [
-        ("new", None, None, None, None),
-        ("new", "gold_trips", "FAILED", None, "test message"),
-        ("new", None, None, "FAILED", None),
+    rows = spark.sql(sql.replace("{event_log}", f"{log}_planned")).collect()
+    columns = ("update_id", "flow", "flow_state", "update_state", "refresh_technique", "error_message")
+    assert [tuple(row[column] for column in columns) for row in rows] == [
+        ("new", None, None, None, None, None),
+        ("new", "gold_trips", None, None, "ROW_BASED", None),
+        ("new", "gold_trips", "FAILED", None, None, "test message"),
+        ("new", None, None, "FAILED", None, None),
     ]
 
 
