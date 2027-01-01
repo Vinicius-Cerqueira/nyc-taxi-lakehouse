@@ -72,15 +72,36 @@ def test_every_number_in_the_run_page_comes_from_its_logs():
     assert {number for number in NUMBER.findall(page) if not found(number)} - versions == set()
 
 
-def test_every_number_in_the_answers_comes_from_their_tables():
-    lines = prose(ROOT / "analysis/answers.md").splitlines()
-    first_table = next(number for number, line in enumerate(lines) if line.startswith("| January"))
-    computed = {line for line in lines[first_table:] if re.match(r"\| [^|]*\d{4}-\d{2} |\| [RP][^|]* \| [\d.,%]+ \|", line)}
-    known = {number for line in computed for number in NUMBER.findall(line)}
-    known |= {f"{REFERENCE['trips']:,}", second_records(), f"{REFERENCE['total_amount'] / 10**9:.1f}"}
+def numbers_of(page: str) -> tuple[set[str], set[str]]:
+    """Separate the numbers of the computed tables from those of the text. The tables with text in every cell are text."""
+    lines = prose(ROOT / page).splitlines()
+    cell = r"\**[+−]?[\d.,%-]+\** \|"
+    computed = [line for line in lines if re.match(rf"\| ([^|]+ \| {cell}|.*\| {cell}$)", line)]
     text = re.sub(r"\]\([^)]*\)", "]", "\n".join(line for line in lines if line not in computed))
-    # The study has the charges that count twice, in millions. 2.9 GB is the size of the files.
-    assert set(NUMBER.findall(text)) - known <= {"2.9", "9.7"}
+    return set(NUMBER.findall("\n".join(computed))), set(NUMBER.findall(text))
+
+
+def test_every_number_in_the_answers_comes_from_their_tables():
+    known, said = numbers_of("analysis/answers.md")
+    known |= {f"{REFERENCE['trips']:,}", second_records(), f"{REFERENCE['total_amount'] / 10**9:.1f}"}
+    # The study has the charges of the second records, in millions. 2.9 GB is the size of the files.
+    assert said - known <= {"2.9", "9.7"}
+
+
+GREEN_RECORDS = sum(entry.rows for entry in load_manifest(load_config(ROOT / "config/green.json").manifest))
+
+
+@pytest.mark.parametrize(
+    "page, others",
+    [
+        ("analysis/ride_key.md", {"2.9", "0.1"}),  # The size of the files, in GB, and the limit of a near pair, in miles
+        ("analysis/green.md", {f"{GREEN_RECORDS:,}", "3.12"}),  # The manifest has the first one.
+    ],
+)
+def test_every_number_in_the_text_of_a_study_comes_from_its_tables(page, others):
+    """The command of each study compares its tables with the page, so the text cannot drift away from the data."""
+    known, said = numbers_of(page)
+    assert said - known == others
 
 
 # The pictures. They repeat published numbers, so they must not drift away from them.
@@ -121,7 +142,7 @@ def bar(root: ET.Element, name: str) -> dict[str, str]:
 def test_growth_chart_draws_the_three_answers_to_scale():
     root, labels, description = picture("growth")
     years, scales = compared_years(), set()
-    names = {"records": "Records", "rides": "Rides, each counted once", "counted": "Records with a passenger count above zero"}
+    names = {"records": "Trip records", "rides": "Estimated rides", "counted": "Records with a passenger count above zero"}
     for name, row in names.items():
         change = years[row][-1]
         drawn = bar(root, name)
@@ -131,6 +152,22 @@ def test_growth_chart_draws_the_three_answers_to_scale():
         edge = float(drawn["x"]) + (float(drawn["width"]) if change.startswith("−") else 0)
         scales.add(("zero", edge))
     assert len(scales) == 2
+
+
+def test_green_chart_draws_the_published_changes_to_scale():
+    """The two rules, for October and for the ten months, with one scale for all of them."""
+    root, labels, description = picture("green")
+    rows = table("analysis/green.md", "| Green trip records |")
+    scales = set()
+    for period, name in (("October", "october"), ("January–October", "ten-months")):
+        for rule, group in (("every record", "records"), ("passenger count above zero", "counted")):
+            change = rows[f"{period}, {rule}"][3]
+            [drawn] = root.findall(f".//svg:path[@id='{group}-{name}']", SVG)
+            assert change in labels and change in description and drawn.attrib["data-change"] == change
+            points = [float(x) for x in re.findall(r"[MHQ](\d+)", drawn.attrib["d"])]
+            zero, end = points[0], min(points) if change.startswith("−") else max(points)
+            scales.add((zero, round(abs(end - zero) / abs(float(change.strip("+−%"))))))
+    assert len(scales) == 1
 
 
 def test_every_page_names_the_filter_behind_the_fall():
@@ -144,7 +181,7 @@ def test_every_page_names_the_filter_behind_the_fall():
 def test_flex_fare_chart_draws_the_published_rides_to_scale():
     root, labels, description = picture("app-trips")
     years, scales = compared_years(), set()
-    rides, others = years["Rides, each counted once"], years["Rides outside Flex Fare"]
+    rides, others = years["Estimated rides"], years["Estimated rides outside Flex Fare"]
     for change in (rides[-1], others[-1]):
         assert change in labels and change in description
     for year, column in (("2023", 0), ("2026", -2)):

@@ -455,6 +455,42 @@ def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
     assert [difference[name] for name in ("months", "missing", "unexpected")] == [["2023-04"], 1, 1]
 
 
+def test_direct_query_reads_a_wrong_gold_before_and_after_the_comparison_fails(spark, test_env, publish, accept):
+    """This records a gap for whoever queries Gold directly. The public views close it, in test_publication.py.
+
+    Version A is published. In B, a trip is lost and another one with the same charge is there twice. The pipeline
+    accepts B, so Gold has it before compare_with_files starts. That task stops the report and takes nothing back.
+
+    This is a simulation. Views take the place of the tables, and replacing them takes the place of a refresh. The
+    runs on Databricks show the same order of tasks, and none of them failed in this comparison."""
+    cfg = test_env.config("2023-04-01", "2023-05-01")
+    april = [trip("2023-04-10 08:00:00", 10.0), trip("2023-04-10 09:00:00", 10.0), trip("2023-04-10 11:00:00", 7.0)]
+    test_env.write_manifest({"2023-04": test_env.source("2023-04", april)})
+    a = run_locally(spark, cfg)
+    hour = F.hour("tpep_pickup_datetime")
+
+    def consumer(config: str) -> tuple[list[int], dict[str, Decimal]]:
+        """Query Gold directly, as somebody with a SQL editor does."""
+        gold = spark.table(json.loads(Path(config).read_text(encoding="utf-8"))["tables"]["gold"])
+        return sorted(row[0] for row in gold.select(hour).collect()), monthly_totals(gold)
+
+    config = publish(cfg, a)
+    assert consumer(config) == ([8, 9, 11], {"2023-04": Decimal("27")})
+
+    damaged = a.silver.where(hour != 9).unionByName(a.silver.where(hour == 8))
+    validation = validate_batches(a.bronze, damaged, a.approvals, cfg.start)
+    assert [row["ok"] for row in validation.collect()] == [True]  # Every rule of the pipeline accepts B.
+    gate = publication_gate(damaged, validation, a.approvals)
+    gold, monthly = build_gold(damaged, gate), build_monthly_trips(damaged, gate)
+    config = publish(cfg, replace(a, silver=damaged, validation=validation, gold=gold, gold_monthly=monthly))
+    wrong = ([8, 8, 11], {"2023-04": Decimal("27")})
+    assert consumer(config) == wrong  # The number of trips and the total say nothing.
+
+    same_rows = "Gold trips = trips of the approved files in the window, including repeated rows"
+    assert accept(config)["mismatches"][0] == same_rows
+    assert consumer(config) == wrong
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -517,10 +553,18 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     assert [item["criterion"] for item in result["inconclusive"]] == ["last load"]
     assert len(result["criteria"]) == 22  # docs/operations.md tells the operator to expect this number.
     assert result["details"]["files_after_the_pickup_month"] == ["+0: 5", "+1: 1"]
+    # What the files hold, for the publication of Gold: two months of trips, and a row per month and type of fare
+    assert {month: count for month, (count, _) in result["details"]["source_trips"].items()} == {"2023-03": "2", "2023-04": "4"}
+    assert [row[:4] for row in result["details"]["source_months"]] == [
+        ["2023-03", "other", "2", "2"],
+        ["2023-04", "flex_fare", "1", "1"],
+        ["2023-04", "other", "3", "2"],
+    ]
+    assert result["details"]["approved_versions"] == [list(version) for version in approved]
     text = report(config)
     assert "| 2023-04 | 4 | 3 | 25.0% | 0.0 | 40.00 | 28.00 | 75.0% | 0 | 1 |" in text
     assert "- **Low passenger coverage**: 1 of 2 months are below 90%, from 2023-04 (75.0%) on." in text
-    assert "- **Rides recorded twice**: 1 records with US$ 44.00 repeat a ride, in 2023-04." in text
+    assert "- **Probable duplicate records**: 1 records with US$ 44.00 seem to repeat a ride, in 2023-04." in text
     assert "**New file**" not in text and "**Not the reviewed manifest**" not in text
 
     # The correction moves the March total. The fixed values say nothing about other bytes.

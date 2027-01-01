@@ -178,7 +178,7 @@ def source_monthly_trips(spark, paths: Sequence[str], cfg) -> DataFrame:
     """)
 
 
-def month_signatures(rows: DataFrame, columns: Sequence[str]) -> dict[str, tuple]:
+def month_signatures(rows: DataFrame, columns: Sequence[str] = tuple(GOLD_CONTRACT)) -> dict[str, tuple]:
     """Summarize all the rows of each pickup month in a count and a sum of hashes.
 
     Equal collections of rows give equal sums in any order, repeated rows included. A lost trip replaced by
@@ -194,9 +194,25 @@ def month_signatures(rows: DataFrame, columns: Sequence[str]) -> dict[str, tuple
     return {row["month"]: (row["trips"], row["sum"]) for row in totals.collect()}
 
 
-def compare_trips(expected: DataFrame, actual: DataFrame, columns: Sequence[str] = tuple(GOLD_CONTRACT)) -> dict:
-    """Find the months whose rows differ, then count the missing and unexpected rows of those months only."""
-    before, after = month_signatures(expected, columns), month_signatures(actual, columns)
+def source_details(signatures: dict[str, tuple], months: DataFrame) -> dict:
+    """Write what the files hold as text for the JSON. The publication compares its copies with it."""
+    return {
+        "source_trips": {month: [str(value) for value in signatures[month]] for month in sorted(signatures)},
+        "source_months": sorted([str(value) for value in row] for row in months.collect()),
+    }
+
+
+def compare_trips(
+    expected: DataFrame,
+    actual: DataFrame,
+    columns: Sequence[str] = tuple(GOLD_CONTRACT),
+    before: dict[str, tuple] | None = None,
+) -> dict:
+    """Find the months whose rows differ, then count the missing and unexpected rows of those months only.
+
+    before has the signatures of the expected rows, when somebody already computed them."""
+    before = before or month_signatures(expected, columns)
+    after = month_signatures(actual, columns)
     months = sorted(month for month in before.keys() | after.keys() if before.get(month) != after.get(month))
     if not months:
         return {"months": [], "missing": 0, "unexpected": 0, "samples": []}

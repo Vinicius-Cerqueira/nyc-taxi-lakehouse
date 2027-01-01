@@ -14,6 +14,11 @@
     "silver": "silver_trips",
     "gold": "gold_trips",
     "gold_monthly": "gold_monthly_trips",
+    "published": "published_trips",
+    "published_monthly": "published_monthly_trips",
+    "approved_publications": "approved_publications",
+    "public": "public_trips",
+    "public_monthly": "public_monthly_trips",
     "publications": "pipeline_events",
     "rejections": "rejection_log"
   }

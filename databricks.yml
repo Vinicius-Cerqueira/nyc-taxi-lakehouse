@@ -1,7 +1,8 @@
 # Databricks deployment for NYC Taxi Lakehouse.
 #
 # dev is the default target. Development mode adds a personal prefix to every name, schemas included, so it
-# never writes to the prod tables. The scenario tests exist only in dev.
+# never writes to the prod tables. The scenario tests, the approved publication of Gold and the candidate for green
+# taxis exist only in dev.
 
 bundle:
   name: nyc-taxi-lakehouse
@@ -14,6 +15,9 @@ variables:
   schema:
     description: Schema for the tables, the landing files and the results.
     default: nyc_yellow_taxi
+  green_schema:
+    description: Schema for everything of the green taxis, so that no name and no file is shared.
+    default: nyc_green_taxi
   failure_emails:
     description: >-
       Addresses that receive an email when a job fails. Keep them out of the repository, in
@@ -171,8 +175,24 @@ targets:
           catalog_name: ${var.catalog}
           name: ${var.schema}_tests
           comment: Temporary tables and files for scenario tests.
+        green:
+          catalog_name: ${var.catalog}
+          name: ${var.green_schema}
+          comment: Green Taxi trips and the monthly comparison with Yellow Taxi. A candidate, not a public product.
 
       volumes:
+        green_landing:
+          catalog_name: ${var.catalog}
+          schema_name: ${resources.schemas.green.name}
+          name: landing
+          volume_type: MANAGED
+          comment: Verified TLC files of green taxis, organized by file name and SHA-256.
+        green_results:
+          catalog_name: ${var.catalog}
+          schema_name: ${resources.schemas.green.name}
+          name: results
+          volume_type: MANAGED
+          comment: What each comparison of the two services checked.
         test_files:
           catalog_name: ${var.catalog}
           schema_name: ${resources.schemas.tests.name}
@@ -180,6 +200,26 @@ targets:
           volume_type: MANAGED
 
       pipelines:
+        # The same module with the green settings. It has its own schema, event log and checkpoints, and no Gold.
+        green_pipeline:
+          name: nyc-green-taxi-trips
+          catalog: ${var.catalog}
+          schema: ${resources.schemas.green.name}
+          serverless: true
+          continuous: false
+          channel: CURRENT
+          libraries:
+            - file:
+                path: ./src/sdp/pipeline.py
+          configuration:
+            taxi.root: ${workspace.file_path}
+            taxi.config: ${workspace.file_path}/config/green.json
+            taxi.schema: ${var.catalog}.${resources.schemas.green.name}
+          event_log:
+            catalog: ${var.catalog}
+            schema: ${resources.schemas.green.name}
+            name: pipeline_events
+
         # Same code, another schema and another configuration, written by the tests before each
         # update; every test uses its own table names (Bronze cannot be reset).
         sdp_test_pipeline:
@@ -204,6 +244,110 @@ targets:
             name: sdp_pipeline_events
 
       jobs:
+        # dev adds one task to the yellow job. It copies both Gold tables, checks the copies against what the comparison
+        # read from the files and makes them public with one inserted row. prod gets it after dev has shown that it works.
+        sdp_workflow:
+          # The number of an earlier publication that somebody makes public again. Use it with --only publish_gold.
+          parameters:
+            - name: publication
+              default: ""
+          tasks:
+            - task_key: publish_gold
+              environment_key: python
+              disable_auto_optimization: true
+              depends_on:
+                - task_key: compare_with_files
+              spark_python_task:
+                python_file: ./src/run_task.py
+                parameters:
+                  - publish_gold
+                  - --root
+                  - ${workspace.file_path}
+                  - --schema
+                  - ${var.catalog}.${resources.schemas.schema_sdp.name}
+                  - --until
+                  - "{{job.parameters.until}}"
+                  - --manifest
+                  - "{{job.parameters.manifest}}"
+                  - --target
+                  - ${bundle.target}
+                  - --evidence
+                  - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_{{job.run_id}}.json
+                  - --approve
+                  - "{{job.parameters.publication}}"
+                  - --started-at
+                  - "{{job.start_time.timestamp_ms}}"
+                  - --output
+                  - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/publication_{{job.run_id}}.json
+
+        # A failure here leaves the yellow tables and their job alone. The last task reads them and writes only
+        # service_months, in one commit and after DuckDB has counted the same files. Free Edition runs one pipeline
+        # at a time, so do not start this job while the yellow one runs.
+        green_workflow:
+          name: nyc-taxi-lakehouse-green
+          max_concurrent_runs: 1
+          timeout_seconds: 7200
+          email_notifications:
+            on_failure: ${var.failure_emails}
+          parameters:
+            - name: until
+              default: ""
+          tasks:
+            - task_key: verify_green_files
+              environment_key: python
+              disable_auto_optimization: true
+              spark_python_task:
+                python_file: ./src/run_task.py
+                parameters:
+                  - stage
+                  - --root
+                  - ${workspace.file_path}
+                  - --config
+                  - config/green.json
+                  - --schema
+                  - ${var.catalog}.${resources.schemas.green.name}
+                  - --until
+                  - "{{job.parameters.until}}"
+                  - --target
+                  - ${bundle.target}
+            - task_key: refresh_green_tables
+              max_retries: 0
+              depends_on:
+                - task_key: verify_green_files
+              pipeline_task:
+                pipeline_id: ${resources.pipelines.green_pipeline.id}
+                full_refresh: false
+            - task_key: publish_comparison
+              environment_key: python
+              disable_auto_optimization: true
+              depends_on:
+                - task_key: refresh_green_tables
+              spark_python_task:
+                python_file: ./src/run_task.py
+                parameters:
+                  - publish
+                  - --root
+                  - ${workspace.file_path}
+                  - --schema
+                  - ${var.catalog}.${resources.schemas.schema_sdp.name}
+                  - --green-schema
+                  - ${var.catalog}.${resources.schemas.green.name}
+                  - --until
+                  - "{{job.parameters.until}}"
+                  - --target
+                  - ${bundle.target}
+                  - --started-at
+                  - "{{job.start_time.timestamp_ms}}"
+                  - --output
+                  - /Volumes/${var.catalog}/${resources.schemas.green.name}/${resources.volumes.green_results.name}/service_months_{{job.run_id}}.json
+          environments:
+            - environment_key: python
+              spec:
+                environment_version: "5"
+                dependencies:
+                  - pyarrow==21.0.0
+                  - duckdb==1.5.5
+
         scenario_tests:
           name: nyc-taxi-lakehouse-scenario-tests
           max_concurrent_runs: 1
@@ -238,6 +382,7 @@ targets:
                 dependencies:
                   - pytest==8.3.5
                   - pyarrow==21.0.0
+                  - duckdb==1.5.5
 
   prod:
     mode: production

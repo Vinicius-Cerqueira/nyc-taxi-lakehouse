@@ -1,6 +1,7 @@
 """Start a job task by file path, as Databricks does, from a folder where nothing is installed."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from run_task import TASKS
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("task", ["stage", "accept", "report"])
+@pytest.mark.parametrize("task", ["stage", "accept", "report", "publish", "publish_gold"])
 def test_task_imports_the_deployed_project_by_path(tmp_path, task):
     deployed = tmp_path / "files"
     for folder in ("src", "analysis", "validation"):
@@ -38,6 +39,5 @@ def test_task_imports_the_deployed_project_by_path(tmp_path, task):
 
 def test_bundle_tasks_and_entry_points_agree():
     bundle = (ROOT / "databricks.yml").read_text(encoding="utf-8")
-    assert bundle.count("python_file: ./src/run_task.py") == len(TASKS)
-    for task in TASKS:
-        assert f"              - {task}\n" in bundle
+    started = re.findall(r"python_file: \./src/run_task\.py\n +parameters:\n +- (\w+)\n", bundle)
+    assert len(started) == bundle.count("run_task.py") and set(started) == set(TASKS)
