@@ -1,103 +1,49 @@
--- To run a block in the SQL editor, replace the table names in braces, e.g.
---     {gold}          workspace.nyc_taxi.gold_trips
---     {gold_monthly}  workspace.nyc_taxi.gold_monthly_trips
--- analysis/run_analysis.py does this for every block, using the SDP Gold tables by default.
+-- The questions of answers.md, asked of the two Gold tables.
 --
--- tpep_pickup_datetime is TIMESTAMP_NTZ, the local wall-clock time recorded at the source:
--- the pickup month and hour do not depend on the Spark session time zone.
+-- analysis/run_analysis.py runs every block on Databricks. analysis/reproduce.py runs the same text in DuckDB,
+-- on tables rebuilt from the public files. In a SQL editor, replace {gold} and {gold_monthly} with the full
+-- table names, for example workspace.nyc_yellow_taxi.gold_monthly_trips, and {last_month} with a month such as
+-- 2026-10. A file can hold a few trips of the next month, which is not delivered yet.
 
--- name: q1_monthly_totals
--- Total per pickup month. Sums use DECIMAL(38,6) and keep negative and large amounts.
--- The per-trip figure uses only trips in that month. The last columns show the tails and the
--- trips without a charge, which count in the denominator but add nothing to the sum.
-SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                        AS pickup_month,
-       count(*)                                                            AS trips,
-       sum(CAST(total_amount AS DECIMAL(38,6)))                            AS total_amount,
-       sum(CAST(total_amount AS DECIMAL(38,6))) / count(*)                 AS average_per_trip,
-       count_if(total_amount < 0)                                          AS negative_trips,
-       coalesce(sum(CASE WHEN total_amount < 0
-                         THEN CAST(total_amount AS DECIMAL(38,6)) END), 0) AS negative_sum,
-       max(CAST(total_amount AS DECIMAL(38,6)))                            AS max_total,
-       count_if(total_amount IS NULL)                                      AS missing_amounts
-FROM {gold}
-WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-01-01 00:00:00'
-  AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'
-GROUP BY 1
-ORDER BY 1;
+-- name: same_months
+-- Did yellow taxis grow? The same months of each year, from January to the last month delivered, counted in
+-- four ways. A year without all of them is left out. A ride can have more than one record.
+SELECT substring(pickup_month, 1, 4)                                     AS year,
+       sum(trips)                                                        AS trips,
+       sum(rides)                                                        AS rides,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE rides END)      AS other_rides,
+       sum(trips_with_passenger_count)                                   AS with_passenger_count
+FROM {gold_monthly}
+WHERE substring(pickup_month, 6, 2) <= substring('{last_month}', 6, 2) AND pickup_month <= '{last_month}'
+GROUP BY substring(pickup_month, 1, 4)
+HAVING count(DISTINCT pickup_month) = CAST(substring('{last_month}', 6, 2) AS INT)
+ORDER BY year;
 
--- name: q1_average
--- Question 1. Every month has the same weight. The PySpark cross-check requires all five months.
--- average_per_trip uses a different denominator and is shown only for comparison.
-WITH totals AS (
-  SELECT date_format(tpep_pickup_datetime, 'yyyy-MM') AS pickup_month,
-         count(*)                                     AS trips,
-         sum(CAST(total_amount AS DECIMAL(38,6)))     AS total
-  FROM {gold}
-  WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-01-01 00:00:00'
-    AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'
-  GROUP BY 1
-)
-SELECT count(*)                AS months,
-       sum(total)              AS amount_sum,
-       avg(total)              AS monthly_average,
-       sum(trips)              AS trips,
-       sum(total) / sum(trips) AS average_per_trip
-FROM totals;
-
--- name: q2_by_hour
--- Question 2. NULLIF excludes zeros from the average and keeps every trip in the coverage
--- denominator. An hour with only zeros and nulls stays visible, with a null average.
--- Divide recorded passengers in each hour by all 31 calendar days in May.
-SELECT hour(tpep_pickup_datetime)                   AS pickup_hour,
-       count(*)                                     AS trips,
-       count_if(passenger_count IS NULL)            AS nulls,
-       count_if(passenger_count = 0)                AS zeros,
-       count(nullif(passenger_count, 0))            AS eligible,
-       sum(nullif(passenger_count, 0))              AS passengers,
-       avg(nullif(passenger_count, 0))              AS avg_passengers,
-       sum(nullif(passenger_count, 0)) / 31         AS recorded_passengers_per_day,
-       count(nullif(passenger_count, 0)) / count(*) AS coverage
-FROM {gold}
-WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-05-01 00:00:00'
-  AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'
-GROUP BY 1
-ORDER BY 1;
-
--- name: q2_may
--- Overall May average per trip. The last two columns measure the effect of changing the
--- accepted passenger range or counting zeros. All three averages ignore nulls.
-SELECT count(*)                                                               AS trips,
-       count_if(passenger_count IS NULL)                                      AS nulls,
-       count_if(passenger_count = 0)                                          AS zeros,
-       count(nullif(passenger_count, 0))                                      AS eligible,
-       sum(nullif(passenger_count, 0))                                        AS passengers,
-       avg(nullif(passenger_count, 0))                                        AS avg_passengers,
-       sum(nullif(passenger_count, 0)) / 31                                   AS recorded_passengers_per_day,
-       avg(CASE WHEN passenger_count BETWEEN 1 AND 6 THEN passenger_count END) AS avg_1_to_6,
-       avg(passenger_count)                                                   AS avg_zeros_as_zero
-FROM {gold}
-WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-05-01 00:00:00'
-  AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00';
-
--- name: q2_distribution
--- How many May trips each assumption affects, including zeros and nulls.
-SELECT passenger_count, count(*) AS trips
-FROM {gold}
-WHERE tpep_pickup_datetime >= TIMESTAMP_NTZ '2023-05-01 00:00:00'
-  AND tpep_pickup_datetime <  TIMESTAMP_NTZ '2023-06-01 00:00:00'
-GROUP BY 1
-ORDER BY 1 NULLS FIRST;
-
--- name: q3_channels
--- App trips (Flex Fare) and passenger coverage by pickup month, from the monthly Gold table.
--- Flex Fare trips arrive without a passenger count, so their growth lowers the coverage of question 2.
+-- name: months
+-- One row per pickup month. The occupancy columns use only the trips with a passenger count above zero.
 SELECT pickup_month,
        sum(trips)                                                        AS trips,
+       sum(rides)                                                        AS rides,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN trips ELSE 0 END)      AS flex_fare,
        sum(total_amount)                                                 AS total_amount,
-       sum(CASE WHEN channel = 'flex_fare' THEN trips ELSE 0 END)        AS flex_fare,
-       sum(CASE WHEN channel = 'flex_fare' THEN total_amount ELSE 0 END) AS flex_fare_amount,
-       sum(trips) - sum(trips_without_passenger_count)                   AS eligible
+       sum(CASE WHEN fare_type = 'flex_fare' THEN total_amount END)      AS flex_fare_amount,
+       sum(trips_with_passenger_count)                                   AS with_passenger_count,
+       sum(passengers)                                                   AS passengers,
+       sum(trips_from_other_files)                                       AS from_other_files,
+       sum(trips_recorded_twice)                                         AS recorded_twice,
+       sum(amount_recorded_twice)                                        AS amount_recorded_twice
 FROM {gold_monthly}
-WHERE pickup_month BETWEEN '2023-01' AND '2023-05'
+WHERE pickup_month <= '{last_month}'
+GROUP BY pickup_month
+ORDER BY pickup_month;
+
+-- name: recount
+-- The same months counted again from the single trips. Both Gold tables must agree.
+SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                      AS pickup_month,
+       count(*)                                                          AS trips,
+       sum(CAST(total_amount AS DECIMAL(38,6)))                          AS total_amount,
+       count(CASE WHEN passenger_count > 0 THEN 1 END)                   AS with_passenger_count
+FROM {gold}
+WHERE date_format(tpep_pickup_datetime, 'yyyy-MM') <= '{last_month}'
 GROUP BY 1
 ORDER BY 1;

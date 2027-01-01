@@ -1,0 +1,18 @@
+# The same test with one aggregate in the validation
+
+code identity: sha256=d5527eba8e7a04804c4de61bc563978d8363f56647d1fe6e66592d1959b8e068 files=54
+spark.version=4.2.0
+pyspark.__version__=4.1.0
+python=3.12.3 pytest=8.3.5
+databricks-sdk=0.67.0
+
+collected 173 items / 172 deselected / 4 skipped / 1 selected
+tests/test_sdp.py::test_sdp_end_to_end_replay_and_new_month PASSED
+  update COMPLETED in 51 s: silver COMPLETED COMPLETE_RECOMPUTE, batch_validation COMPLETED COMPLETE_RECOMPUTE, gold COMPLETED COMPLETE_RECOMPUTE, gold_monthly COMPLETED COMPLETE_RECOMPUTE
+  update COMPLETED in 31 s: silver COMPLETED NO_OP, batch_validation COMPLETED NO_OP, gold COMPLETED NO_OP, gold_monthly COMPLETED NO_OP
+  update COMPLETED in 51 s: silver COMPLETED APPEND_ONLY, batch_validation COMPLETED GENERIC_AGGREGATE, gold COMPLETED ROW_BASED, gold_monthly COMPLETED ROW_BASED
+SKIPPED [1] tests/test_app_trips.py:18: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_midtown.py:12: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_open_source_pipeline.py:26: Databricks runs the managed version in test_sdp.py
+SKIPPED [1] tests/test_reproduce.py:16: could not import 'duckdb': No module named 'duckdb'
+=========== 1 passed, 4 skipped, 172 deselected in 210.81s (0:03:30) ===========

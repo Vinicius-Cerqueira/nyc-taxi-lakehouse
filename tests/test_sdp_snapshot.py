@@ -1,133 +1,89 @@
-"""Stage the five verified source files and replay the SDP transformations on them in local Spark.
+"""Check the real TLC files: every schema against its contract, and one file per schema through the layers.
 
-Only run when the local cache is present. File reads replace Auto Loader, and two
-sets of synthetic events stand in for the managed pipeline log. These tests have no network writes.
-"""
+These tests run only with the local cache. File reads replace Auto Loader, and nothing is written."""
 
-import hashlib
 import json
-import uuid
-from dataclasses import replace
+from collections import defaultdict
 from functools import reduce
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
-import pyarrow.parquet as pq
 import pytest
+from conftest import SOURCE_SCHEMAS
 from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
 
-from analysis.report import render_answers
-from analysis.run_analysis import analyze
-from sdp import landing
-from sdp.bronze import normalize_stream
-from sdp.config import approved_files, load_config, load_manifest
+from sdp.approvals import APPROVALS, REPLACED, ddl
+from sdp.bronze import RESCUED_COLUMN, normalize
+from sdp.config import load_config, load_manifest
+from sdp.contracts import CONTRACTS, contract_for, delivery_month
 from sdp.gold import build_gold, build_monthly_trips
-from sdp.quality import expected_batches_df, publication_gate, validate_batches
+from sdp.landing import approved_rows
+from sdp.quality import publication_gate, validate_batches
 from sdp.silver import build_silver
-from sdp.versions import ExpectedBatch, approved_versions
-from validation.acceptance import multiset_difference, source_monthly_trips, source_trips
-from validation.reference import REFERENCE
+from validation.acceptance import compare_trips, multiset_difference, source_monthly_trips, source_trips
 
 ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+ENTRIES = {delivery_month(entry.file_name): entry for entry in load_manifest(ROOT / "config/manifest.json")}
+SAMPLES = ("2022-12", "2023-02", "2025-01", "2026-06")  # The first file of each contract
 needs_tlc_files = pytest.mark.skipif(
-    not (ROOT / "data").is_dir(), reason="Run python -m analysis.reproduce to cache TLC files"
+    not all((DATA / ENTRIES[month].file_name).exists() for month in SAMPLES),
+    reason="Run python -m analysis.reproduce to cache the TLC files",
 )
 
 
 @needs_tlc_files
-def test_approved_files_pass_staging(monkeypatch):
-    """Stage the cached copies with the hashes and sizes in the committed manifest."""
-    # A stale cache must report the mismatch even without a Spark session for the audit table.
-    audit = []
-    monkeypatch.setattr(landing, "record_rejections", lambda spark, table, rows: audit.extend(rows))
-    manifest = json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))
-    for entry in manifest["files"]:
-        entry["url"] = (ROOT / "data" / entry["file_name"]).as_uri()
-    with TemporaryDirectory() as tmp:  # Remove the 264 MB that tmp_path would keep.
-        local = Path(tmp) / "manifest.json"
-        local.write_text(json.dumps(manifest), encoding="utf-8")
-        cfg = replace(load_config(ROOT / "config/sdp.json"), manifest=str(local), landing=f"{tmp}/landing")
-        staged = landing.stage_approved_files(None, cfg)
-        assert len(staged) == 5 and sum(file.file_rows for file in staged) == 16_186_386
-        assert landing.stage_approved_files(None, cfg) == staged
-        assert not audit
+def test_real_files_follow_the_contract_of_their_month():
+    """Read only the footers. The fixtures describe the same files, with the order of the columns."""
+    import pyarrow.parquet as pq
+
+    checked = defaultdict(int)
+    for entry in ENTRIES.values():
+        path = DATA / entry.file_name
+        if not path.exists():
+            continue
+        assert approved_rows(entry, path) == entry.rows
+        contract = contract_for(entry.file_name)
+        fields = [(field.name, field.type) for field in pq.read_schema(path)]
+        assert fields == SOURCE_SCHEMAS[contract.first_month], entry.file_name
+        checked[contract.first_month] += 1
+    assert set(checked) == {contract.first_month for contract in CONTRACTS}
 
 
 @pytest.mark.spark
 @needs_tlc_files
-def test_sdp_snapshot(spark):
-    suffix = uuid.uuid4().hex
-    cfg = replace(
-        load_config(ROOT / "config/sdp.json"),
-        publications=f"simulated_events_{suffix}",
-        gold=f"local_gold_{suffix}",
-        gold_monthly=f"local_gold_monthly_{suffix}",
-        silver=f"local_silver_{suffix}",
-    )
-    manifest = load_manifest(cfg.manifest)
-    entries = {e.file_name: e for e in manifest}
-    batches, frames = [], []
-    for filename in cfg.expected_files():
-        entry = entries[filename]
-        path = ROOT / "data" / filename
-        assert entry.approved and path.stat().st_size == entry.bytes
-        with path.open("rb") as source:
-            assert hashlib.file_digest(source, "sha256").hexdigest() == entry.sha256
-        batches.append(ExpectedBatch(filename, entry.sha256, str(path), pq.read_metadata(path).num_rows))
-        frames.append(normalize_stream(spark.read.parquet(str(path)), filename, entry.sha256))
-
+def test_one_real_file_of_each_schema_reaches_gold(spark):
+    """13.5 million trips. Both Gold tables must equal a separate reading of the same four files."""
+    cfg = load_config(ROOT / "config/sdp.json")
+    entries = [ENTRIES[month] for month in SAMPLES]
+    paths = [str(DATA / entry.file_name) for entry in entries]
+    frames = []
+    for path in paths:
+        contract = contract_for(Path(path).name)
+        files = spark.read.schema(contract.ddl).parquet(path)
+        frames.append(normalize(files.withColumn(RESCUED_COLUMN, F.lit(None).cast("string")), contract))
     bronze = reduce(DataFrame.unionByName, frames)
-    silver = build_silver(bronze, approved_versions(batches), cfg)
-    validation = validate_batches(bronze, silver, expected_batches_df(spark, batches), cfg)
-    checks = validation.collect()
-    assert len(checks) == len(batches) == 5 and all(row.ok for row in checks), checks
-    released = publication_gate(validation)
-    gold, monthly = build_gold(silver, released).cache(), build_monthly_trips(silver, released).cache()
-    try:
-        assert gold.count() == 16_186_282
-        gold.createOrReplaceTempView(cfg.gold)
-        validation.createOrReplaceTempView(cfg.validation)
-        source = source_trips(spark, [batch.path for batch in batches], cfg)
-        assert multiset_difference(source, gold) == {"missing": 0, "unexpected": 0, "samples": []}
-        monthly.createOrReplaceTempView(cfg.gold_monthly)
-        recount = source_monthly_trips(spark, [batch.path for batch in batches], cfg)
-        assert multiset_difference(recount, monthly) == {"missing": 0, "unexpected": 0, "samples": []}
-        rows = monthly.collect()
-        assert len(rows) == 10  # Five months in two channels
-        assert sum(row.trips for row in rows) == REFERENCE["period_rows"]
-        assert sum(row.trips for row in rows if row.channel == "flex_fare") == REFERENCE["flex_fare_trips"]
-        unusable = sum(row.trips_without_passenger_count for row in rows)
-        assert unusable == REFERENCE["trips_without_passenger_count"]
-        spark.sql("""
-            SELECT named_struct('update_id', uid, 'flow_name', flow) AS origin,
-                   ts AS timestamp, level, event_type, 'test message' AS message,
-                   to_json(named_struct('update_progress', named_struct('state', state),
-                                        'flow_progress', named_struct('status', status))) AS details
-            FROM VALUES
-                ('old', 1, 'ERROR', 'update_progress', 'FAILED', 'old_flow', NULL),
-                ('new', 2, 'INFO', 'flow_progress', NULL, 'batch_validation', 'COMPLETED'),
-                ('new', 3, 'INFO', 'flow_progress', NULL, '{gold}', 'COMPLETED'),
-                ('new', 4, 'INFO', 'flow_progress', NULL, '{gold_monthly}', 'COMPLETED'),
-                ('new', 5, 'INFO', 'update_progress', 'COMPLETED', NULL, NULL)
-            AS events(uid, ts, level, event_type, state, flow, status)
-        """.replace("{gold}", cfg.gold).replace("{gold_monthly}", cfg.gold_monthly)).createOrReplaceTempView(
-            cfg.publications
-        )
-        sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
-        timeline = spark.sql(sql.replace("{event_log}", cfg.publications)).collect()
-        assert {row.update_id for row in timeline} == {"new"}
-        results, matched, *_ = analyze(
-            spark, cfg, ROOT / "analysis/answers.sql", approved_files(cfg, manifest)
-        )
-        assert len(matched) == 6 and all(matched.values()), matched
-        expected = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
-        assert [r for r in render_answers(results) if r.startswith("|")] == [
-            r for r in expected if r.startswith("|")
-        ]
-    finally:
-        gold.unpersist()
-        monthly.unpersist()
-        spark.catalog.dropTempView(cfg.gold)
-        spark.catalog.dropTempView(cfg.gold_monthly)
-        spark.catalog.dropTempView(cfg.validation)
-        spark.catalog.dropTempView(cfg.publications)
+    # The cache has no hash in its paths.
+    approvals = spark.createDataFrame([(entry.file_name, "", entry.rows) for entry in entries], ddl(APPROVALS))
+    silver = build_silver(bronze, spark.createDataFrame([], ddl(REPLACED)), cfg.start)
+    validation = validate_batches(bronze, silver, approvals, cfg.start)
+    assert [row["ok"] for row in validation.collect()] == [True] * 4
+    gate = publication_gate(silver, validation, approvals)
+    source = source_trips(spark, paths, cfg)
+    assert compare_trips(source, build_gold(silver, gate))["months"] == []
+    recount = source_monthly_trips(spark, paths, cfg)
+    monthly = build_monthly_trips(silver, gate)
+    assert multiset_difference(recount, monthly) == {"missing": 0, "unexpected": 0, "samples": []}
+
+
+@needs_tlc_files
+def test_cached_files_are_the_approved_bytes():
+    """A stale cache would make the other tests speak about other files."""
+    import hashlib
+
+    manifest = json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))["files"]
+    for entry in manifest:
+        path = DATA / entry["file_name"]
+        if path.exists():
+            with path.open("rb") as content:
+                assert hashlib.file_digest(content, "sha256").hexdigest() == entry["sha256"], path.name

@@ -1,6 +1,6 @@
 # NYC Taxi Lakehouse
 
-A lakehouse for New York's yellow taxi records, [run and checked on **Databricks**](docs/evidence/README.md) with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. It turns five monthly files into tables with **16,186,282 trips**. When a file turns out to be wrong, it can be corrected or rolled back without losing a trip.
+Every New York yellow taxi trip since January 2023, **166 million records** from 47 monthly files, in a lakehouse on **Databricks** with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. Silver ties each trip to the exact version of its file, so a wrong file can be corrected or rolled back. Every run compares Gold with the source.
 
 [![Checks](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
@@ -9,58 +9,82 @@ A lakehouse for New York's yellow taxi records, [run and checked on **Databricks
 
 ## The finding
 
-New York's yellow taxis recorded **17.1% more trips** in the first half of 2026 than in the first half of 2023. Without Flex Fare, the upfront-price trips requested in an app, they recorded **10.3% fewer**.
+Did New York's yellow taxis grow? The same files say **+20.1%** or **−8.3%**. It depends on one cleaning step.
 
-[![New York yellow taxi trips, first half of 2026 against first half of 2023. All trips rose 17.1%, from 19.5 to 22.8 million. App trips went from 0.5 to 5.8 million. All other trips fell 10.3%, from 19.0 to 17.0 million.](docs/app-trips.svg)](analysis/app_trips.md)
+[![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count each ride once, without refunds and double records: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
 
-DuckDB counts these trips straight from the public files of the city's Taxi and Limousine Commission (TLC). The lakehouse answers the same question for the five months it holds. In its `gold_monthly_trips` table, app trips go from 2.34% of January 2023 to 2.90% of May.
+All the growth is in Flex Fare, a price agreed before the ride, mostly in an app. In October 2026, 28.3% of the trip records came from requests in **Uber or Lyft**.
 
-App trips also arrive without a passenger count. By June 2026 only 73.3% of the trips had a count above zero, down from 95.4% in May 2023, and no schema check would notice. The report job now warns about it. [Sources, limits and the double-counting test](analysis/app_trips.md).
+No column and no type gave this away. What the values mean changed three times, and the pipeline warns about each one:
 
-## Architecture
+| Since | What changed | What it breaks |
+| --- | --- | --- |
+| March 2024 | The records without a passenger count passed 10%. In October 2026 they are three in ten. | A routine filter turns growth into a fall. |
+| December 2025 | The average charge of a Flex Fare trip went from US$ 15.03 to US$ 34.16 in one month. | Revenue is not comparable. |
+| July 2026 | One provider sends some Flex Fare rides twice, as two different trips. | 387,200 rides and US$ 9.7 million count twice. |
 
-[![A Databricks job verifies NYC TLC files in a Unity Catalog volume. Auto Loader appends to Bronze. Silver selects approved versions and filters pickup time. Two Gold tables reconcile the results before publication.](docs/architecture.svg)](docs/architecture.svg)
+[46 months of results](analysis/answers.md) · [The study, its sources and its limits](analysis/app_trips.md)
 
-[Layers, modules and table contracts](docs/architecture.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml)
+## When a file is wrong
 
-**The same graph on Databricks**, with the rows that each flow wrote. [Results, logs and limits of the run](docs/evidence/README.md).
+TLC, the city's taxi commission, publishes one file per month. Its April 2023 file also holds 41 trips that began in March. **If that file is corrected, March has to change too, and there must be a way back.**
 
-[![First load on Databricks, December 31, 2026. The job verified the TLC files and refreshed the tables. Five Auto Loader flows wrote 16,186,386 rows to Bronze. Silver and Gold have 16,186,282 trips, the monthly Gold table has ten rows, and the seven validation rules passed.](docs/evidence/first-load.svg)](docs/evidence/README.md)
+On Databricks, next to the other 46 files, a copy of that file with US$ 2 more on a trip of March 31 was approved, and then the original again:
+
+| Approved file for April | March 2023 | April 2023 |
+| --- | ---: | ---: |
+| From TLC | US$ 94,634,027.66 | US$ 92,956,843.11 |
+| Copy with one charge changed | **US$ 94,634,029.66** | US$ 92,956,843.11 |
+| From TLC again | US$ 94,634,027.66 | US$ 92,956,843.11 |
+
+A reviewed manifest decides which version counts. Bronze keeps all of them, and nobody edits a table by hand. [Run a small version on your computer](docs/demo.md), without a Databricks account.
+
+## On Databricks
+
+[![A new month on Databricks. July 2026 arrives. One of four Auto Loader streams wrote 3,530,109 rows to Bronze. Silver read only those rows, in 10 seconds. Gold changed only what it had to. The job also verified the files before and compared every trip with them afterwards.](docs/evidence/new-month.svg)](docs/evidence/README.md)
+
+| What arrived | Bronze wrote | Silver | `gold_trips` | Pipeline |
+| --- | ---: | --- | --- | ---: |
+| The first 40 files | 142,679,303 rows | everything, 52 s | everything, 40 s | 235 s |
+| July 2026 | 3,530,109 rows | new rows, 10 s | changed rows, 18 s | 123 s |
+| The same files again | nothing | skipped | skipped | 55 s |
+| April 2023, corrected | 3,288,250 rows | changed rows, 25 s | changed rows, 45 s | 166 s |
+
+[Every run, its logs and what went wrong on the way](docs/evidence/README.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml) · [Layers and table contracts](docs/architecture.md)
 
 ## What makes it hard
 
-- **The file version is the unit of correction.** TLC publishes whole files and no trip ID. A reviewed SHA-256 decides which version Silver reads. Bronze keeps the others, so restoring an approval restores the tables. A corrected April file can change March, because 333 trips sit in another month's file.
-- **Trips are never deduplicated.** 137 pairs of trips look identical in Gold and differ in other source fields. A `DISTINCT` would drop US$ 2,388.01 in charges.
-- **Gold checks its own input.** After a failed refresh, an old validation result can stay visible. Each Gold table reruns [seven rules](src/sdp/quality.py) inside its own query and publishes nothing if one fails.
+- **Read only what changed.** The first incremental design took 184 seconds to add a month to Silver. Computing all of Silver again took 52. After [one join was inverted](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), a new month takes 10. In Gold, the same kind of refresh is [no faster at this size](docs/evidence/README.md#what-each-run-did).
+- **Where a check runs matters.** In an incremental refresh, a validation rejected a month that was right, and another check blocked the way back from a wrong file. [Both now run once, on the final numbers](docs/decisions.md#2-checks-that-ran-in-the-middle-of-a-change).
+- **Nothing is deleted as a duplicate.** TLC publishes no trip ID, and `DISTINCT` does not find the 387,200 rides recorded twice, because the two records differ. Gold keeps both and counts the second ones apart.
+- **A failed validation publishes nothing.** Gold also checks that its rows are the ones that were validated, because a failed update leaves the previous result of the validation in place.
 
-An [acceptance job](validation/check_acceptance.py) then compares every Gold row with the source files. In the [Databricks run of December 31, 2026](docs/evidence/README.md), at commit `a7cabc4`, it found no difference. [Each decision, its cost and when to revisit it](docs/decisions.md).
+[Each decision, its cost and what would reopen it](docs/decisions.md).
 
 ## Run it
 
-**The finding**, with Python 3.12 and DuckDB. It took 23 seconds here and saves nothing.
+**See the rides recorded twice**, with Python 3.12. It installs only DuckDB, reads six of the public files over HTTP, took 25 seconds here and saves nothing.
 
 ```bash
-python -m pip install duckdb==1.5.5 && python -m analysis.app_trips
+python -m pip install -e . && python -m analysis.app_trips
 ```
 
-**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install. No Databricks account.
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 85 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install.
 
 ```bash
 python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
 ```
 
-[![Output of the demonstration. The March total goes from US$ 40 to US$ 42 after the correction and back to US$ 40 after the rollback. A file without VendorID is rejected.](docs/demo.svg)](docs/demo.md)
-
-[What the demonstration shows](docs/demo.md) · [Reproduce the published answers](analysis/answers.md#reproduce-these-results) · [Deploy to Databricks](docs/operations.md#run-on-databricks)
+[Rebuild all the results from the 47 files](analysis/answers.md#reproduce-these-results) · [Deploy to Databricks and add a month](docs/operations.md)
 
 ## Limits
 
-- **It ran on Databricks only in `dev`, on Free Edition.** On December 31, 2026 the first load, the acceptance checks and a replay passed at commit `a7cabc4`. The failure tests passed at `085234e`, after [one fix](docs/evidence/README.md#what-failed-on-the-way). The `prod` target and an account without admin rights have not been tried. [Results and logs](docs/evidence/README.md) · [What was checked, and when](docs/operations.md#validation-history).
-- **The tables stop in May 2023.** Files from 2025 on have a new column, and [staging blocks them](docs/operations.md#reproduce-the-schema-change) until someone reviews the schema.
-- **No saving has been measured.** DuckDB would be enough for a static report. [When this pipeline earns its cost](docs/decisions.md#would-duckdb-be-enough).
+- **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
+- **Gold is published before the last comparison with the source.** If that comparison failed, the job would stop, but a direct query could read the wrong rows until someone acts.
+- **No cost was measured.** The times come from single runs on shared serverless compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 
-## Read more
+## More
 
-[Answers for January to May 2023](analysis/answers.md) · [Data exploration](analysis/exploration.md) · [When taxi flow reverses in Midtown](analysis/midtown.md) · [Operations](docs/operations.md) · [Planned experiments](docs/experiments.md)
+[What the 47 files look like](analysis/exploration.md) · [When taxi flow reverses in Midtown](analysis/midtown.md) · [Operations](docs/operations.md)
 
 AI assistants contributed to implementation, test design, analysis and documentation. The repository includes the input manifest, executable checks and known limitations so reviewers can verify the results.

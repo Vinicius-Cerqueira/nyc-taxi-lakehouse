@@ -1,26 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
-  <title id="title">NYC Taxi Lakehouse: yellow taxis grew only through app requests</title>
-  <desc id="desc">First half of 2026 against first half of 2023. All yellow taxi trips rose +17.1%, from 19.5 to 22.8 million. Trips requested in an app went from 0.5 to 5.8 million. All other trips changed by −10.3%, from 19.0 to 17.0 million.</desc>
+  <title id="title">NYC Taxi Lakehouse</title>
+  <desc id="desc">A lakehouse with 166 million New York taxi records from 47 files in 4 schemas, on Databricks with Spark Declarative Pipelines, Auto Loader and Delta Lake. 387,200 rides are recorded twice in the public files.</desc>
   <rect width="1280" height="640" fill="#0e1e2c"/>
   <g font-family="Segoe UI, Arial, sans-serif">
-    <text x="72" y="104" font-size="54" font-weight="700" fill="#f7fafc">Yellow taxis grew only through app requests</text>
-    <text x="72" y="152" font-size="32" font-weight="400" fill="#c1ceda">New York, first half of 2026 against first half of 2023</text>
-    <text x="72" y="278" font-size="116" font-weight="700" fill="#f7fafc">+17.1%</text>
-    <text x="76" y="322" font-size="32" font-weight="400" fill="#c1ceda">all trips</text>
-    <text x="660" y="278" font-size="116" font-weight="700" fill="#f7fafc">−10.3%</text>
-    <text x="664" y="322" font-size="32" font-weight="400" fill="#c1ceda">without app trips (Flex Fare)</text>
-    <text x="72" y="407" font-size="32" font-weight="600" fill="#f7fafc">2023</text>
-    <rect id="others-2023" x="164" y="368" width="714.20" height="54" fill="#5d7589" data-trips="18965068"/>
-    <rect id="app-2023" x="881.20" y="368" width="19.90" height="54" fill="#c98500" data-trips="528552"/>
-    <text x="182" y="406" font-size="32" font-weight="600" fill="#f7fafc">19.0 million</text>
-    <text x="915.11" y="406" font-size="32" font-weight="600" fill="#f7fafc">0.5 million by app</text>
-    <text x="72" y="479" font-size="32" font-weight="600" fill="#f7fafc">2026</text>
-    <rect id="others-2026" x="164" y="440" width="640.61" height="54" fill="#5d7589" data-trips="17010750"/>
-    <rect id="app-2026" x="807.61" y="440" width="219.39" height="54" fill="#c98500" data-trips="5825780"/>
-    <text x="182" y="478" font-size="32" font-weight="600" fill="#f7fafc">17.0 million</text>
-    <text x="824.61" y="478" font-size="32" font-weight="700" fill="#0e1e2c">5.8 million</text>
-    <path d="M72 540 H1208" stroke="#334657" stroke-width="2"/>
-    <text x="72" y="588" font-size="32" font-weight="700" fill="#f7fafc">NYC Taxi Lakehouse</text>
-    <text x="1208" y="588" font-size="28" font-weight="400" fill="#c1ceda" text-anchor="end">Databricks · Spark Declarative Pipelines · Delta Lake · DuckDB</text>
+    <text x="72" y="138" font-size="96" font-weight="700" fill="#f7fafc">NYC Taxi Lakehouse</text>
+    <text x="76" y="200" font-size="35" font-weight="400" fill="#c1ceda">Databricks · Spark Declarative Pipelines · Auto Loader · Delta Lake</text>
+    <path d="M72 246 H1208" stroke="#334657" stroke-width="2"/>
+    <text x="72" y="392" font-size="76" font-weight="700" fill="#f7fafc">166 million</text>
+    <text x="74" y="452" font-size="32" font-weight="400" fill="#c1ceda">taxi records, compared</text>
+    <text x="74" y="494" font-size="32" font-weight="400" fill="#c1ceda">with the source in every run</text>
+    <text x="528" y="392" font-size="76" font-weight="700" fill="#f7fafc">47 files</text>
+    <text x="530" y="452" font-size="32" font-weight="400" fill="#c1ceda">in 4 schemas. Any one</text>
+    <text x="530" y="494" font-size="32" font-weight="400" fill="#c1ceda">can be rolled back</text>
+    <text x="900" y="392" font-size="76" font-weight="700" fill="#c98500">387,200</text>
+    <text x="902" y="452" font-size="32" font-weight="400" fill="#c1ceda">rides recorded twice,</text>
+    <text x="902" y="494" font-size="32" font-weight="400" fill="#c1ceda">in the public files</text>
+    <text x="72" y="588" font-size="32" font-weight="600" fill="#f7fafc">Every New York yellow taxi trip since January 2023</text>
   </g>
 </svg>

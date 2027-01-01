@@ -28,9 +28,24 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q -rs -m "not spark"
 
+  # The first command of the README, for a reader who has only Python. --help stops before the download.
+  readme-command:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . && python -m analysis.app_trips --help
+
   local-spark:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [tests/test_scenarios.py, --ignore=tests/test_scenarios.py]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -41,12 +56,12 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: python -m pip install -r requirements.txt
-      - run: python -m pytest -q -rs -m spark
+      - run: python -m pytest -q -rs -m spark ${{ matrix.tests }}
 
   # The module that Databricks runs, on open-source declarative pipelines with Delta tables.
   open-source-pipeline:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

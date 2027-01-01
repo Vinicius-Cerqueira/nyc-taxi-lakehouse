@@ -1,38 +1,53 @@
-"""Expected contracts, file versions and totals. The DuckDB analyses read this too, so it needs no Spark."""
+"""Expected contracts and totals, computed in DuckDB without pipeline code. This module needs no Spark."""
 
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable
 from decimal import Decimal
 
 GOLD_CONTRACT = {
     "VendorID": "bigint",
-    "passenger_count": "bigint",
-    "total_amount": "double",
     "tpep_pickup_datetime": "timestamp_ntz",
     "tpep_dropoff_datetime": "timestamp_ntz",
+    "PULocationID": "bigint",
+    "DOLocationID": "bigint",
+    "passenger_count": "bigint",
+    "trip_distance": "double",
+    "payment_type": "bigint",
+    "request_source": "string",
+    "total_amount": "double",
 }
 MONTHLY_CONTRACT = {
     "pickup_month": "string",
-    "channel": "string",
+    "fare_type": "string",
     "trips": "bigint",
+    "rides": "bigint",
     "total_amount": "decimal(38,6)",
-    "trips_without_passenger_count": "bigint",
+    "trips_with_passenger_count": "bigint",
+    "passengers": "bigint",
+    "trips_from_other_files": "bigint",
+    "trips_recorded_twice": "bigint",
+    "amount_recorded_twice": "decimal(38,6)",
 }
-# Computed separately in DuckDB on exactly these five files.
-REFERENCE = {
-    "file_rows": 16_186_386,
-    "period_rows": 16_186_282,
-    "march_in_april_file": 41,
-    "period_in_other_month_file": 333,
-    "average_of_monthly_totals": Decimal("90120269.65"),
-    "may_trips": 3_513_645,
-    "may_eligible": 3_352_124,
-    "may_coverage_pct": Decimal("95.40"),
-    "flex_fare_trips": 428_665,
-    "trips_without_passenger_count": 702_146,
+# What analysis/reproduce.py computes from the 47 approved files, for the months that TLC delivered.
+# --references prints these lines again.
+REFERENCE: dict[str, int | Decimal] = {
+    "file_rows": 169_547_590,
+    "trips": 166_147_858,
+    "rides": 163_966_470,
+    "flex_fare": 27_244_313,
+    "total_amount": Decimal("4704565371.970000"),
+    "trips_with_passenger_count": 137_545_072,
+    "passengers": 182_738_834,
+    "trips_from_other_files": 1_384,
+    "trips_recorded_twice": 419_273,
+    "amount_recorded_twice": Decimal("11174715.030000"),
 }
-REFERENCE_VERSIONS = {
-    "yellow_tripdata_2023-01.parquet": "32df6f67578fa86c484a6b5ef23a5281992ff085521082340b0f9e5889e9a572",
-    "yellow_tripdata_2023-02.parquet": "4809e6aaac64f05a62d16a25d55713be1537ad64fc261e895eaf2d2120fe750a",
-    "yellow_tripdata_2023-03.parquet": "e7d44943111b007bf0e7084863511886e0db29f862f9a96239383a1f86c6c26e",
-    "yellow_tripdata_2023-04.parquet": "95c01c53c865e06489179bdecce3a59603697a1557c4d5d183c20ae13a144dc6",
-    "yellow_tripdata_2023-05.parquet": "9bd7d1c557bb9d0413619ba296b4828b884852a70bd07f2230b83f080d9a8591",
-}
+REFERENCE_VERSIONS = "f2fe7de8f17ee4d98f5a6925ff531837e537135c7dc66e1c8cf273e01db037aa"
+
+
+def versions_digest(versions: Iterable[tuple[str, str]]) -> str:
+    """Name a set of approved file versions, whatever their order."""
+    lines = "".join(f"{file_name} {sha256}\n" for file_name, sha256 in sorted(versions))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()

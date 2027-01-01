@@ -1,0 +1,21 @@
+# The end-to-end test with joins in the validation
+
+code identity: sha256=ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558 files=54
+spark.version=4.2.0
+pyspark.__version__=4.1.0
+python=3.12.3 pytest=8.3.5
+databricks-sdk=0.67.0
+
+collected 172 items / 171 deselected / 4 skipped / 1 selected
+tests/test_sdp.py::test_sdp_end_to_end_replay_and_new_month FAILED
+  update COMPLETED in 92 s: silver COMPLETED COMPLETE_RECOMPUTE, batch_validation COMPLETED COMPLETE_RECOMPUTE, gold COMPLETED COMPLETE_RECOMPUTE, gold_monthly COMPLETED COMPLETE_RECOMPUTE
+  update COMPLETED in 41 s: silver COMPLETED NO_OP, batch_validation COMPLETED NO_OP, gold COMPLETED NO_OP, gold_monthly COMPLETED NO_OP
+  update FAILED in 51 s: silver COMPLETED APPEND_ONLY, batch_validation FAILED ROW_BASED, gold SKIPPED, gold_monthly SKIPPED
+  error: batch_validation: Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' has FAILED. {true, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet, bronze_silver_count, bronze_silver_sum'. Input data: 'Input could not be determined from t
+  error: : Update 0a1636 is FAILED since flow workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation failed an expectation check. {false, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet, bronze_silver_count, bronze_silver_sum'. Input data: 'Input
+SKIPPED [1] tests/test_app_trips.py:18: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_midtown.py:12: could not import 'duckdb': No module named 'duckdb'
+SKIPPED [1] tests/test_open_source_pipeline.py:26: Databricks runs the managed version in test_sdp.py
+SKIPPED [1] tests/test_reproduce.py:16: could not import 'duckdb': No module named 'duckdb'
+FAILED tests/test_sdp.py::test_sdp_end_to_end_replay_and_new_month - AssertionError: ['batch_validation: Flow \'workspace.dev_<user>...
+=========== 1 failed, 4 skipped, 171 deselected in 277.03s (0:04:37) ===========

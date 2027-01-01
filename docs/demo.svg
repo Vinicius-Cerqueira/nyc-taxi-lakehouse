@@ -23,7 +23,7 @@
     <text xml:space="preserve" x="40" y="423" fill="#c1ceda">Silver  2023-03@1574b784, 2023-04@ae4f855a</text>
     <text xml:space="preserve" x="40" y="444" fill="#c1ceda">Bronze  2023-03@1574b784, 2023-04@abfb55c5, 2023-04@ae4f855a</text>
     <text xml:space="preserve" x="22" y="486" fill="#f7fafc" font-weight="700">Incompatible version</text>
-    <text xml:space="preserve" x="40" y="507" fill="#ff7b72">yellow_tripdata_2023-04.parquet: missing required column: VendorID</text>
+    <text xml:space="preserve" x="40" y="507" fill="#ff7b72">yellow_tripdata_2023-04.parquet: missing column: VendorID</text>
     <text xml:space="preserve" x="22" y="549" fill="#f7fafc" font-weight="700">Recovery from the retained version</text>
     <text xml:space="preserve" x="40" y="570" fill="#ffcc4b">Gold    2023-04 US$ 40 (1 trip)</text>
     <text xml:space="preserve" x="40" y="591" fill="#c1ceda">Silver  2023-04@7b8487b8</text>

@@ -1,16 +1,13 @@
 """Run src/sdp/pipeline.py on open-source declarative pipelines. spark-pipelines loads this file.
 
-Spark 4.2 has the same API without expectations and without Auto Loader. Supply both here: a failed
-expectation raises an error, and a file stream reads the folder of one version."""
+Spark 4.2 has the same API without expectations, Auto Loader and refresh policies. Supply the first two here:
+a failed expectation raises an error, and a file stream reads the folder of one contract."""
 
-import glob
 import runpy
 
-import pyarrow.parquet as pq
 from pyspark import pipelines as dp
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
-from pyspark.sql.pandas.types import from_arrow_schema
 
 spark = SparkSession.getActiveSession() or SparkSession.builder.getOrCreate()
 
@@ -30,27 +27,33 @@ def expect_all_or_fail(expectations):
     return attach
 
 
+def without_policy(refresh_policy=None, **options):
+    """Open-source Spark recomputes every view."""
+    return materialized_view(**options)
+
+
 class FileStream:
     """Answer the cloudFiles options that the pipeline uses."""
 
     def __init__(self, reader):
-        self.reader, self.pattern = reader, "*"
+        self.reader = reader
 
     def option(self, key, value):
-        if key == "pathGlobFilter":
-            self.pattern = value
+        if key == "rescuedDataColumn":
+            self.rescued = value
         return self
 
-    def load(self, directory):
-        [path] = glob.glob(f"{directory}/{self.pattern}")
-        schema = from_arrow_schema(pq.read_schema(path), prefer_timestamp_ntz=True)
-        rows = self.reader.schema(schema).parquet(directory)
-        # Open-source pipelines refuse to analyze a query while they declare it. The schema is known.
-        rows._cached_schema = schema
-        return rows
+    def schema(self, ddl):
+        self.reader = self.reader.schema(ddl)
+        return self
+
+    def load(self, pattern):
+        # Keep the glob. Each new version arrives in a folder of its own.
+        return self.reader.parquet(pattern).withColumn(self.rescued, F.lit(None).cast("string"))
 
 
 dp.expect_all_or_fail = expect_all_or_fail
+materialized_view, dp.materialized_view = dp.materialized_view, without_policy
 reader = type(spark.readStream)
 original_format = reader.format
 reader.format = lambda self, name: FileStream(self) if name == "cloudFiles" else original_format(self, name)

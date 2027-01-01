@@ -4,15 +4,16 @@ import argparse
 import hashlib
 import os
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from itertools import zip_longest
 from pathlib import Path
 
 import duckdb
 
-from validation.reference import REFERENCE_VERSIONS
+from sdp.config import load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
+APPROVED = {entry.file_name: entry.sha256 for entry in load_manifest(ROOT / "config/manifest.json")}
 
 
 @dataclass(frozen=True)
@@ -23,27 +24,19 @@ class Sample:
     versions: dict[str, str]
 
 
-REFERENCE = Sample(ROOT / "data", date(2023, 1, 1), date(2023, 6, 1), REFERENCE_VERSIONS)
-# These are local research inputs only. They have no approval status in the pipeline.
-PILOT = Sample(
-    ROOT / "artifacts/schema-pilot",
-    date(2024, 12, 1),
-    date(2025, 2, 1),
-    {
-        "yellow_tripdata_2024-12.parquet": "41ebf7db80bebde60c58e5143c14cdf38ad04a0f3e3ff44215b3e240d55f6c78",
-        "yellow_tripdata_2025-01.parquet": "9af277e4c0d3f9deb30644da822981e1e7df6af58313170fd3aa8a474485488a",
-    },
-)
+def sample(start: date, end: date) -> Sample:
+    """Use the approved files of these months, from the cache of python -m analysis.reproduce."""
+    names = (f"yellow_tripdata_{start:%Y-%m}.parquet", f"yellow_tripdata_{end - timedelta(days=1):%Y-%m}.parquet")
+    versions = {name: sha256 for name, sha256 in APPROVED.items() if names[0] <= name <= names[1]}
+    return Sample(ROOT / "data", start, end, versions)
+
+
+REFERENCE = sample(date(2023, 1, 1), date(2023, 6, 1))
+PILOT = sample(date(2024, 12, 1), date(2025, 2, 1))
 # The zone and the windows were already fixed when these two files were first counted.
-RECENT = Sample(
-    ROOT / "artifacts/midtown-2026",
-    date(2026, 5, 1),
-    date(2026, 7, 1),
-    {
-        "yellow_tripdata_2026-05.parquet": "9aa5a1609e2bf07d9051b7d530de05b1019e12a560ecb2c59c137c8b3a8b6750",
-        "yellow_tripdata_2026-06.parquet": "f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b",
-    },
-)
+RECENT = sample(date(2026, 5, 1), date(2026, 7, 1))
+# midtown.md set the thresholds for these ten months before any of them was counted.
+TEN_MONTHS = sample(date(2026, 1, 1), date(2026, 11, 1))
 
 
 def analyze(db: duckdb.DuckDBPyConnection, sample: Sample) -> None:
@@ -115,7 +108,7 @@ def show(result: duckdb.DuckDBPyRelation) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    samples = {"reference": REFERENCE, "pilot": PILOT, "recent": RECENT}
+    samples = {"reference": REFERENCE, "pilot": PILOT, "recent": RECENT, "ten-months": TEN_MONTHS}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sample", choices=samples, nargs="?", default="reference")
     parser.add_argument("--daily", action="store_true", help="Show all base dates and component counts")

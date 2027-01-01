@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from pyspark.sql import functions as F
 
 from analysis import run_analysis
 from sdp import monitoring
@@ -17,6 +18,7 @@ CFG = SimpleNamespace(
     gold_monthly="taxi.gold_monthly_trips",
     validation="taxi.batch_validation",
     publications="taxi.events",
+    months=lambda: ["2023-04"],
 )
 APPROVED = [("april.parquet", "b" * 64)]
 
@@ -28,17 +30,15 @@ def _update(id_, state="COMPLETED", completed=DATASETS, **fields):
 def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypatch):
     assert run_analysis.parse_args(["--root", "."]).config == "config/sdp.json"
     spark = Mock()
-    spark.sql.return_value.dtypes = [("tpep_pickup_datetime", "timestamp_ntz")]
-    queries, versions = Mock(return_value={}), Mock()
+    queries, versions = Mock(return_value={"months": [{"pickup_month": "2023-04"}]}), Mock()
     monkeypatch.setattr(run_analysis, "run_queries", queries)
-    monkeypatch.setattr(run_analysis, "cross_check", Mock(return_value={}))
     monkeypatch.setattr(run_analysis, "require_approved_versions", versions)
     refreshed = (*DATASETS, "gold_monthly_trips")
     history = Mock(return_value=[_update("v1", completed=refreshed)])
     monkeypatch.setattr(monitoring, "update_history", history)
 
     run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
-    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly)
+    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly, "2023-04")
     versions.assert_called_once_with(spark, CFG.validation, APPROVED)
     history.side_effect = [[_update("v1", completed=refreshed)], [_update("v2", completed=refreshed)]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):
@@ -90,17 +90,20 @@ def test_diagnostic_query_follows_the_latest_update(spark, event_log):
     log = event_log(
         ("old", 1, "ERROR", "flow_progress", None, "silver_trips", "FAILED"),
         ("new", 2, "INFO", "create_update", None, None, None),
-        ("new", 3, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
-        ("new", 4, "INFO", "update_progress", "FAILED", None, None),
+        ("new", 3, "INFO", "planning_information", None, "gold_trips", None),
+        ("new", 4, "ERROR", "flow_progress", None, "gold_trips", "FAILED"),
+        ("new", 5, "INFO", "update_progress", "FAILED", None, None),
     )
+    planned = "if(event_type = 'planning_information', 'Flow gold_trips has been planned to be executed as ROW_BASED.', message)"
+    spark.table(log).withColumn("message", F.expr(planned)).createOrReplaceTempView(f"{log}_planned")
     sql = (ROOT / "validation/diagnose_sdp.sql").read_text(encoding="utf-8")
-    rows = spark.sql(sql.replace("{event_log}", log)).collect()
-    assert [
-        (r["update_id"], r["flow"], r["flow_state"], r["update_state"], r["error_message"]) for r in rows
-    ] == [
-        ("new", None, None, None, None),
-        ("new", "gold_trips", "FAILED", None, "test message"),
-        ("new", None, None, "FAILED", None),
+    rows = spark.sql(sql.replace("{event_log}", f"{log}_planned")).collect()
+    columns = ("update_id", "flow", "flow_state", "update_state", "refresh_technique", "error_message")
+    assert [tuple(row[column] for column in columns) for row in rows] == [
+        ("new", None, None, None, None, None),
+        ("new", "gold_trips", None, None, "ROW_BASED", None),
+        ("new", "gold_trips", "FAILED", None, None, "test message"),
+        ("new", None, None, "FAILED", None, None),
     ]
 
 
