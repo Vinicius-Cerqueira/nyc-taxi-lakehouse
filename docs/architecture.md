@@ -149,6 +149,7 @@ Each module has one responsibility, and the transformations are functions from D
 | [monitoring.py](../src/sdp/monitoring.py) | Decide whether Gold can be reported and list source files that await a review. |
 | [check_acceptance.py](../validation/check_acceptance.py), [drill.py](../validation/drill.py) | Compare the published tables with the source files, and prepare a recovery drill. |
 | [publication.py](../src/sdp/publication.py), [publish_gold.py](../validation/publish_gold.py) | Copy Gold, approve a publication, go back to an earlier one and delete the old copies. |
+| [hvfhv.py](../src/sdp/hvfhv.py), [compare_uber_lyft.py](../validation/compare_uber_lyft.py) | The PySpark version of the [Uber and Lyft study](../analysis/uber_lyft.md), and its comparison with DuckDB. No pipeline imports them. |
 | [service_months.py](../src/sdp/service_months.py), [recount.py](../validation/recount.py), [publish_service_months.py](../validation/publish_service_months.py) | Count both services by month, count the files again in DuckDB, and publish the comparison if both agree. |
 
 `pip install -e .` installs the three packages, `sdp`, `analysis` and `validation`, with DuckDB. The `dev` extra adds Spark, Delta and the test tools at the versions in [pyproject.toml](../pyproject.toml). Databricks installs nothing from the project. Its jobs start [one file](../src/run_task.py) that puts the deployed folder on the import path.
