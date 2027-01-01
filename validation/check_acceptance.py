@@ -156,11 +156,9 @@ def check_totals(report: AcceptanceReport, published: Published) -> None:
 
 def check_lateness(report: AcceptanceReport, published: Published) -> None:
     """Show how far the month of the file is from the month of the pickup."""
-    months = [
-        F.months_between(F.to_date(F.concat(F.regexp_extract("source_file", r"(\d{4}-\d{2})", 1), F.lit("-01"))),
-                         F.to_date(F.concat(F.col("pickup_month"), F.lit("-01")))).cast("int")
-    ]  # fmt: skip
-    rows = published.silver.groupBy(months[0].alias("files_later")).count().orderBy("files_later").collect()
+    file_month = F.to_date(F.concat(F.regexp_extract("source_file", r"(\d{4}-\d{2})", 1), F.lit("-01")))
+    later = F.months_between(file_month, F.trunc("tpep_pickup_datetime", "month")).cast("int")
+    rows = published.silver.groupBy(later.alias("files_later")).count().orderBy("files_later").collect()
     report.detail("files_after_the_pickup_month", [f"{r['files_later']:+d}: {r['count']:,}" for r in rows])
 
 

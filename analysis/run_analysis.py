@@ -12,11 +12,13 @@ from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
 
 
-def run_queries(spark, sql_path, gold: str, gold_monthly: str) -> dict:
+def run_queries(spark, sql_path, gold: str, gold_monthly: str, last_month: str) -> dict:
     """Run every SQL block against the Gold tables or test views."""
+    names = {"{gold}": gold, "{gold_monthly}": gold_monthly, "{last_month}": last_month}
     results = {}
     for name, text in load_queries(sql_path).items():
-        text = text.replace("{gold}", gold).replace("{gold_monthly}", gold_monthly)
+        for placeholder, value in names.items():
+            text = text.replace(placeholder, value)
         results[name] = [row.asDict() for row in spark.sql(text).collect()]
     return results
 
@@ -33,7 +35,7 @@ def analyze(spark, cfg, sql_path, approved):
     datasets = (cfg.validation, cfg.gold, cfg.gold_monthly)
     update = require_completed_update(spark, cfg.publications, datasets)
     require_approved_versions(spark, cfg.validation, approved)
-    results = run_queries(spark, sql_path, cfg.gold, cfg.gold_monthly)
+    results = run_queries(spark, sql_path, cfg.gold, cfg.gold_monthly, cfg.months()[-1])
     empty = sorted(set(cfg.months()) - {row["pickup_month"] for row in results["months"]})
     if empty:
         raise PublicationBlocked([f"month without trips in Gold: {month}" for month in empty])

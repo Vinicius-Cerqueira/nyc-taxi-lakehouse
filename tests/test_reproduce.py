@@ -53,7 +53,7 @@ def results(tmp_path):
         ),
         env.source(
             "2023-02",
-            [trip("2023-02-10 10:00:00", 20.2), trip("2023-03-01 00:00:00", 900.0)],  # The end is excluded.
+            [trip("2023-02-10 10:00:00", 20.2), trip("2023-03-01 00:00:00", 900.0)],  # March is not delivered.
         ),
     ]
     return reproduce.run_queries(files, cfg)

@@ -50,8 +50,7 @@ def rebuild_gold(db: duckdb.DuckDBPyConnection, files: list[Path], cfg: Config) 
     db.read_parquet([str(p) for p in files], union_by_name=True, filename=True).create_view("source_files")
     db.execute(f"""
         CREATE OR REPLACE TEMP VIEW trips AS
-        SELECT * FROM source_files
-        WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}' AND tpep_pickup_datetime < TIMESTAMP '{cfg.end}'
+        SELECT * FROM source_files WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
     """)
     db.execute("""
         CREATE OR REPLACE TEMP TABLE monthly_trips AS
@@ -75,6 +74,7 @@ def run_queries(files: list[Path], cfg: Config) -> dict:
         rebuild_gold(db, files, cfg)
         for name, sql in load_queries(ROOT / "analysis/answers.sql").items():
             sql = sql.replace("{gold}", "trips").replace("{gold_monthly}", "monthly_trips")
+            sql = sql.replace("{last_month}", cfg.months()[-1])
             sql = sql.replace("date_format(tpep_pickup_datetime, 'yyyy-MM')", "strftime(tpep_pickup_datetime, '%Y-%m')")
             rows = db.execute(sql)
             columns = [col[0] for col in rows.description]

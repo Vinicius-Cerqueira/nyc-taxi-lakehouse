@@ -44,6 +44,7 @@ class Config:
     manifest: str
     landing: str
     approvals: str
+    replaced: str
     bronze: str
     silver: str
     gold: str
@@ -106,6 +107,7 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
         manifest=str(manifest if manifest.is_absolute() else root / manifest),
         landing=landing,
         approvals=tables["approvals"],
+        replaced=tables["replaced"],
         bronze=tables["bronze"],
         silver=tables["silver"],
         gold=tables["gold"],

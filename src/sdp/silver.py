@@ -1,8 +1,10 @@
-"""Select the trips of approved file versions by local pickup month, preserving duplicate rows.
+"""Select the trips of the current file versions by local pickup time, preserving duplicate rows.
 
 Normalize integer fields without loss. Fractional values fail the query before the cast."""
 
 from __future__ import annotations
+
+from datetime import date
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
@@ -19,17 +21,12 @@ SILVER_COLUMNS: dict[str, str] = {
 BIGINT_LIMIT = float(2**63)
 
 
-def pickup_month() -> Column:
-    """Name the local month of the pickup. The timestamp has no time zone, so the session cannot move it."""
-    return F.date_format("tpep_pickup_datetime", "yyyy-MM")
+def published(start: date) -> Column:
+    """Select the pickups from the first published day on, in local time.
 
-
-def open_months(approvals: DataFrame) -> DataFrame:
-    """Return the months that an approved file has opened.
-
-    The months come from the table and not from dates in the query. A date would change the definition of
-    every view each month, and a changed definition is a full refresh."""
-    return approvals.where("opens_month IS NOT NULL").select(F.col("opens_month").alias("pickup_month"))
+    There is no end date. It would change the definition of every view each month, and a changed definition is
+    a full refresh. A few trips can therefore show up before the file of their month."""
+    return F.col("tpep_pickup_datetime") >= F.lit(f"{start} 00:00:00").cast("timestamp_ntz")
 
 
 def integer_violations() -> dict[str, Column]:
@@ -44,13 +41,9 @@ def integer_violations() -> dict[str, Column]:
     return checks
 
 
-def build_silver(bronze: DataFrame, approvals: DataFrame) -> DataFrame:
-    """Keep the approved trips of the open months and reject fractional values before casting."""
-    rows = (
-        bronze.withColumn("pickup_month", pickup_month())
-        .join(approvals.select(*VERSION), VERSION)
-        .join(open_months(approvals), "pickup_month")
-    )
+def build_silver(bronze: DataFrame, replaced: DataFrame, start: date) -> DataFrame:
+    """Keep the trips of every version that no later approval replaced, and reject fractional values."""
+    rows = bronze.where(published(start)).join(replaced.select(*VERSION), VERSION, "left_anti")
     failures = []
     for name, invalid in integer_violations().items():
         message = F.concat(
@@ -61,4 +54,4 @@ def build_silver(bronze: DataFrame, approvals: DataFrame) -> DataFrame:
         )
         failures.append((invalid, message))
     columns = [F.col(name).cast(data_type).alias(name) for name, data_type in SILVER_COLUMNS.items()]
-    return rows.where(guard_filter(failures)).select(*columns, "pickup_month", *LINEAGE_COLUMNS)
+    return rows.where(guard_filter(failures)).select(*columns, *LINEAGE_COLUMNS)

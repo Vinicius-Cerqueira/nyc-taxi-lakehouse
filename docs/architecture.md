@@ -1,43 +1,71 @@
 # Architecture
 
-[Overview](../README.md) · [Decisions](decisions.md) · [Operations](operations.md) · [Editable diagram](architecture.drawio) · [Databricks bundle](../databricks.yml)
+[Overview](../README.md) · [Decisions](decisions.md) · [Operations](operations.md) · [Databricks run](evidence/README.md) · [Databricks bundle](../databricks.yml)
 
-[![A Databricks job verifies NYC TLC files in a Unity Catalog volume. Auto Loader appends to Bronze. Silver selects approved versions and filters pickup time. Two Gold tables reconcile the results before publication.](architecture.svg)](architecture.svg)
+One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous one to succeed.
 
-The `sdp_workflow` job has two tasks. [Python](../src/sdp/landing.py) downloads the [TLC files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and verifies their size, SHA-256 and Parquet schema. Only successful staging starts the [declarative pipeline](../src/sdp/pipeline.py).
+| Task | What it does | If it fails |
+| --- | --- | --- |
+| `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes the approvals](../src/sdp/approvals.py) as a table. | Nothing is published. The message names the file and the column or hash. |
+| `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation and both Gold tables. | Gold keeps its previous rows. |
+| `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run, and the job sends the failure email. |
+| `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns about low passenger coverage. | |
 
 ## Layers
 
-| Layer | Responsibility | Failure or replay behavior |
+| Layer | Responsibility | How a replay, a new month or a correction reaches it |
 | --- | --- | --- |
-| Landing | Store each approved file under its name and content hash. | New versions must include all 19 source columns. See [why January 2025 is blocked](operations.md#reproduce-the-schema-change) and [how historical replay works](operations.md#source-schema-and-replay). |
-| Bronze | Append the normalized records and their source identity through Auto Loader. | Each staged version has a stable flow name and checkpoint. Superseded versions stay available. |
-| Silver | Select the [approved versions](../config/manifest.json) and filter by local pickup time. | A corrected April file can change March totals. Fractional passenger counts block conversion to integers. |
-| Gold | Expose five consumer columns in `gold_trips` and monthly totals by request channel in `gold_monthly_trips`. | Each query reruns [seven validation rules](../src/sdp/quality.py) before releasing its result. |
+| Landing | Keep each approved version under its schema, name and content hash. | The server's ETag says whether a file changed. Only a changed or new file is downloaded. |
+| Bronze | Append every file version through Auto Loader, in one schema, with its name and hash. | One stream per schema finds the new files. Older versions stay. |
+| Silver | Keep the trips of approved versions in the months that are open. | It joins Bronze with the approvals table. Only the rows of changed versions move. |
+| Validation | Reconcile Parquet, Bronze and Silver per file with [seven rules](../src/sdp/quality.py). | Recomputed when a file changed. |
+| Gold | One row per trip in `gold_trips`, and monthly totals by type of fare in `gold_monthly_trips`. | Each query first checks that its Silver rows are the ones that were validated. |
+
+Every view reads only Delta tables. When none of them changed, Databricks skips the refresh of all four.
+
+## Schemas that changed
+
+TLC changed its files three times in these 43 months. Each schema is a [contract](../src/sdp/contracts.py) that a person approved, in force from the file of one month on. The month in the file name decides, because files also hold trips of the months next to them.
+
+| From the file of | Columns | What changed |
+| --- | ---: | --- |
+| December 2022 | 19 | Passenger counts and rate codes are `DOUBLE`. |
+| February 2023 | 19 | They became integers, some identifiers became narrower, and `airport_fee` became `Airport_fee`. |
+| January 2025 | 20 | `cbd_congestion_fee`, the charge for entering Manhattan's congestion zone. |
+| June 2026 | 21 | `request_source`, the app or call center that asked for the trip. |
+
+A file with a missing, new or retyped column stops in the first task until someone approves another contract. Bronze holds the union of all columns, and a field that did not exist yet is `NULL`. Auto Loader needs one stream for each contract, because Parquet cannot read a `BIGINT` column as `DOUBLE`.
 
 ## What a consumer can rely on
 
-`gold_trips` has one row for each trip in the five approved files with a pickup from January 1, 2023 inclusive to June 1, 2023 exclusive, in local New York time. Some trips arrive in a neighboring month's file. TLC's June 2023 file has [19 more pickups from May 31](../analysis/exploration.md#3-file-month-and-pickup-month), worth US$ 738.36, that this table does not include. The December 2022 file was not examined.
+`gold_trips` has one row for each recorded trip with a pickup from January 1, 2023 to June 30, 2026, in local New York time.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `VendorID` | `BIGINT` | Technology provider code. |
-| `passenger_count` | `BIGINT` | As recorded. `NULL` is missing, and zero can also mean missing. |
-| `total_amount` | `DOUBLE` | Charge in US dollars, including negative records. `NULL` would be a missing charge, and the current files have none. Cast to `DECIMAL` before summing. |
-| `tpep_pickup_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Defines the month and hour. |
-| `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. Can precede the pickup in the source. |
+| `tpep_pickup_datetime`, `tpep_dropoff_datetime` | `TIMESTAMP_NTZ` | Local wall clock. The pickup defines the month. The drop-off can come first in the source. |
+| `PULocationID`, `DOLocationID` | `BIGINT` | TLC taxi zones. |
+| `passenger_count` | `BIGINT` | As recorded. `NULL` is missing, and zero is as unusable as a missing count. |
+| `trip_distance` | `DOUBLE` | Miles, as recorded. |
+| `payment_type` | `BIGINT` | TLC code. Zero is Flex Fare. |
+| `request_source` | `STRING` | App or call center, only from the June 2026 file on. |
+| `total_amount` | `DOUBLE` | Charge in US dollars, including negative records. Cast to `DECIMAL` before summing. |
 
-`gold_monthly_trips` counts the same trips, with one row per pickup month and channel. It shows [how many trips were requested in an app](../analysis/app_trips.md) and how many have no usable passenger count.
+`gold_monthly_trips` has one row per pickup month and type of fare, for the same trips.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `pickup_month` | `STRING` | Local pickup month, as `YYYY-MM`. |
-| `channel` | `STRING` | `flex_fare` for `payment_type = 0`, an upfront price requested in an app. `other` for every other trip. |
+| `fare_type` | `STRING` | `flex_fare` for a price agreed before the trip. `other` for everything else, which can include metered trips requested in an app. |
 | `trips` | `BIGINT` | Trip records, including repeated rows and negative charges. |
 | `total_amount` | `DECIMAL(38,6)` | Sum of the charges, each converted to `DECIMAL` before adding. |
-| `trips_without_passenger_count` | `BIGINT` | Trips whose `passenger_count` is `NULL` or zero. The occupancy metric leaves them out. |
+| `trips_with_passenger_count` | `BIGINT` | Trips with a count above zero. Divide by `trips` for the coverage. |
+| `passengers` | `BIGINT` | Passengers of those trips only. |
+| `trips_from_other_files` | `BIGINT` | Trips that TLC delivered in the file of another month. |
 
-Identical rows are legitimate. After a failed refresh, direct queries still return the last published Gold. The [Databricks run of December 31, 2026](evidence/README.md) confirmed that behavior at commit `085234e`. Only the [acceptance](../validation/check_acceptance.py) and [report](../analysis/run_analysis.py) jobs check the published versions against the manifest. The report shows the last refresh time and flags changed source files recorded in the rejection log. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
+**A month can still change after it is published.** Late trips came up to two files after their month, so the last two months are open. The trips of a month that was not delivered yet wait in Bronze until its file is approved.
+
+**Identical rows are legitimate.** TLC publishes no trip ID. After a failed refresh, direct queries still return the last published Gold, and the two tables refresh in separate steps. The comparison and the report check both. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
 
 ## Code layout
 
@@ -46,12 +74,12 @@ Each module has one responsibility, and the transformations are functions from D
 | Module | Responsibility |
 | --- | --- |
 | [run_task.py](../src/run_task.py), [staging.py](../src/sdp/staging.py) | Start each job task by file path, then stage the approved files. |
-| [config.py](../src/sdp/config.py) | Load and validate the settings and the approved manifest. |
-| [landing.py](../src/sdp/landing.py), [versions.py](../src/sdp/versions.py) | Store verified files, then match them to the approved versions. |
+| [contracts.py](../src/sdp/contracts.py), [config.py](../src/sdp/config.py) | Hold the approved schemas, the settings and the approved manifest. |
+| [propose.py](../src/sdp/propose.py), [landing.py](../src/sdp/landing.py), [approvals.py](../src/sdp/approvals.py) | Describe new files for a review, store verified versions and publish the approved ones. |
 | [bronze.py](../src/sdp/bronze.py), [silver.py](../src/sdp/silver.py), [gold.py](../src/sdp/gold.py) | Hold the schema and transformation of one layer each. |
 | [quality.py](../src/sdp/quality.py), [guards.py](../src/sdp/guards.py) | Reconcile the layers and stop an invalid result. |
 | [pipeline.py](../src/sdp/pipeline.py) | Declare the tables and connect the modules. |
 | [monitoring.py](../src/sdp/monitoring.py) | Decide whether Gold can be reported and list source files that await a review. |
-| [check_acceptance.py](../validation/check_acceptance.py), [run_analysis.py](../analysis/run_analysis.py) | Compare the published tables with the source files, then report the answers. |
+| [check_acceptance.py](../validation/check_acceptance.py), [drill.py](../validation/drill.py) | Compare the published tables with the source files, and prepare a recovery drill. |
 
 `pip install -e .` installs the three packages, `sdp`, `analysis` and `validation`, with DuckDB. The `dev` extra adds Spark, Delta and the test tools at the versions in [pyproject.toml](../pyproject.toml). Databricks installs nothing from the project. Its jobs start [one file](../src/run_task.py) that puts the deployed folder on the import path.

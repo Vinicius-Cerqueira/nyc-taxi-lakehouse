@@ -96,15 +96,11 @@ NUMBERS = ("bigint", "double")
 
 
 def window(cfg) -> str:
-    """Write the window as dates. The pipeline uses the months of its approvals table instead."""
-    return (
-        f"tpep_pickup_datetime >= TIMESTAMP_NTZ '{cfg.start} 00:00:00' "
-        f"AND tpep_pickup_datetime < TIMESTAMP_NTZ '{cfg.end} 00:00:00'"
-    )
+    return f"tpep_pickup_datetime >= TIMESTAMP_NTZ '{cfg.start} 00:00:00'"
 
 
 def count_outside_window(df: DataFrame, cfg) -> int:
-    """Count missing pickups and timestamps outside [start, end)."""
+    """Count missing pickups and the ones before the first published day."""
     return df.where(f"NOT coalesce({window(cfg)}, false)").count()
 
 

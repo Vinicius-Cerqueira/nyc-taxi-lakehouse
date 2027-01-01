@@ -2,7 +2,8 @@
 --
 -- analysis/run_analysis.py runs every block on Databricks. analysis/reproduce.py runs the same text in DuckDB,
 -- on tables rebuilt from the public files. In a SQL editor, replace {gold} and {gold_monthly} with the full
--- table names, for example workspace.nyc_yellow_taxi.gold_monthly_trips.
+-- table names, for example workspace.nyc_yellow_taxi.gold_monthly_trips, and {last_month} with a month such as
+-- 2026-06. A file can hold a few trips of the next month, which is not delivered yet.
 
 -- name: half_years
 -- Did yellow taxis grow? The same six months of each year, counted in three ways. A year without all six
@@ -13,7 +14,7 @@ SELECT substring(pickup_month, 1, 4)                                     AS year
        sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE trips END)      AS other_fares,
        sum(trips_with_passenger_count)                                   AS with_passenger_count
 FROM {gold_monthly}
-WHERE substring(pickup_month, 6, 2) <= '06'
+WHERE substring(pickup_month, 6, 2) <= '06' AND pickup_month <= '{last_month}'
 GROUP BY substring(pickup_month, 1, 4)
 HAVING count(DISTINCT pickup_month) = 6
 ORDER BY year;
@@ -28,6 +29,7 @@ SELECT pickup_month,
        sum(passengers)                                                   AS passengers,
        sum(trips_from_other_files)                                       AS from_other_files
 FROM {gold_monthly}
+WHERE pickup_month <= '{last_month}'
 GROUP BY pickup_month
 ORDER BY pickup_month;
 
@@ -38,5 +40,6 @@ SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                      AS pick
        sum(CAST(total_amount AS DECIMAL(38,6)))                          AS total_amount,
        count(CASE WHEN passenger_count > 0 THEN 1 END)                   AS with_passenger_count
 FROM {gold}
+WHERE date_format(tpep_pickup_datetime, 'yyyy-MM') <= '{last_month}'
 GROUP BY 1
 ORDER BY 1;
