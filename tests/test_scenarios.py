@@ -488,38 +488,41 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     files = two_months(test_env)
     eight, nine = trip("2023-04-10 08:00:00", 20.0), trip("2023-04-10 09:00:00", 20.0)
     app, late = trip("2023-04-10 10:00:00", 40.0) | APP, trip("2023-03-31 23:00:00", 10.0)
-    test_env.source("2023-04", [eight, nine, app, late])
+    again = trip("2023-04-10 10:00:00", 44.0)  # The Flex Fare ride, sent a second time as an ordinary trip
+    test_env.source("2023-04", [eight, nine, app, again, late])
     test_env.write_manifest(files)
     approved = approved_files(cfg, load_manifest(cfg.manifest))
     monkeypatch.setattr(reference, "REFERENCE_VERSIONS", reference.versions_digest(approved))
     by_hand = {
-        "file_rows": 5,
-        "trips": 5,
+        "file_rows": 6,
+        "trips": 6,
         "flex_fare": 1,
-        "total_amount": Decimal("130"),
-        "trips_with_passenger_count": 4,
-        "passengers": 4,
+        "total_amount": Decimal("174"),
+        "trips_with_passenger_count": 5,
+        "passengers": 5,
         "trips_from_other_files": 1,
+        "trips_recorded_twice": 1,
     }
     monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
     config = publish(cfg, run_locally(spark, cfg))
     result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["last load"]
-    assert len(result["criteria"]) == 19  # docs/operations.md tells the operator to expect this number.
-    assert result["details"]["files_after_the_pickup_month"] == ["+0: 4", "+1: 1"]
+    assert len(result["criteria"]) == 20  # docs/operations.md tells the operator to expect this number.
+    assert result["details"]["files_after_the_pickup_month"] == ["+0: 5", "+1: 1"]
     text = report(config)
-    assert "| 2023-04 | 3 | 33.3% | 80.00 | 66.7% | 1.000 | 0 |" in text
-    assert "- **Low passenger coverage**: 1 of 2 months are below 90%, from 2023-04 (66.7%) on." in text
+    assert "| 2023-04 | 4 | 25.0% | 0.0 | 40.00 | 28.00 | 75.0% | 0 | 1 |" in text
+    assert "- **Low passenger coverage**: 1 of 2 months are below 90%, from 2023-04 (75.0%) on." in text
+    assert "- **Rides recorded twice**: 1 since 2023-04, 25.0% of the records of 2023-04." in text
 
     # The correction moves the March total. The fixed values say nothing about other bytes.
-    test_env.source("2023-04", [eight, nine, app, late | {"total_amount": 12.0}])
+    test_env.source("2023-04", [eight, nine, app, again, late | {"total_amount": 12.0}])
     test_env.write_manifest(files)
     corrected = run_locally(spark, cfg)
     result = accept(publish(cfg, corrected))
     reasons = {item["criterion"]: item["reason"] for item in result["inconclusive"]}
     assert result["mismatches"] == []
-    assert "observed 132" in reasons["total amount (monthly Gold)"]
+    assert "observed 176" in reasons["total amount (monthly Gold)"]
 
     # Replace the 09:00 trip with a copy of the 08:00 trip. Counts and totals stay the same.
     same_rows = "Gold trips = trips of the approved files in the window, including repeated rows"

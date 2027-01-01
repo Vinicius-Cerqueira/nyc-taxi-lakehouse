@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from pyspark.sql import SparkSession
 
-from analysis.report import charge_note, check_results, coverage_note, load_queries, render
+from analysis.report import charge_note, check_results, coverage_note, load_queries, render, twice_note
 from sdp.config import PublicationBlocked, add_options, approved_files, config_from, load_manifest
 from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
@@ -83,6 +83,7 @@ def main(argv=None) -> None:
         *source_notes(pending, retained),
         *coverage_note(results["months"], cfg.min_passenger_coverage),
         *charge_note(results["months"], cfg.max_charge_change),
+        *twice_note(results["months"]),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
         "",

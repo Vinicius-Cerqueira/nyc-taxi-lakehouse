@@ -61,7 +61,7 @@ def check_results(results: dict) -> dict[str, bool]:
     )
     return {
         "Both Gold tables have the same trips, charges and passenger counts in every month": monthly == trips,
-        "The published months follow each other without a gap": not missing_months(results["months"]),
+        "The delivered months follow each other without a gap": not missing_months(results["months"]),
     }
 
 
@@ -113,6 +113,19 @@ def charge_note(months: list[dict], limit: float) -> list[str]:
     return [f"- **Average charge moved more than {limit:.0%} in one month**: {', '.join(jumps)}."]
 
 
+def twice_note(months: list[dict]) -> list[str]:
+    """Say how many rides have two records, one as Flex Fare and one as an ordinary trip."""
+    affected = [row for row in months if row["recorded_twice"]]
+    if not affected:
+        return []
+    last = affected[-1]
+    return [
+        f"- **Rides recorded twice**: {sum(row['recorded_twice'] for row in affected):,} since "
+        f"{affected[0]['pickup_month']}, {percentage(last['recorded_twice'], last['trips'], 1)} of the records of "
+        f"{last['pickup_month']}. Gold keeps both records and counts the second ones in trips_recorded_twice."
+    ]
+
+
 # The page
 
 
@@ -132,36 +145,33 @@ def year_table(rows: list[dict], period: str) -> list[str]:
     return markdown(
         [period, *(row["year"] for row in rows), f"{first['year']} to {last['year']}"],
         [
-            line("All trips", "trips"),
-            line("Outside Flex Fare", "other_fares"),
-            line("With a passenger count", "with_passenger_count"),
+            line("Records", "trips"),
+            line("Rides, each counted once", "rides"),
+            line("Rides outside Flex Fare", "other_rides"),
+            line("Records with a passenger count", "with_passenger_count"),
             ("Passenger coverage", *coverage, ""),
         ],
     )
 
 
 def month_table(rows: list[dict]) -> list[str]:
-    def occupancy(row: dict) -> str:
-        counted = row["with_passenger_count"]
-        return format_decimal(Decimal(row["passengers"]) / counted, 3) if counted else "no count"
-
     def averages(row: dict) -> list[str]:
         means = average_charges(row).values()
         return ["no trips" if mean is None else format_decimal(round_half_up(mean)) for mean in means]
 
     return markdown(
-        ["Pickup month", "Trips", "Flex Fare", "Charges (US$)", "Per Flex Fare trip", "Per other trip"]
-        + ["Passenger coverage", "Passengers per covered trip", "From other files"],
+        ["Pickup month", "Records", "Flex Fare", "Charges (US$ million)", "Per Flex Fare trip", "Per other trip"]
+        + ["Passenger coverage", "From other files", "Recorded twice"],
         [
             (
                 row["pickup_month"],
                 int(row["trips"]),
                 percentage(row["flex_fare"], row["trips"], 1),
-                format_decimal(row["total_amount"] or 0),
+                format_decimal(round_half_up(Decimal(row["total_amount"] or 0) / 1_000_000, 1), 1),
                 *averages(row),
                 percentage(row["with_passenger_count"], row["trips"], 1),
-                occupancy(row),
                 int(row["from_other_files"]),
+                int(row["recorded_twice"]),
             )
             for row in rows
         ],
@@ -174,15 +184,18 @@ def render_answers(results: dict) -> list[str]:
     md = []
     if len(years) > 1:
         first, last, period = years[0], years[-1], months_from_january(months[-1]["pickup_month"])
-        all_trips, others, counted = (
-            movement(first[column], last[column]) for column in ("trips", "other_fares", "with_passenger_count")
+        records, rides, others, counted = (
+            movement(first[column], last[column])
+            for column in ("trips", "rides", "other_rides", "with_passenger_count")
         )
+        twice = last["trips"] - last["rides"]
         md += [
             "## Did yellow taxis grow?",
             "",
-            f"**It depends on which rows you keep.** From {period} {first['year']} to {period} {last['year']}, "
-            f"recorded trips {all_trips}. Outside Flex Fare they {others}. Drop the rows without a passenger "
-            f"count, as a routine cleaning step would, and the same files say that trips {counted}.",
+            f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, records "
+            f"{records}. With each ride counted once, {f'because {twice:,} rides have two, ' if twice else ''}"
+            f"the total {rides}. Outside Flex Fare it {others}. Drop the rows without a passenger count, as a "
+            f"routine cleaning step would, and the same files say that trips {counted}.",
             "",
             *year_table(years, period),
             "",

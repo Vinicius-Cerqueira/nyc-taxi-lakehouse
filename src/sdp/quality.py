@@ -27,7 +27,7 @@ RULES = {
 }
 
 
-def _stack(*tables: DataFrame) -> DataFrame:
+def stack(*tables: DataFrame) -> DataFrame:
     """Put the tables one below the other, so that one aggregate can compare them.
 
     A join would do the same in a full refresh. An incremental one computes the change of a join in parts, and a
@@ -52,7 +52,7 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame,
     approved = approvals.select(*VERSION, F.lit("approvals").alias("layer"), "parquet_rows")
     in_bronze, in_silver, in_window = F.col("layer") == "bronze", F.col("layer") == "silver", F.col("in_window")
     batches = (
-        _stack(approved, trips(bronze, "bronze"), trips(silver, "silver"))
+        stack(approved, trips(bronze, "bronze"), trips(silver, "silver"))
         .groupBy(*VERSION)
         .agg(
             (F.count(F.when(F.col("layer") == "approvals", 1)) == 1).alias("approved"),
@@ -104,7 +104,7 @@ def publication_gate(silver: DataFrame, validation: DataFrame, approvals: DataFr
     )
     expected = {"approved": 1, "passed": 1, "rows": 0, "amount": 0}
     state = (
-        _stack(approved, passed, read)
+        stack(approved, passed, read)
         .groupBy(*VERSION)
         .agg(*[(F.coalesce(F.sum(name), F.lit(0)) == value).alias(name) for name, value in expected.items()])
     )

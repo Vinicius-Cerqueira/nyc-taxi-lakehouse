@@ -7,11 +7,12 @@
 
 -- name: same_months
 -- Did yellow taxis grow? The same months of each year, from January to the last month delivered, counted in
--- three ways. A year without all of them is left out.
+-- four ways. A year without all of them is left out. A ride can have two records since July 2026.
 SELECT substring(pickup_month, 1, 4)                                     AS year,
        sum(trips)                                                        AS trips,
-       sum(CASE WHEN fare_type = 'flex_fare' THEN trips ELSE 0 END)      AS flex_fare,
-       sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE trips END)      AS other_fares,
+       sum(trips - trips_recorded_twice)                                 AS rides,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN 0
+                ELSE trips - trips_recorded_twice END)                   AS other_rides,
        sum(trips_with_passenger_count)                                   AS with_passenger_count
 FROM {gold_monthly}
 WHERE substring(pickup_month, 6, 2) <= substring('{last_month}', 6, 2) AND pickup_month <= '{last_month}'
@@ -28,7 +29,8 @@ SELECT pickup_month,
        sum(CASE WHEN fare_type = 'flex_fare' THEN total_amount END)      AS flex_fare_amount,
        sum(trips_with_passenger_count)                                   AS with_passenger_count,
        sum(passengers)                                                   AS passengers,
-       sum(trips_from_other_files)                                       AS from_other_files
+       sum(trips_from_other_files)                                       AS from_other_files,
+       sum(trips_recorded_twice)                                         AS recorded_twice
 FROM {gold_monthly}
 WHERE pickup_month <= '{last_month}'
 GROUP BY pickup_month

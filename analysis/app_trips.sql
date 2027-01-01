@@ -43,11 +43,22 @@ SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS
 FROM trips
 GROUP BY 1, 2;
 
+-- name: recorded_twice
+-- Flex Fare rides that the same provider also sent as an ordinary trip, with the same times to the second,
+-- zones and distance. The runner sends one file at a time.
+CREATE TEMP TABLE IF NOT EXISTS recorded_twice (month VARCHAR, rides BIGINT);
+INSERT INTO recorded_twice
+SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1), count(*)
+FROM (SELECT * FROM trips WHERE payment_type = 0)
+SEMI JOIN (SELECT * FROM trips WHERE payment_type IS DISTINCT FROM 0)
+    USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance)
+GROUP BY 1;
+
 -- name: look_alikes
--- Could one ride appear twice, once as Flex Fare and once from the meter? Look for a trip outside
--- Flex Fare with the same zones, a distance within 0.1 mile and a pickup within 60 seconds. Moving the
--- Flex Fare clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many
--- look-alikes chance produces.
+-- Could a ride have two records that differ a little? Look for a trip outside Flex Fare with the same
+-- zones, a distance within 0.1 mile and a pickup within 60 seconds, from any provider. Moving the Flex Fare
+-- clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many look-alikes chance
+-- produces.
 CREATE TEMP TABLE rides AS
 SELECT row_number() OVER ()                    AS ride,
        payment_type IS NOT DISTINCT FROM 0     AS flex_fare,
@@ -81,24 +92,32 @@ FROM shifts LEFT JOIN matched USING (shift)
 GROUP BY 1;
 
 -- name: row_checks
--- Two kinds of rows may not be separate rides. A negative total usually reverses an earlier charge. A
--- repeated row has the provider, times, zones and distance of another one. The runner sends one file at
--- a time to keep the grouping in memory.
-CREATE TEMP TABLE IF NOT EXISTS row_checks (month VARCHAR, flex_fare BOOLEAN, refunds BIGINT, repeats BIGINT);
+-- Three kinds of rows may not be separate rides. A negative total usually reverses an earlier charge. A
+-- repeated row has the provider, times, zones and distance of another one. A second record repeats them on
+-- the other side, as an ordinary trip. The runner sends one file at a time to keep the grouping in memory.
+CREATE TEMP TABLE IF NOT EXISTS row_checks (
+    month VARCHAR, flex_fare BOOLEAN, refunds BIGINT, repeats BIGINT, second_records BIGINT
+);
 INSERT INTO row_checks
 WITH copies AS (
     SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS month,
            payment_type IS NOT DISTINCT FROM 0                                    AS flex_fare,
            coalesce(total_amount < 0, false)                                      AS refund,
+           VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance,
            count(*)                                                               AS copies
     FROM trips
-    GROUP BY 1, 2, 3, VendorID, tpep_pickup_datetime, tpep_dropoff_datetime,
-             PULocationID, DOLocationID, trip_distance
+    GROUP BY ALL
+), rides AS (
+    SELECT *, bool_or(flex_fare) OVER (
+        PARTITION BY VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance
+    ) AS has_flex_fare
+    FROM copies
 )
 SELECT month, flex_fare,
        coalesce(sum(copies) FILTER (refund), 0),
-       coalesce(sum(copies - 1) FILTER (NOT refund), 0)
-FROM copies
+       coalesce(sum(copies - 1) FILTER (NOT refund), 0),
+       coalesce(count(*) FILTER (NOT refund AND NOT flex_fare AND has_flex_fare), 0)
+FROM rides
 GROUP BY 1, 2;
 
 -- name: rows_left
@@ -108,11 +127,12 @@ WITH doubtful AS (
            coalesce(sum(refunds) FILTER (flex_fare), 0)     AS flex_refunds,
            coalesce(sum(refunds) FILTER (NOT flex_fare), 0) AS other_refunds,
            coalesce(sum(repeats) FILTER (flex_fare), 0)     AS flex_repeats,
-           coalesce(sum(repeats) FILTER (NOT flex_fare), 0) AS other_repeats
+           coalesce(sum(repeats) FILTER (NOT flex_fare), 0) AS other_repeats,
+           sum(second_records)                              AS second_records
     FROM row_checks
     GROUP BY 1
 )
-SELECT year, flex_refunds, other_refunds, flex_repeats, other_repeats,
-       trips - flex_refunds - other_refunds - flex_repeats - other_repeats AS trips_left,
-       others - other_refunds - other_repeats                              AS others_left
+SELECT year, flex_refunds, other_refunds, flex_repeats, other_repeats, second_records,
+       trips - flex_refunds - other_refunds - flex_repeats - other_repeats - second_records AS trips_left,
+       others - other_refunds - other_repeats - second_records                              AS others_left
 FROM same_months JOIN doubtful USING (year);
