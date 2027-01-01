@@ -133,11 +133,14 @@ def check_counts(report: AcceptanceReport, published: Published, loaded: dict[tu
 def check_rows(spark, report: AcceptanceReport, published: Published) -> None:
     """Compare every published row with the approved files, repeated rows included."""
     source = acceptance.source_trips(spark, published.paths(), published.cfg)
-    trips = acceptance.compare_trips(source, published.gold)
+    signatures = acceptance.month_signatures(source)
+    trips = acceptance.compare_trips(source, published.gold, before=signatures)
     report.detail("source_x_gold_trips", trips)
-    monthly = acceptance.multiset_difference(
-        acceptance.source_monthly_trips(spark, published.paths(), published.cfg), published.gold_monthly
-    )
+    recount = acceptance.source_monthly_trips(spark, published.paths(), published.cfg)
+    recount = spark.createDataFrame(recount.collect(), recount.schema)  # Some dozens of rows, and minutes of work
+    monthly = acceptance.multiset_difference(recount, published.gold_monthly)
+    # For the JSON. The publication of Gold checks its copies against these values of the files.
+    report.result["details"] |= {"approved_versions": published.approved, **acceptance.source_details(signatures, recount)}
     report.detail("source_x_monthly_gold_rows", monthly)
     for criterion, rows in (
         ("Gold trips = trips of the approved files in the window, including repeated rows", trips),

@@ -1,0 +1,85 @@
+"""Publish copies of both Gold tables behind one approval, so that a reader never sees rows that nobody checked.
+
+Databricks replaces Gold before the last comparison with the source, and a materialized view has no earlier version to
+go back to. So the job copies both tables after the comparison, with the number of the publication in every row. The
+public views show the number of the last approval. Approving is one inserted row, which changes both views at once."""
+
+from __future__ import annotations
+
+from pyspark.sql import DataFrame, Row, SparkSession
+from pyspark.sql import functions as F
+
+from sdp.config import Config
+from sdp.gold import GOLD_COLUMNS, MONTHLY_COLUMNS
+
+KEPT = 3  # Publications that a reader can still use and that somebody can approve again
+LOG = "approved_at BIGINT, publication BIGINT, versions STRING, reason STRING"
+
+
+def prepare(spark: SparkSession, cfg: Config) -> None:
+    """Create the tables and views once. Before the first approval the views are empty."""
+    for table, columns in ((cfg.published, GOLD_COLUMNS), (cfg.published_monthly, MONTHLY_COLUMNS)):
+        ddl = ", ".join(f"{name} {kind}" for name, kind in columns.items())
+        spark.sql(f"CREATE TABLE IF NOT EXISTS {table} (publication BIGINT, {ddl}) USING DELTA PARTITIONED BY (publication)")
+    log = cfg.approved_publications
+    spark.sql(f"CREATE TABLE IF NOT EXISTS {log} ({LOG}) USING DELTA TBLPROPERTIES ('delta.appendOnly' = 'true')")
+    current = f"publication = (SELECT max_by(publication, approved_at) FROM {log})"
+    approved = f"publication IN (SELECT publication FROM {log})"
+    for view, table in ((cfg.public, cfg.published), (cfg.public_monthly, cfg.published_monthly)):
+        spark.sql(f"CREATE VIEW IF NOT EXISTS {view} AS SELECT * FROM {table} WHERE {current}")
+        # For a reader who needs the same publication in several queries. Always filter it by one number.
+        spark.sql(f"CREATE VIEW IF NOT EXISTS {view}_by_publication AS SELECT * FROM {table} WHERE {approved}")
+
+
+def copy(spark: SparkSession, cfg: Config, number: int) -> None:
+    """Copy Gold as it is now under this number. A second attempt replaces the first one.
+
+    An approved publication never changes. When somebody repairs its run, the number is the same and Gold may not be."""
+    if approved_before(spark, cfg, number) is not None:
+        return
+    for gold, table in ((cfg.gold, cfg.published), (cfg.gold_monthly, cfg.published_monthly)):
+        rows = spark.table(gold).select(F.lit(number).cast("bigint").alias("publication"), "*")
+        replaced = rows.write.format("delta").mode("overwrite").option("replaceWhere", f"publication = {number}")
+        replaced.saveAsTable(table)
+
+
+def copies(spark: SparkSession, cfg: Config, number: int) -> list[DataFrame]:
+    """Return the trips and the months of a publication, with the columns of Gold."""
+    tables = (cfg.published, cfg.published_monthly)
+    return [spark.table(table).where(f"publication = {number}").drop("publication") for table in tables]
+
+
+def approve(spark: SparkSession, cfg: Config, number: int, approved_at: int, versions: str, reason: str) -> bool:
+    """Make a publication public, and say whether this is now the last approval.
+
+    approved_at is the start of the run. Delta skips an append whose number is not above the last one, so a slow old
+    run cannot take the place of a newer one."""
+    row = spark.createDataFrame([(approved_at, number, versions, reason)], LOG).coalesce(1)
+    writer = row.write.format("delta").mode("append")
+    writer.options(txnAppId="approved_publications", txnVersion=approved_at).saveAsTable(cfg.approved_publications)
+    last = last_approval(spark, cfg)
+    return (last["approved_at"], last["publication"]) == (approved_at, number)
+
+
+def last_approval(spark: SparkSession, cfg: Config) -> Row | None:
+    return spark.table(cfg.approved_publications).orderBy(F.desc("approved_at")).first()
+
+
+def approved_before(spark: SparkSession, cfg: Config, number: int) -> str | None:
+    """Return the digest of the file versions behind an approved publication."""
+    found = spark.table(cfg.approved_publications).where(f"publication = {number}").select("versions").first()
+    return found["versions"] if found else None
+
+
+def forget(spark: SparkSession, cfg: Config, number: int) -> list[int]:
+    """After an approval, delete the copies of all but the last publications, and return the numbers that stay.
+
+    A higher number belongs to a run that is still working, so it stays too."""
+    last = spark.table(cfg.approved_publications).groupBy("publication").agg(F.max("approved_at").alias("at"))
+    kept = [row["publication"] for row in last.orderBy(F.desc("at")).limit(KEPT).collect()]
+    others = f"publication < {number} AND publication NOT IN ({', '.join(map(str, kept))})"
+    for table in (cfg.published, cfg.published_monthly):
+        # On Databricks, a DELETE that finds nothing is a commit too.
+        if not spark.table(table).where(others).isEmpty():
+            spark.sql(f"DELETE FROM {table} WHERE {others}")
+    return kept

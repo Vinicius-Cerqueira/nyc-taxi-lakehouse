@@ -11,6 +11,8 @@ TASKS = {
     "stage": "sdp.staging",
     "accept": "validation.check_acceptance",
     "report": "analysis.run_analysis",
+    "publish_gold": "validation.publish_gold",
+    "publish": "validation.publish_service_months",
     "test": "tests.run_on_databricks",
 }
 
