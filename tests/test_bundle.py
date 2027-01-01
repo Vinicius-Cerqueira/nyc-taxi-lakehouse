@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
@@ -20,15 +21,20 @@ KINDS = ("schemas", "volumes", "pipelines", "jobs")
 
 
 def resources(target) -> dict[str, dict]:
-    """Merge the shared resources with those of one target, by kind."""
+    """Merge the shared resources with those of one target, by kind. The CLI adds the lists of a job together."""
     extra = target.get("resources", {})
-    return {kind: {**BUNDLE["resources"].get(kind, {}), **extra.get(kind, {})} for kind in KINDS}
+    merged = {kind: {**BUNDLE["resources"].get(kind, {}), **extra.get(kind, {})} for kind in KINDS}
+    for name in BUNDLE["resources"]["jobs"].keys() & extra.get("jobs", {}).keys():
+        shared, own = BUNDLE["resources"]["jobs"][name], extra["jobs"][name]
+        merged["jobs"][name] = shared | {part: shared[part] + own.get(part, []) for part in ("tasks", "parameters")}
+    return merged
 
 
-def test_dev_is_the_default_and_only_dev_has_the_tests():
+def test_dev_is_the_default_and_only_dev_has_the_tests_and_the_green_candidate():
     assert DEV["default"] is True and DEV["mode"] == "development"
     assert PROD["mode"] == "production"
-    assert set(resources(DEV)["jobs"]) - set(resources(PROD)["jobs"]) == {"scenario_tests"}
+    assert set(resources(DEV)["jobs"]) - set(resources(PROD)["jobs"]) == {"scenario_tests", "green_workflow"}
+    assert "green" not in json.dumps(resources(PROD)).replace("green_schema", "")
 
 
 @pytest.mark.parametrize("target", [DEV, PROD], ids=["dev", "prod"])
@@ -48,9 +54,11 @@ def test_references_point_to_declared_variables_and_resources(target):
 
 def test_names_and_addresses_come_from_variables():
     defaults = {name: variable["default"] for name, variable in BUNDLE["variables"].items()}
-    assert defaults == {"catalog": "workspace", "schema": "nyc_yellow_taxi", "failure_emails": []}
+    schemas = {"schema": "nyc_yellow_taxi", "green_schema": "nyc_green_taxi"}
+    assert defaults == {"catalog": "workspace", "failure_emails": [], **schemas}
     deployed = json.dumps([BUNDLE["resources"], BUNDLE["targets"]])
-    assert "nyc_yellow_taxi" not in deployed and '"workspace"' not in deployed.replace('"workspace": {', "")
+    assert not [name for name in schemas.values() if name in deployed]
+    assert '"workspace"' not in deployed.replace('"workspace": {', "")
     assert not re.search(r"[\w.]+@[\w.]+", TEXT)
 
 
@@ -75,6 +83,7 @@ def test_only_the_test_pipeline_drops_tables_that_left_its_definition():
     setting = "pipelines.dropInactiveTables"
     for target in (DEV, PROD):
         assert setting not in resources(target)["pipelines"]["sdp_pipeline"]["configuration"]
+    assert setting not in resources(DEV)["pipelines"]["green_pipeline"]["configuration"]
     assert resources(DEV)["pipelines"]["sdp_test_pipeline"]["configuration"][setting] == "true"
 
 
@@ -92,16 +101,66 @@ def test_one_job_verifies_refreshes_compares_and_reports_in_this_order():
     assert steps == ["stage", "pipeline", "accept", "report"]
 
 
+def test_dev_publishes_gold_after_the_comparison_of_the_same_run():
+    """The copies are checked against what the comparison read from the files. prod gets this after dev has shown it."""
+    job = resources(DEV)["jobs"]["sdp_workflow"]
+    [task] = [task for task in job["tasks"] if task["task_key"] == "publish_gold"]
+    assert task["depends_on"] == [{"task_key": "compare_with_files"}]
+    steps = steps_of(job)
+    options = {name: dict(zip(values[::2], values[1::2], strict=True)) for name, values in steps.items() if values}
+    assert options["publish_gold"]["--evidence"] == options["accept"]["--output"]
+    assert options["publish_gold"]["--started-at"] == "{{job.start_time.timestamp_ms}}"
+    assert options["publish_gold"]["--approve"] == "{{job.parameters.publication}}"
+    assert {item["name"]: item["default"] for item in job["parameters"]}["publication"] == ""
+    assert "publish_gold" not in steps_of(resources(PROD)["jobs"]["sdp_workflow"])
+
+
+def steps_of(job: dict) -> dict[str, list[str]]:
+    """Name what each task runs, with its options. The task of a pipeline has none."""
+    scripts = [task.get("spark_python_task", {"parameters": ["pipeline"]})["parameters"] for task in job["tasks"]]
+    return {name: options for name, *options in scripts}
+
+
+def test_green_job_loads_its_own_tables_and_then_publishes_the_comparison():
+    """It reads the yellow tables in the last task only, and writes to none of them."""
+    job, pipelines = resources(DEV)["jobs"]["green_workflow"], resources(DEV)["pipelines"]
+    assert [task.get("depends_on", [{}])[0].get("task_key") for task in job["tasks"]] == [
+        None,
+        *[task["task_key"] for task in job["tasks"][:-1]],
+    ]
+    steps = steps_of(job)
+    assert list(steps) == ["stage", "pipeline", "publish"]
+    [pipeline] = [task["pipeline_task"] for task in job["tasks"] if "pipeline_task" in task]
+    assert pipeline == {"pipeline_id": "${resources.pipelines.green_pipeline.id}", "full_refresh": False}
+
+    yellow, green = ("${var.catalog}.${resources.schemas.%s.name}" % name for name in ("schema_sdp", "green"))
+    options = {name: dict(zip(values[::2], values[1::2], strict=True)) for name, values in steps.items() if values}
+    assert options["stage"]["--config"] == "config/green.json" and options["stage"]["--schema"] == green
+    assert (options["publish"]["--schema"], options["publish"]["--green-schema"]) == (yellow, green)
+    assert options["publish"]["--started-at"] == "{{job.start_time.timestamp_ms}}"  # Grows with every run
+    assert options["publish"]["--output"].startswith("/Volumes/${var.catalog}/${resources.schemas.green.name}/")
+    assert pipelines["green_pipeline"]["configuration"]["taxi.config"].endswith("/config/green.json")
+    assert pipelines["sdp_pipeline"]["configuration"]["taxi.config"].endswith("/config/sdp.json")
+    [environment] = job["environments"]
+    pinned = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert all(f'"{package}"' in pinned for package in environment["spec"]["dependencies"])
+    assert any(package.startswith("duckdb==") for package in environment["spec"]["dependencies"])
+
+
 def test_every_task_starts_from_the_entry_point_with_its_schema():
-    started = {}
-    for job in resources(DEV)["jobs"].values():
-        for task in job["tasks"]:
-            if script := task.get("spark_python_task"):
-                assert (ROOT / script["python_file"]).is_file()
-                name, *options = script["parameters"]
-                started[name] = options[options.index("--schema") + 1]
-    schema = "${var.catalog}.${resources.schemas.%s.name}"
-    assert started == {task: schema % ("tests" if task == "test" else "schema_sdp") for task in TASKS}
+    started = defaultdict(set)
+    for name, job in resources(DEV)["jobs"].items():
+        assert all((ROOT / t["spark_python_task"]["python_file"]).is_file() for t in job["tasks"] if "spark_python_task" in t)
+        for task, options in steps_of(job).items():
+            if options:
+                started[name].add((task, options[options.index("--schema") + 1]))
+    yellow, green, tests = ("${var.catalog}.${resources.schemas.%s.name}" % name for name in ("schema_sdp", "green", "tests"))
+    assert started == {
+        "sdp_workflow": {("stage", yellow), ("accept", yellow), ("report", yellow), ("publish_gold", yellow)},
+        "green_workflow": {("stage", green), ("publish", yellow)},
+        "scenario_tests": {("test", tests)},
+    }
+    assert {task for steps in started.values() for task, _ in steps} == set(TASKS)
     for pipeline in resources(DEV)["pipelines"].values():
         [library] = pipeline["libraries"]
         assert (ROOT / library["file"]["path"]).is_file()

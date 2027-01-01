@@ -2,9 +2,9 @@
 
 [Overview](../README.md) · [Results](answers.md) · [DuckDB query](app_trips.sql) · [Run it](#reproduce-the-counts) · [Tests](../tests/test_app_trips.py)
 
-From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it is not growth at all: since July 13, 2026, one provider sends some Flex Fare rides twice. With each ride counted once, the total rose 19.3%.
+From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it may be no growth at all: since July 13, 2026, one provider seems to send some Flex Fare rides twice. The estimated rides rose 19.3%.
 
-![New York yellow taxi rides, January to October 2026 against 2023, each counted once. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
+![Estimated New York yellow taxi rides, January to October 2026 against 2023. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
 
 This study checks the [lakehouse](answers.md) from outside. DuckDB reads the public files directly, with its own queries. Only the list of files comes from the pipeline. The study counts each record in the month of its file, and the lakehouse counts it in its pickup month. The totals of a year differ by less than a hundred records, and the percentages are the same.
 
@@ -20,7 +20,7 @@ This study checks the [lakehouse](answers.md) from outside. DuckDB reads the pub
 
 Both years are compared on the same 304 days. In each of the ten months, 2026 had at least 16.0% more records than 2023 and at least 0.8% fewer outside Flex Fare. The path was not a straight line. 2025 had more records than 2026.
 
-These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [With each ride counted once](#is-any-ride-counted-twice), the total rose 19.3% and the rides outside Flex Fare fell 10.5%.
+These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [The estimated rides](#is-any-ride-counted-twice) rose 19.3%, and the ones outside Flex Fare fell 10.5%.
 
 ## What Flex Fare is
 
@@ -44,7 +44,7 @@ Flex Fare is `payment_type = 0` in the trip files. TLC's [2024 rules](https://ww
 
 ## Is any ride counted twice?
 
-**Yes, since July 13, 2026.** One provider, `VendorID` 1, sends some Flex Fare rides a second time as ordinary trips. Both records have the same provider, pickup and drop-off times to the second, zones, distance and fare. They always differ in payment type and passenger count, and usually in the total, so a search for repeated rows does not find them.
+**Very probably, since July 13, 2026.** One provider, `VendorID` 1, sends pairs of a Flex Fare record and an ordinary one. Both have the same provider, pickup and drop-off times to the second, zones, distance and fare. They always differ in payment type and passenger count, and usually in the total, so a search for repeated rows does not find them. TLC publishes no trip ID, so this is a conclusion and not a fact of the files. [Chance does not explain it](ride_key.md#do-different-rides-share-a-key).
 
 | File | Flex Fare rides with a second record | Share of Flex Fare | Share of all records |
 | --- | ---: | ---: | ---: |
@@ -66,7 +66,7 @@ The lakehouse looks for the same pairs in [every month](answers.md#month-by-mont
 | 30 minutes earlier | 10,867 | 0.82% | 2,609 | 0.20% |
 | 30 minutes later | 10,367 | 0.78% | 2,438 | 0.18% |
 
-**How many rides are there?** Records with the same provider, times, zones and distance are one ride. Most of the others are refunds, with a negative total that reverses a charge. A repeat is on the same side of Flex Fare, and a second record is on the other side.
+**How many rides are there?** Records with the same provider, times, zones and distance count as one ride. That is an estimate, and [other rules](ride_key.md) change it little. Most of the others are refunds, with a negative total that reverses a charge. A repeat is on the same side of Flex Fare, and a second record is on the other side.
 
 | Year | Records | Refunds | Repeats | Second records | Rides | Rides outside Flex Fare |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -78,13 +78,13 @@ The lakehouse looks for the same pairs in [every month](answers.md#month-by-mont
 
 Nearly every repeat comes from three weeks. In September and October 2024, 15,913 rides have a second record with little more than the surcharges, nearly all of them from `VendorID` 2 and from two weeks. From May 10 to 16, 2026, `VendorID` 1 sent 16,086 Flex Fare rides twice, with the same fare and with the total doubled in one of the copies.
 
-**Second records also count as revenue.** The ordinary records of those 387,200 rides add US$ 9.7 million to the charges of July to October 2026. The files do not say which of the two charges is right.
+**Second records also add to the charges.** The ordinary records of those 387,200 pairs hold US$ 9.7 million of the charges of July to October 2026. The files do not say which of the two totals is right, and they do not show that a passenger paid twice.
 
 ## What the counts do not show
 
 - **New riders.** The files cannot tell a rider that an app brought to taxis from one who would have hailed the same taxi on the street.
 - **Every app request.** Flex Fare is a kind of fare and not a channel. TLC's rules also allow a metered trip requested in an app, and it stays outside Flex Fare. `request_source` is empty on all of those trips, so they cannot be counted.
-- **Why a provider sends a ride twice.** The files have no field for it, and TLC's page did not mention it on December 31, 2026.
+- **Why a provider would send a ride twice.** The files have no field for it, and TLC's page did not mention it on December 31, 2026.
 - **Who used Flex Fare in 2023.** TLC's [final pilot report](https://www.nyc.gov/assets/tlc/downloads/pdf/flex_fare_pilot_report_09_2023.pdf), from September 2023, says that Access-A-Ride, New York's public paratransit service, made up "just over 50% of Flex Fare trips". The trip files do not mark those trips.
 
 ## What this does to a pipeline

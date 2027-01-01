@@ -4,7 +4,7 @@
 
 The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with [CLI 1.34.0](bundle.txt) and Spark 4.2.0. With the 47 files in place, Bronze had 169,547,590 rows and Gold had 166,147,888 trips.
 
-**Every row matched the source.** With the final code, the [comparison with the files](10-same-files.txt) passed its 23 criteria. Eleven of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
+**Every row matched the source.** In the last run, the [comparison with the files](14-restored.txt) passed its 23 criteria. Eleven of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
 
 ![A new month on Databricks. July 2026 arrives. One of four Auto Loader streams wrote 3,530,109 rows to Bronze. Silver read only those rows, in 10 seconds. Gold changed only what it had to. The job also verified the files before and compared every trip with them afterwards.](new-month.svg)
 
@@ -24,6 +24,10 @@ The picture was drawn from the job run and the pipeline event log. It is not a s
 | [8. April 2023 restored](8-rollback.txt) | `96d679c` | none | changed rows, 23 s | changed rows, 42 s | 145 s |
 | [9. The final checks, on the same files](9-final-checks.txt) | `2814193` | none | everything, 58 s | every row as a change, 169 s | 347 s |
 | [10. The same files again](10-same-files.txt) | `294d937` | none | skipped | skipped | 54 s |
+| [11. The same files, and Gold published](11-publication.txt) | [not committed](#check-the-code-yourself) | none | skipped | skipped | 57 s |
+| [12. The same files again](12-same-files.txt) | `336e323` | none | skipped | skipped | 58 s |
+| [13. April 2023 corrected again, and published](13-correction-published.txt) | `336e323` | none | changed rows, 23 s | changed rows, 27 s | 218 s |
+| [14. April 2023 restored again](14-restored.txt) | `336e323` | none | changed rows, 23 s | changed rows, 131 s | 232 s |
 
 With a new month, the whole job takes about seven minutes. Half of that is the comparison with the source files, which reads all of them in every run.
 
@@ -31,7 +35,7 @@ With a new month, the whole job takes about seven minutes. Half of that is the c
 
 **What it costs.** In run 9 the definition of Silver had changed, so Silver was computed again and every row was a change for Gold. Applying those changes to `gold_trips` took 169 seconds, and computing the whole table had taken [31](stored-but-not-approved.txt) to [54](full-refresh.txt). [Why Gold still asks for it](../decisions.md#decisions).
 
-These are single runs, so small differences mean little.
+These are single runs, so small differences mean little. Runs 13 and 14 changed the same rows of `gold_trips`, in 27 and 131 seconds.
 
 ## The correction and the way back
 
@@ -45,11 +49,46 @@ Runs 7 and 8 are a [drill](../../validation/drill.py) on the real April 2023 fil
 
 The other 46 files were not loaded again. After each run, every published trip was compared with the approved files and nothing was missing or unexpected.
 
+## Gold, published after the comparison
+
+Run 11 had one more task. After the comparison, `publish_gold` copied 166,147,888 trips and 93 monthly rows. In each of the 47 months, the copies had what the comparison had read from the files, so one inserted row made them public. It took 63 seconds. Before it, the public views did not exist. Run 12 had the same files. The task found the same rows in the public copies, kept their number and copied nothing, in 42 seconds.
+
+**Then a wrong file was approved, published and taken back.** Runs 13 and 14 repeat the drill of April 2023 with the same altered copy, which Bronze already had. What a reader got for March 2023:
+
+| After | `public_monthly_trips` | `gold_monthly_trips` |
+| --- | ---: | ---: |
+| Run 12 | US$ 94,634,027.66 | US$ 94,634,027.66 |
+| [Run 13](13-correction-published.txt), with the altered file | US$ 94,634,029.66 | US$ 94,634,029.66 |
+| [The first publication, approved again by its number](13-correction-published.txt) | **US$ 94,634,027.66** | US$ 94,634,029.66 |
+| [Run 14](14-restored.txt), with the file from TLC | US$ 94,634,027.66 | US$ 94,634,027.66 |
+
+Going back took 32 seconds with the command of the [operations page](../operations.md#read-gold-and-go-back). It inserted one row and copied no trip, while the tables of the pipeline still had the altered file. Run 14 found its rows already public, so it copied nothing either. The altered publication is still among the last three in `dev`, until two newer ones push it out.
+
+A wrong copy, a repaired run and a run that ends late were tried only in [the tests](tests-publication.txt), on synthetic trips.
+
+One row in the log of approvals says `approved again by a person`. An AI assistant had run that command for the owner of the project. The task now writes only what was done, and Delta keeps the account behind each commit. The log also has approvals of runs with earlier versions of the code, which are not on this page.
+
+## Green taxis, and the comparison of both services
+
+The owner of the project approved the 47 green files on January 1, 2027, after an automated check of their bytes, schemas, codes and days. Then the [green job](../operations.md#green-taxis-a-candidate-in-dev) ran for the first time.
+
+| Green job | Bronze wrote | Silver | `service_months` | Pipeline | Whole job |
+| --- | ---: | --- | --- | ---: | ---: |
+| [First load, 47 files](green-first-load.txt) | 2,544,426 | everything, 8 s | published, 92 rows | 73 s | 435 s |
+| [The comparison alone, while the yellow tables had the altered April](green-blocked.txt) | not run | not run | refused. The first version stayed | not run | 28 s |
+| [The same files again](green-same-files.txt) | none | skipped | published, the same rows | 49 s | 369 s |
+
+- **Spark and DuckDB counted the same records** in each of the 94 files, with the same fingerprint of their rows. The 46 months of each service also have the numbers of the [green page](../../analysis/green.md#month-by-month) and the [yellow results](../../analysis/answers.md#month-by-month), computed on another computer.
+- **A column without a type was no problem.** `ehail_fee` has the null type in the two oldest files. Auto Loader read it as empty, as it is in every other file.
+- **The comparison takes most of the time,** 282 of the 435 seconds in the first run. It reads the 2.9 GB of yellow files again.
+- **The refused run named the file.** The yellow tables had another version of April 2023 than the manifest, so nothing was counted and nothing was written.
+
 ## What went wrong on the way
 
 - **April took longer than all of Silver.** The engine read all of Bronze to add one month. [The join was inverted](../decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), and July took 10 seconds.
 - **June was rejected by mistake.** The [record in the error](3-june-2026.txt) has the June trips of Silver and none of Bronze, although both tables were complete. Databricks tried three times with the same result, until the job was stopped by hand. Gold kept its previous rows. [The checks no longer join tables](../decisions.md#2-checks-that-ran-in-the-middle-of-a-change), and June was published in a later run.
 - **A wrong file blocked the way back.** [The tests](tests-find-blocked-rollback.txt) approved a file with 1.5 passengers and then restored the right one. Silver went on failing on the file that was already replaced. Silver raises no error any more, and the validation judges the result.
+- **A run without news left a commit.** On Databricks a `DELETE` that finds no row is a commit, and in open-source Delta it is not. So a run with nothing to publish still wrote to the copies of Gold. [A test](tests-find-empty-delete.txt) noticed, before the task had touched the real tables. The cleanup now looks first.
 - **A stopped run left a file behind.** One attempt stored the May file and failed before approving it, on a control table with an outdated column. [The next update](stored-but-not-approved.txt) loaded its 4,090,836 rows into Bronze. Silver left them out, because that run asked only for the months until April, and published them in the run that included May.
 
 ## Tests on Databricks
@@ -60,10 +99,12 @@ The other 46 files were not loaded again. After each run, every published trip w
 | [The same test, with one aggregate](join-test-passes.txt). Nothing else changed | `de5515f` | Passed |
 | [All the tests](tests-find-blocked-rollback.txt) | `6dd6f45` | 177 passed and 3 failed. One had found the blocked way back |
 | [All the tests, with the fix](tests.txt) | `294d937` | 191 passed |
+| [All the tests, with the publication of Gold](tests-find-empty-delete.txt) | [not committed](#check-the-code-yourself) | 322 passed and 1 failed. It had found the empty commit |
+| [All the tests, with the code of the last runs](tests-publication.txt) | `336e324` | 324 passed |
 
-They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs DuckDB, the downloaded files or open-source Spark, and passes on Linux.
+They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs the downloaded files or open-source Spark, and until `294d937` also DuckDB. It passes on Linux.
 
-Two other runs failed between the last two rows, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
+Two other runs failed before the one of `294d937`, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
 
 ## Check the code yourself
 
@@ -79,7 +120,10 @@ Every task prints a code identity, computed from the files that Databricks recei
 | [`96d679c`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/96d679c) | `4df5314ca27046596547910a7b392307fd585b06e2a879259b712403e358c25a` | 5 to 8 |
 | [`6dd6f45`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/6dd6f45) | `f29f86d4d8c5f6e8a2d64341ace016784cb47636ebb24bf1ee5c4084c64cd054` | The tests that found the blocked way back |
 | [`2814193`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/2814193) | `8da6c5b3bb5cd773abeeda565c83de22dcb1e7e16b5e6c7878881f9dd42098db` | 9 |
-| [`294d937`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/294d937) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and the last tests |
+| [`294d937`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/294d937) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and its tests |
+| [`336e323`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/336e323) | `ec12a664abf612a834843f12df348a68f58bca91b92b92e03a61ca21ceeeb38b` | 12 to 14, the green runs after the first one, and the tests |
+
+Three versions in between were not committed. The tests that found the empty commit ran `b08a6e47`, without the fix. Run 11 had `33e07c6e`, with another text in the log of approvals. For both, the green files were still pending. The first load of green taxis had `c0c8a905`, which let DuckDB draw a progress bar in the log.
 
 The logs come from the job and the pipeline event log, read through the Databricks API. `<user>` and `<run>` replace what identifies the account, and web addresses were left out. Dates and times are in UTC.
 
@@ -89,3 +133,4 @@ The logs come from the job and the pipeline event log, read through the Databric
 - **Cost.** The times are single runs on shared serverless compute. No DBU was measured.
 - **A file that TLC replaced.** The corrected file is an altered copy. In these runs, no approved file had changed at the source.
 - **Two people at once.** One deployment and one manifest were used at a time.
+- **A correction of a green file.** Only the tests have one, and their files are synthetic.

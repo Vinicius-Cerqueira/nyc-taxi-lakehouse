@@ -26,9 +26,9 @@ def verify(path: Path, entry: ManifestEntry) -> None:
         raise ValueError(f"{path.name} differs from the manifest. Check the source and local copy.")
 
 
-def local_file(entry: ManifestEntry, directory: Path) -> Path:
+def local_file(entry: ManifestEntry, directory: Path, approved_only: bool = True) -> Path:
     """Reuse verified copies and keep incomplete downloads out of the cache."""
-    if not entry.approved or Path(entry.file_name).name != entry.file_name:
+    if (approved_only and not entry.approved) or Path(entry.file_name).name != entry.file_name:
         raise ValueError(f"Expected an approved file name, got {entry.file_name!r}")
     path = directory / entry.file_name
     if path.exists():
@@ -52,8 +52,8 @@ def rebuild_gold(db: duckdb.DuckDBPyConnection, files: list[Path], cfg: Config) 
         CREATE OR REPLACE TEMP VIEW trips AS
         SELECT * FROM source_files WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
     """)
-    # Records with the same provider, times, zones and distance are one ride. Reading one file at a time needs
-    # little memory, and no ride is split between two files.
+    # Records with the same provider, times, zones and distance count as one ride. The file is part of the key, so
+    # one file at a time is enough. Five refunds came in the next file, and ride_key.md shows them.
     ride = "VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance"
     db.execute("""
         CREATE OR REPLACE TEMP TABLE rides (

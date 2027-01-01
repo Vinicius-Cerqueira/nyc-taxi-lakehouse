@@ -13,13 +13,13 @@ databricks bundle deploy --profile <profile>
 databricks bundle run sdp_workflow --profile <profile>
 ```
 
-Read the plan before you deploy. It must not delete or rename a schema. Free Edition allows one active pipeline of each type, so never start two runs at once.
+Read the plan before you deploy. It must not delete or rename a schema. Free Edition allows one active pipeline of each type, so never start two runs at once. It also [limits how much compute an account can use](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations). If a run is refused with `Triggering new runs ... is currently disabled temporarily`, nothing of the lakehouse changed. Start it again later.
 
 The [bundle](../databricks.yml) has two targets. Development mode adds a personal prefix to every name, so `dev` never writes to the tables of `prod`.
 
 | Target | Schemas | What it deploys |
 | --- | --- | --- |
-| `dev`, the default | Prefixed, such as `dev_ana_nyc_yellow_taxi` | The pipeline and its job, plus a test pipeline and the scenario tests |
+| `dev`, the default | Prefixed, such as `dev_ana_nyc_yellow_taxi` | The pipeline and its job, plus the [publication of Gold](#read-gold-and-go-back), the [green candidate](#green-taxis-a-candidate-in-dev), a test pipeline and the scenario tests |
 | `prod`, with `-t prod` | `nyc_yellow_taxi` | The pipeline and its job. The bundle refuses to destroy the schema and the landing Volume, because a rollback needs the files there |
 
 | Variable | Default | How to set it |
@@ -28,7 +28,7 @@ The [bundle](../databricks.yml) has two targets. Development mode adds a persona
 | `schema` | `nyc_yellow_taxi` | `--var="schema=<schema>"`, or `BUNDLE_VAR_schema` |
 | `failure_emails` | Nobody | `{"failure_emails": ["<address>"]}` in `.databricks/bundle/<target>/variable-overrides.json`, which Git ignores |
 
-The job has two parameters, both empty by default. `until=2026-03` publishes only until that month. `manifest=/Volumes/...` uses another manifest, for a [drill](#correct-a-file-and-go-back). The `prod` target refuses it, because nobody reviewed that file.
+The job has two parameters, both empty by default. `until=2026-03` publishes only until that month. `manifest=/Volumes/...` uses another manifest, for a [drill](#correct-a-file-and-go-back). The `prod` target refuses it, because nobody reviewed that file. In `dev` there is a third one, `publication`, to [go back](#read-gold-and-go-back).
 
 Its monthly schedule is paused in both targets. Nobody gets an email until `failure_emails` has an address. Every deployment and run so far used the account of a workspace admin. Least-privilege access has not been verified.
 
@@ -39,7 +39,8 @@ Its monthly schedule is paused in both targets. Nobody gets an email until `fail
 | `verify_files` | One line per file with its hash and rows, then how many approved versions changed. |
 | `refresh_tables` | The pipeline update. `planning_information` events in `pipeline_events` say how each view was refreshed, such as `NO_OP` or `APPEND_ONLY`. |
 | `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 23; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the eleven checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
-| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, rides recorded twice, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
+| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, probable duplicate records, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
+| `publish_gold`, only in `dev` | `publication` has the number, the trips and the months, and says whether the run copied Gold or found the same rows. The last lines list the publications that can be approved again. When a copy differs from the files, the check names the month and both values. |
 
 To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Every Python task prints a code identity, computed from the [files that Databricks received](../src/sdp/identity.py). To compute it from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
 
@@ -48,11 +49,43 @@ To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Ever
 TLC publishes each file [about two months later](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
 
 1. `python -m sdp.propose 2026-11` downloads the file, compares it with the [schema contract](architecture.md#schemas-that-changed) and adds its hash, size, rows and ETag to the [manifest](../config/manifest.json) as `pending`.
-2. Review the content, and not only the line. Run the [checks of the study](../analysis/app_trips.md) on the new month. The files of July to October 2026 had the right schema and [rides recorded twice](../analysis/app_trips.md#is-any-ride-counted-twice). Then change `pending` to `approved`, and move the end of the window in [sdp.json](../config/sdp.json) one month forward.
+2. Review the content, and not only the line. Run the [checks of the study](../analysis/app_trips.md) on the new month. The files of July to October 2026 had the right schema and [probable duplicates](../analysis/app_trips.md#is-any-ride-counted-twice). Then change `pending` to `approved`, and move the end of the window in [sdp.json](../config/sdp.json) one month forward.
 3. Deploy and run the job. Only the new file is downloaded and loaded.
 4. Compute the new fixed totals with `python -m analysis.reproduce --references` and copy them to [reference.py](../validation/reference.py).
 
 **If the schema changed,** step 1 stops and names the column. Decide what it means, add a contract to [contracts.py](../src/sdp/contracts.py) and the column to [bronze.py](../src/sdp/bronze.py), and describe the delivered file in the [test fixtures](../tests/conftest.py). Silver and Gold then have a new definition, and their next refresh is a full one.
+
+## Read Gold and go back
+
+In `dev`, the last task of the yellow job publishes Gold. [The first time](evidence/README.md#gold-published-after-the-comparison) took 63 seconds. Consumers read `public_trips` and `public_monthly_trips`. Both show the last approved publication, and each row has its number, the start of the run that copied it, in milliseconds.
+
+- **Several queries on the same rows:** read the number once, and filter `public_trips_by_publication` and `public_monthly_trips_by_publication` by it. They hold the last three publications, so never read them without that filter.
+- **Go back:** take the number from the log of `publish_gold`, which lists the publications that are still there, and make it public again. No trip is copied. [In a drill](evidence/README.md#gold-published-after-the-comparison) it took 32 seconds.
+
+```bash
+databricks bundle run sdp_workflow --only publish_gold --params publication=<number> --profile <profile>
+```
+
+The next full run publishes Gold again. To stay with an earlier file, [restore its manifest entry](#correct-a-file-and-go-back) too.
+
+## Green taxis, a candidate in dev
+
+The green job is apart from everything above. It has its own schema, landing folder, manifest, pipeline and checkpoints, and only the `dev` target deploys it. [What its runs did](evidence/README.md#green-taxis-and-the-comparison-of-both-services).
+
+1. **Run the yellow job first,** and wait for it to end. The comparison needs its tables, and Free Edition runs one pipeline at a time.
+2. `databricks bundle run green_workflow --profile <profile>` verifies the files, refreshes the green tables and publishes [`service_months`](architecture.md#the-comparison-of-both-services).
+
+| Event | `service_months` afterwards | Yellow tables |
+| --- | --- | --- |
+| A green file is pending, missing or changed | The last one that passed. Before the first success there is no table | Not touched |
+| The green validation fails | The same | Not touched |
+| The yellow tables hold another version than the manifest, as in a [drill](#correct-a-file-and-go-back) | The same. The message names the file | Not touched |
+| Spark and DuckDB count a file differently | The same. The message names the file and the month, and the JSON in the green `results` Volume has the counts | Not touched |
+| An older run ends after a newer one | The newer one. The older run fails and says so | Not touched |
+
+Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`.
+
+A new month needs the same steps as for yellow taxis, with `python -m sdp.propose 2026-11 --service green` and the window in [green.json](../config/green.json). To go back, restore the earlier manifest entry with `"use_retained_copy": true` and run the job.
 
 ## Correct a file and go back
 
@@ -90,9 +123,10 @@ The changed trip began on March 31, so March must move and April must not. The f
 | Someone refreshes only Gold after a failed validation | The previous result. Gold compares its Silver with the earlier verdict and refuses | Blocks |
 | One Gold table refreshes and the other does not | One new and one previous table | Blocks, and the comparison fails |
 | The comparison with the files finds a difference | The new result, which is wrong. Direct queries can read it until the next run | Does not run. If `failure_emails` has an address, the job writes to it |
+| The publication of Gold fails, in `dev` | The new result, which passed the comparison. The public views keep the last approved one | Runs |
 | The event log is late or incomplete | Possibly current | Blocks |
 
-**Nothing blocks a direct query.** Silver is published before the validation, and Gold before the comparison with the files. Consumers who need the comparison should read the report, or wait for the job to finish. There is no transaction across tables in a pipeline update, and the event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs).
+**Nothing blocks a direct query of Gold.** Silver is published before the validation, and Gold before the comparison with the files. In `dev`, the [public views](#read-gold-and-go-back) keep the last approved publication in every case above. In `prod`, consumers who need the comparison should read the report, or wait for the job to finish. There is no transaction across tables in a pipeline update, and the event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs).
 
 ## Local tests
 
@@ -105,7 +139,7 @@ python -m pytest -q -m "not spark"
 
 The Spark tests need Linux or WSL, Java 21 with `JAVA_HOME`, and access to Maven on the first run. `python -m pytest -q -rs` runs everything and says what it skips. Two end-to-end tests need the test pipeline on Databricks. Each update of that pipeline drops the tables of earlier tests, because Free Edition allows 100 in a schema.
 
-Some tests read the real files when they are in `data/`. `python -m analysis.reproduce` downloads them, 2.9 GB. One of these tests takes a real file of each schema through every layer in local Spark.
+Some tests read the real files when they are in `data/`. `python -m analysis.reproduce` downloads the yellow ones, 2.9 GB, and `python -m analysis.green` the green ones, 61 MB. One of these tests takes a real yellow file of each schema through every layer in local Spark, and another one does it with all the green files.
 
 One test runs the [pipeline module](../src/sdp/pipeline.py) itself on the [declarative pipelines of open-source Spark](https://spark.apache.org/docs/latest/declarative-pipelines-programming-guide.html), with Delta tables and streaming checkpoints. A [small adapter](../tests/open_source_pipeline.py) supplies expectations and a file stream in place of Auto Loader. It needs an extra:
 
