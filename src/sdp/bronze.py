@@ -1,21 +1,18 @@
-"""Define the Bronze schema and normalize each source file into it without losing values."""
+"""Turn every delivered schema into one Bronze schema without losing values."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
-from pyspark.sql import types as T
 
-from sdp.config import PublicationBlocked
+from sdp.contracts import SourceContract
 from sdp.guards import guard_filter
 
 MAX_EXACT_DOUBLE_INTEGER = 2**53
 
-# January stores passenger_count and RatecodeID as doubles. Other months use integers.
-# Check that the integer values fit exactly in a double before combining the schemas.
-# Silver checks that conversion back to BIGINT is lossless.
+# Files up to January 2023 store passenger_count and RatecodeID as doubles. Later ones use integers.
+# Bronze keeps doubles for all of them and checks that every integer fits exactly.
+# Silver checks that the conversion back to BIGINT is lossless.
 
 BRONZE_COLUMNS: dict[str, str] = {
     "VendorID": "BIGINT",
@@ -37,122 +34,39 @@ BRONZE_COLUMNS: dict[str, str] = {
     "total_amount": "DOUBLE",
     "congestion_surcharge": "DOUBLE",
     "airport_fee": "DOUBLE",
+    "cbd_congestion_fee": "DOUBLE",
+    "request_source": "STRING",
 }
-# No version loads without these. Staging requires every column, but only in files it has not stored yet.
-REQUIRED_COLUMNS = [
-    "VendorID",
-    "passenger_count",
-    "total_amount",
-    "tpep_pickup_datetime",
-    "tpep_dropoff_datetime",
-]
-RESCUED_COLUMN = "_rescued_data"  # Added by Auto Loader during schema inference
+RESCUED_COLUMN = "_rescued_data"  # Auto Loader puts here what does not fit the contract.
 LINEAGE_COLUMNS = {"source_file": "STRING", "sha256": "STRING", "ingested_at": "TIMESTAMP"}
-
-_INTEGER_TYPES = (T.ByteType, T.ShortType, T.IntegerType, T.LongType)
-_INPUT_TYPES = {
-    "BIGINT": _INTEGER_TYPES,
-    "DOUBLE": (*_INTEGER_TYPES, T.FloatType, T.DoubleType),
-    "TIMESTAMP_NTZ": (T.TimestampNTZType,),
-    "STRING": (T.StringType,),
-}
+_VERSION_IN_PATH = r"sha256_([0-9a-f]{64})"
 
 
-@dataclass(frozen=True)
-class BronzeCast:
-    destination: str  # Target column
-    source: str | None  # Missing optional fields become NULL.
-    data_type: str
-    check_precision: bool  # Check the exact integer range before casting to DOUBLE.
+def normalize(files: DataFrame, contract: SourceContract) -> DataFrame:
+    """Give the files of one contract the Bronze names and types, and the version found in their path.
 
-
-def plan_bronze_casts(
-    schema: T.StructType, ignore: tuple[str, ...] = (), *, require_all_columns: bool = False
-) -> list[BronzeCast]:
-    """Plan compatible casts from schema metadata alone.
-
-    Reject unexpected fields, missing required fields, case collisions, timestamps with
-    time zones and incompatible numeric types."""
-    by_name = {}
-    for field in schema.fields:
-        if field.name in ignore:
-            continue
-        key = field.name.lower()
-        if key in by_name:
-            raise PublicationBlocked([f"columns that differ only in case: {field.name}"])
-        by_name[key] = field
-
-    allowed = {c.lower() for c in BRONZE_COLUMNS}
-    reasons = [f"unexpected column: {c.name}" for k, c in by_name.items() if k not in allowed]
-    required = BRONZE_COLUMNS if require_all_columns else REQUIRED_COLUMNS
-    reasons += [f"missing required column: {c}" for c in required if c.lower() not in by_name]
-
-    plan = []
-    for name, data_type in BRONZE_COLUMNS.items():
-        field = by_name.get(name.lower())
-        if field is None:
-            plan.append(BronzeCast(name, None, data_type, False))
-            continue
-        source = field.dataType
-        if not isinstance(source, _INPUT_TYPES[data_type]):
-            reasons.append(
-                f"incompatible type in {field.name}: {source.simpleString()} -> {data_type.lower()}"
-            )
-            continue
-        check_exact = data_type == "DOUBLE" and isinstance(source, _INTEGER_TYPES)
-        plan.append(BronzeCast(name, field.name, data_type, check_exact))
-
-    if reasons:
-        raise PublicationBlocked(reasons)
-    return plan
-
-
-def precision_violations(plan: list[BronzeCast]) -> dict[str, Column]:
-    """Check the exact integer range before casting. abs() can overflow for BIGINT_MIN."""
-    limit = MAX_EXACT_DOUBLE_INTEGER
-    return {
-        cast.source: ~F.col(f"`{cast.source}`").between(-limit, limit)
-        for cast in plan
-        if cast.source is not None and cast.check_precision
-    }
-
-
-def project_bronze(df: DataFrame, plan: list[BronzeCast]) -> DataFrame:
-    """Apply the same column order, names and typed NULLs to every source file."""
+    A column that the contract does not have becomes a typed NULL."""
+    delivered = {name.lower(): (name, data_type) for name, data_type in contract.columns.items()}
+    path, rescued = F.col("_metadata.file_path"), F.col(RESCUED_COLUMN)
+    failures = [(rescued.isNotNull(), F.concat(path, F.lit(": data outside the contract: "), rescued))]
     columns = []
-    for cast in plan:
-        value = F.lit(None) if cast.source is None else F.col(f"`{cast.source}`")
-        columns.append(value.cast(cast.data_type).alias(cast.destination))
-    return df.select(*columns)
-
-
-def with_lineage(df: DataFrame, file_name: str, sha256: str) -> DataFrame:
-    return df.select(
-        "*",
-        F.lit(file_name).alias("source_file"),
-        F.lit(sha256).alias("sha256"),
+    for name, data_type in BRONZE_COLUMNS.items():
+        source, source_type = delivered.get(name.lower(), (None, None))
+        value = F.lit(None) if source is None else F.col(f"`{source}`")
+        if data_type == "DOUBLE" and source_type in ("INT", "BIGINT"):
+            # between() avoids abs(), which overflows for the smallest BIGINT.
+            inexact = ~value.between(-MAX_EXACT_DOUBLE_INTEGER, MAX_EXACT_DOUBLE_INTEGER)
+            message = F.lit(f": {name} without an exact DOUBLE representation: ")
+            failures.append((inexact, F.concat(path, message, value.cast("string"))))
+        columns.append(value.cast(data_type).alias(name))
+    return files.where(guard_filter(failures)).select(
+        *columns,
+        F.col("_metadata.file_name").alias("source_file"),
+        F.regexp_extract(path, _VERSION_IN_PATH, 1).alias("sha256"),
         F.current_timestamp().alias("ingested_at"),
     )
 
 
-def normalize_stream(df: DataFrame, file_name: str, sha256: str) -> DataFrame:
-    """Normalize one Auto Loader stream and reject rescued data or lossy casts."""
-    plan = plan_bronze_casts(df.schema, ignore=(RESCUED_COLUMN,))
-    failures = []
-    if RESCUED_COLUMN in df.columns:
-        rescued = F.col(RESCUED_COLUMN)
-        message = F.concat(F.lit(f"{file_name}: data outside the inferred schema: "), rescued)
-        failures.append((rescued.isNotNull(), message))
-    for name, invalid in precision_violations(plan).items():
-        message = F.concat(
-            F.lit(f"{file_name}: {name} without an exact DOUBLE representation: "),
-            F.col(f"`{name}`").cast("string"),
-        )
-        failures.append((invalid, message))
-    rows = project_bronze(df.where(guard_filter(failures)), plan)
-    return with_lineage(rows, file_name, sha256)
-
-
 def bronze_schema_ddl() -> str:
     columns = {**BRONZE_COLUMNS, **LINEAGE_COLUMNS}
-    return ", ".join(f"`{name}` {dtype}" for name, dtype in columns.items())
+    return ", ".join(f"`{name}` {data_type}" for name, data_type in columns.items())

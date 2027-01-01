@@ -21,6 +21,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from sdp.config import Config
+from sdp.contracts import contract_for
 
 ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 
@@ -120,7 +121,7 @@ def trip(pickup: str, total: float, passengers=1, vendor=1, ratecode=1, airport_
     }
 
 
-# Mirror January and the later physical schemas, including airport fee capitalization.
+# Write each contract again as Parquet types, as TLC delivers it. Two copies cannot share a mistake.
 
 _TS = pa.timestamp("us")  # Local timestamps without time zone
 _CHARGES = [
@@ -134,7 +135,7 @@ _CHARGES = [
     ("congestion_surcharge", pa.float64()),
 ]
 SOURCE_SCHEMAS = {
-    "january": [
+    "2022-12": [
         ("VendorID", pa.int64()),
         ("tpep_pickup_datetime", _TS),
         ("tpep_dropoff_datetime", _TS),
@@ -148,7 +149,7 @@ SOURCE_SCHEMAS = {
         *_CHARGES,
         ("airport_fee", pa.float64()),
     ],
-    "standard": [
+    "2023-02": [
         ("VendorID", pa.int32()),
         ("tpep_pickup_datetime", _TS),
         ("tpep_dropoff_datetime", _TS),
@@ -163,10 +164,8 @@ SOURCE_SCHEMAS = {
         ("Airport_fee", pa.float64()),
     ],
 }
-# TLC added a column to the same layout in January 2025.
-SOURCE_SCHEMAS["2025"] = [*SOURCE_SCHEMAS["standard"], ("cbd_congestion_fee", pa.float64())]
-# In June 2026 it added the origin of each app request.
-SOURCE_SCHEMAS["2026-06"] = [*SOURCE_SCHEMAS["2025"], ("request_source", pa.large_string())]
+SOURCE_SCHEMAS["2025-01"] = [*SOURCE_SCHEMAS["2023-02"], ("cbd_congestion_fee", pa.float64())]
+SOURCE_SCHEMAS["2026-06"] = [*SOURCE_SCHEMAS["2025-01"], ("request_source", pa.large_string())]
 
 
 @dataclass
@@ -181,10 +180,10 @@ class TestEnvironment:
         self.source_dir.mkdir(parents=True, exist_ok=True)
         self.manifest = self.base / "manifest.json"
 
-    def config(self, start: str, end: str) -> Config:
+    def config(self, start: str, end: str, first_delivery: str | None = None) -> Config:
         names = {
             c: f"{self.schema}.t{self.suffix}_{c}"
-            for c in ("bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
+            for c in ("approvals", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
         }
         self.created_tables = list(names.values())
         return Config(
@@ -192,14 +191,15 @@ class TestEnvironment:
             landing=str(self.base / "landing"),
             start=date.fromisoformat(start),
             end=date.fromisoformat(end),
+            first_delivery=date.fromisoformat(first_delivery) if first_delivery else None,
             **names,
         )
 
-    def source(self, month: str, rows: list[dict], style: str = "standard") -> Path:
-        """Write a synthetic monthly Parquet file using the corresponding source schema.
+    def source(self, month: str, rows: list[dict], schema: str | None = None) -> Path:
+        """Write a synthetic monthly Parquet file with the schema that TLC used that month.
 
         Columns that trip() leaves out are present and NULL."""
-        fields = SOURCE_SCHEMAS[style]
+        fields = SOURCE_SCHEMAS[schema or contract_for(month).first_month]
         names = [n for n, _ in fields]
         data = {n: [row.get("airport_fee" if n == "Airport_fee" else n) for row in rows] for n in names}
         table = pa.table(data, schema=pa.schema(fields))
@@ -233,6 +233,12 @@ class TestEnvironment:
             if any(month in entry["file_name"] for month in retained):
                 entry["use_retained_copy"] = True
         self.manifest.write_text(json.dumps(data), encoding="utf-8")
+
+
+def staged(cfg: Config) -> list[tuple[str, str]]:
+    """List every version that landing keeps, including the ones that a later approval replaced."""
+    paths = Path(cfg.landing).glob("schema_*/*/sha256_*/*.parquet")
+    return sorted((path.name, path.parent.name.removeprefix("sha256_")) for path in paths)
 
 
 @pytest.fixture

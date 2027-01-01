@@ -10,6 +10,7 @@ import shutil
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from time import sleep
@@ -20,13 +21,14 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.pandas.types import from_arrow_schema
 
-from sdp.bronze import plan_bronze_casts
 from sdp.config import Config, ManifestEntry, PublicationBlocked, load_manifest
+from sdp.contracts import CONTRACTS, contract_for
 
 log = logging.getLogger(__name__)
 CHUNK_SIZE = 8 * 1024 * 1024
 RETRY_WAITS = (5, 15, 45)  # Seconds before the second, third and fourth attempts
 BUSY = {408, 425, 429, 500, 502, 503, 504}  # HTTP statuses that can clear up without a person
+PARALLEL_FILES = 4  # TLC's server refuses long bursts of requests.
 
 
 @dataclass(frozen=True)
@@ -56,9 +58,14 @@ TRANSFER_ERRORS = (
 )
 
 
+def contract_folder(landing: str, first_month: str) -> str:
+    """Each contract has its own folder, so one Auto Loader stream reads files of a single schema."""
+    return f"{landing}/schema_{first_month}"
+
+
 def version_path(landing: str, file_name: str, sha256: str) -> str:
-    name = file_name.removesuffix(".parquet")
-    return f"{landing}/{name}/sha256_{sha256}/{file_name}"
+    folder = contract_folder(landing, contract_for(file_name).first_month)
+    return f"{folder}/{file_name.removesuffix('.parquet')}/sha256_{sha256}/{file_name}"
 
 
 def download_with_checksum(url: str, destination: Path, timeout: int = 300) -> tuple[int, str]:
@@ -92,19 +99,29 @@ def download_with_retries(url: str, destination: Path) -> tuple[int, str]:
     return download_with_checksum(url, destination)
 
 
+def served_etag(url: str) -> str | None:
+    """Ask for the headers only. Without an answer, the download decides what is wrong."""
+    request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "nyc-taxi-lakehouse/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return (response.headers.get("ETag") or "").strip('"') or None
+    except TRANSFER_ERRORS:
+        return None
+
+
 def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
-    """Keep only verified Parquets that Bronze can read. Never replace a previous version.
+    """Keep only verified Parquets with the approved schema. Never replace a previous version.
 
-    The pipeline registers a flow for every staged version, including superseded ones. An
-    incompatible file would keep failing there even after the manifest is restored.
+    Auto Loader reads every file in the folder of a contract, including superseded versions. A file with
+    another schema would keep failing there even after the manifest is restored.
 
-    A new version must also have every Bronze column. A version already in landing may lack one,
-    and refusing it now would break its replay and its rollback.
-
-    A rollback sets use_retained_copy in the manifest, because the source may no longer serve
-    the earlier bytes. Every other entry is downloaded, which is how a source change is noticed."""
-    if entry.approved and entry.use_retained_copy:
-        return reuse_retained_version(entry, landing)
+    A rollback sets use_retained_copy in the manifest, because the source may no longer serve the earlier
+    bytes. Any other file is downloaded, unless landing has the approved version and the source still serves
+    the ETag that was approved with it. That is how a change at the source is noticed."""
+    if entry.approved:
+        stored = os.path.exists(version_path(landing, entry.file_name, entry.sha256))
+        if entry.use_retained_copy or (stored and entry.etag and served_etag(entry.url) == entry.etag):
+            return reuse_stored_version(entry, landing)
     tmp = Path(landing) / "_tmp" / f"{uuid.uuid4().hex}.part"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -118,13 +135,12 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         if not entry.approved or sha != entry.sha256 or entry.bytes not in (None, size):
             return _reject(entry, size, sha)
 
-        destination = version_path(landing, entry.file_name, sha)
-        stored = os.path.exists(destination)
-        rows = readable_rows(entry, tmp, require_all_columns=not stored)
+        rows = approved_rows(entry, tmp)
         if isinstance(rows, Rejection):
             return rows
 
-        if stored:
+        destination = version_path(landing, entry.file_name, sha)
+        if os.path.exists(destination):
             check_landing_hash(destination, sha)
         else:
             os.makedirs(os.path.dirname(destination), exist_ok=True)
@@ -134,8 +150,8 @@ def stage_file_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejec
         tmp.unlink(missing_ok=True)
 
 
-def reuse_retained_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
-    """Verify a version that an earlier run stored, without contacting the source."""
+def reuse_stored_version(entry: ManifestEntry, landing: str) -> StagedFile | Rejection:
+    """Verify a version that an earlier run stored, without downloading it."""
     path = version_path(landing, entry.file_name, entry.sha256)
     if not os.path.exists(path):
         return Rejection(f"{entry.file_name}: no retained copy in landing for {entry.sha256}")
@@ -143,14 +159,12 @@ def reuse_retained_version(entry: ManifestEntry, landing: str) -> StagedFile | R
     size = os.path.getsize(path)
     if entry.bytes not in (None, size):
         return Rejection(f"{entry.file_name}: retained copy has {size} bytes, approved {entry.bytes}")
-    rows = readable_rows(entry, path)
+    rows = approved_rows(entry, path)
     return rows if isinstance(rows, Rejection) else StagedFile(entry.file_name, entry.sha256, path, rows)
 
 
-def readable_rows(
-    entry: ManifestEntry, path: str | Path, *, require_all_columns: bool = False
-) -> int | Rejection:
-    """Read the Parquet footer once for both schema validation and the row count."""
+def approved_rows(entry: ManifestEntry, path: str | Path) -> int | Rejection:
+    """Read the Parquet footer once, compare its schema with the contract and return the row count."""
     metadata = pq.read_metadata(path)
     schema = metadata.schema.to_arrow_schema()
     # Spark cannot read nanoseconds and reads INT96 as an instant. PyArrow reports both as ns.
@@ -159,14 +173,12 @@ def readable_rows(
         for field in schema
         if pa.types.is_timestamp(field.type) and field.type.unit == "ns"
     ]
-    try:
-        # Clients before Spark 4.2 read timestamps without a time zone as TIMESTAMP by default.
-        plan_bronze_casts(
-            from_arrow_schema(schema, prefer_timestamp_ntz=True), require_all_columns=require_all_columns
-        )
-    except PublicationBlocked as error:
-        reasons += error.reasons
+    # Clients before Spark 4.2 read timestamps without a time zone as TIMESTAMP by default.
+    columns = from_arrow_schema(schema, prefer_timestamp_ntz=True).fields
+    contract = contract_for(entry.file_name)
+    reasons += contract.differences({c.name: c.dataType.simpleString().upper() for c in columns})
     if reasons:
+        reasons.append(f"see the schema approved from {contract.first_month} on, in src/sdp/contracts.py")
         return Rejection(f"{entry.file_name}: {'; '.join(reasons)}")
     return metadata.num_rows
 
@@ -182,28 +194,28 @@ def stage_approved_files(spark: SparkSession, cfg: Config) -> list[StagedFile]:
     manifest = {entry.file_name: entry for entry in load_manifest(cfg.manifest)}
     expected = cfg.expected_files()
     for outside in sorted(set(manifest) - set(expected)):
-        log.warning("Ignoring manifest entry outside the window: %s", outside)
+        log.warning("Ignoring manifest entry outside the expected files: %s", outside)
+    for contract in CONTRACTS:  # Auto Loader needs the folder even before its first file.
+        os.makedirs(contract_folder(cfg.landing, contract.first_month), exist_ok=True)
 
-    staged, failures, audit = [], [], []
-    try:
-        for name in expected:
-            if name not in manifest:
-                failures.append(f"{name}: missing batch: not in the manifest")
-                continue
-            result = stage_file_version(manifest[name], cfg.landing)
-            if isinstance(result, Rejection):
-                failures.append(result.reason)
-                if result.audit:
-                    audit.append(result.audit)
-            else:
-                staged.append(result)
-    finally:
-        # A later I/O error must not erase evidence of earlier mismatches.
-        if audit:
-            record_rejections(spark, cfg.rejections, audit)
-    if failures:
-        raise PublicationBlocked(failures)
-    return staged
+    with ThreadPoolExecutor(PARALLEL_FILES) as pool:
+        futures = [
+            pool.submit(stage_file_version, manifest[name], cfg.landing)
+            if name in manifest
+            else pool.submit(Rejection, f"{name}: missing batch: not in the manifest")
+            for name in expected
+        ]
+    errors = [error for future in futures if (error := future.exception())]
+    results = [future.result() for future in futures if not future.exception()]
+    rejections = [result for result in results if isinstance(result, Rejection)]
+    # An I/O error in one file must not erase the evidence of a mismatch in another.
+    if audit := [rejection.audit for rejection in rejections if rejection.audit]:
+        record_rejections(spark, cfg.rejections, audit)
+    if errors:
+        raise errors[0]
+    if rejections:
+        raise PublicationBlocked([rejection.reason for rejection in rejections])
+    return results
 
 
 def _reject(entry: ManifestEntry, size: int, sha: str) -> Rejection:

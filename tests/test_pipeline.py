@@ -4,6 +4,7 @@ The recorder keeps what the module declares. A local session then answers its re
 with the datasets it declared, so the wiring runs without Databricks. Auto Loader, checkpoints and
 refreshes stay untested here."""
 
+import glob
 import json
 import runpy
 import sys
@@ -16,15 +17,16 @@ from pathlib import Path
 import pyspark
 import pytest
 from conftest import TestEnvironment as Environment
-from conftest import trip
+from conftest import staged, trip
 
-from sdp.bronze import bronze_schema_ddl
-from sdp.config import load_config
+from sdp.approvals import APPROVALS_DDL, approval_rows
+from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl
+from sdp.contracts import CONTRACTS
 from sdp.landing import stage_approved_files
 from sdp.quality import RULES
-from sdp.versions import flow_name, staged_versions
 
 ROOT = Path(__file__).resolve().parents[1]
+APPROVALS = "lab.dev_ana_nyc_yellow_taxi.approved_files"
 TABLES = {"bronze_trips", "silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"}
 WINDOW = ("2023-03-01", "2023-05-01")
 
@@ -68,16 +70,18 @@ class RecordedPipeline(types.ModuleType):
 class LocalSession:
     """Answer the reads of the pipeline module and record which dataset reads which."""
 
-    def __init__(self, spark, settings: dict, pipeline: RecordedPipeline):
+    def __init__(self, spark, settings: dict, pipeline: RecordedPipeline, approvals: list[tuple]):
         self.pipeline, self.reading, self.sources = pipeline, [], defaultdict(set)
         self.conf = types.SimpleNamespace(get=settings.__getitem__)
         self.read = types.SimpleNamespace(table=self.dataset)
         self.readStream = types.SimpleNamespace(format=lambda source: CloudFiles(spark, source))
-        self.createDataFrame = spark.createDataFrame if spark else None
+        self.approvals = lambda: spark.createDataFrame(approvals, APPROVALS_DDL)
 
     def dataset(self, name):
         if self.reading:
             self.sources[self.reading[-1]].add(name)
+        if name == APPROVALS:
+            return self.approvals()
         self.reading.append(name)
         try:
             if name in self.pipeline.queries:
@@ -89,7 +93,7 @@ class LocalSession:
 
 
 class CloudFiles:
-    """Read an Auto Loader source as a batch, and insist on the options that select one file version."""
+    """Read an Auto Loader source as a batch, and insist on the approved schema."""
 
     def __init__(self, spark, source):
         assert source == "cloudFiles"
@@ -99,36 +103,45 @@ class CloudFiles:
         self.options[key] = value
         return self
 
-    def load(self, directory):
-        assert self.options["cloudFiles.format"] == "parquet"
-        [path] = Path(directory).glob(self.options["pathGlobFilter"])
-        return self.spark.read.parquet(str(path))
+    def schema(self, ddl):
+        self.ddl = ddl
+        return self
+
+    def load(self, pattern):
+        assert self.options == {"cloudFiles.format": "parquet", "rescuedDataColumn": RESCUED_COLUMN}
+        folder = Path(pattern.removesuffix("/*/*"))
+        if not glob.glob(f"{pattern}/*.parquet"):  # A contract without files yet
+            pattern = str(folder.parent / "_empty" / folder.name)
+            self.spark.createDataFrame([], self.ddl).write.mode("ignore").parquet(pattern)
+        return self.spark.read.schema(self.ddl).parquet(pattern).selectExpr(
+            "*", f"CAST(NULL AS STRING) AS {RESCUED_COLUMN}"
+        )
 
 
 @pytest.fixture
 def declare(monkeypatch, tmp_path):
-    """Run the pipeline module with the tables of config/sdp.json and a temporary landing."""
+    """Run the pipeline module with the tables of config/sdp.json, a temporary landing and its approvals."""
 
-    def run(env, landing, spark=None):
+    def run(env, landing, approvals, spark=None):
         settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
         settings |= {"manifest": str(env.manifest), "landing": landing}
         settings["window"] = dict(zip(("start", "end"), WINDOW, strict=True))
         config = tmp_path / "sdp.json"
         config.write_text(json.dumps(settings), encoding="utf-8")
         pipeline = RecordedPipeline()
-        conf = {"taxi.root": str(ROOT), "taxi.config": str(config), "taxi.schema": "lab.dev_ana_nyc_taxi"}
-        session = LocalSession(spark, conf, pipeline)
+        conf = {"taxi.root": str(ROOT), "taxi.config": str(config), "taxi.schema": "lab.dev_ana_nyc_yellow_taxi"}
+        session = LocalSession(spark, conf, pipeline, approvals)
         with monkeypatch.context() as patch:
             patch.setattr(pyspark, "pipelines", pipeline, raising=False)
             patch.setitem(sys.modules, "pyspark.pipelines", pipeline)
             patch.setattr("pyspark.sql.SparkSession.getActiveSession", lambda: session)
             runpy.run_path(str(ROOT / "src/sdp/pipeline.py"))
-        return pipeline, session, load_config(config)
+        return pipeline, session
 
     return run
 
 
-def stage_corrected_april(env) -> str:
+def stage_corrected_april(env) -> tuple[str, list[tuple]]:
     """Stage March and April, then an approved correction of April. Landing keeps three versions."""
     cfg = env.config(*WINDOW)
     mar = env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
@@ -136,24 +149,30 @@ def stage_corrected_april(env) -> str:
         april = [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", late_charge)]
         apr = env.source("2023-04", april)
         env.write_manifest({"2023-03": mar, "2023-04": apr})
-        stage_approved_files(None, cfg)
-    return cfg.landing
+        files = stage_approved_files(None, cfg)
+    assert len(staged(cfg)) == 3
+    return cfg.landing, approval_rows(cfg, files)
 
 
-def test_module_declares_one_flow_per_staged_version_and_the_checked_tables(declare, tmp_path):
+def test_module_declares_one_flow_per_contract_and_the_checked_tables(declare, tmp_path):
+    """The number of streams follows the schemas, not the files."""
     env = Environment(tmp_path / "env", "default", "local")
-    pipeline, _, cfg = declare(env, stage_corrected_april(env))
+    pipeline, _ = declare(env, *stage_corrected_april(env))
     assert set(pipeline.tables) == TABLES
 
-    versions = staged_versions(cfg)
-    assert len(versions) == 3
-    assert {name: target for name, (target, _) in pipeline.flows.items()} == {
-        flow_name(version): "bronze_trips" for version in versions
-    }
+    assert {target for target, _ in pipeline.flows.values()} == {"bronze_trips"}
+    flows = [name.rsplit("_", 1)[0] for name in pipeline.flows]
+    assert flows == [f"bronze_from_{c.first_month.replace('-', '_')}" for c in CONTRACTS]
+    again, _ = declare(env, *stage_corrected_april(env))
+    assert set(again.flows) == set(pipeline.flows)  # A stable name keeps the checkpoint.
+
     bronze = pipeline.tables["bronze_trips"]
     assert bronze["schema"] == bronze_schema_ddl()
     assert bronze["table_properties"]["delta.appendOnly"] == "true"
     assert bronze["table_properties"]["pipelines.reset.allowed"] == "false"
+    # Without row tracking in its sources, a view has to read everything again.
+    for source in ("bronze_trips", "silver_trips"):
+        assert pipeline.tables[source]["table_properties"]["delta.enableRowTracking"] == "true"
 
     # Only the validation view carries expectations. Both Gold tables fail inside their own query.
     assert set(pipeline.expectations.pop("batch_validation")) == set(RULES)
@@ -162,22 +181,23 @@ def test_module_declares_one_flow_per_staged_version_and_the_checked_tables(decl
 
 @pytest.mark.spark
 def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env, declare):
-    pipeline, session, _ = declare(test_env, stage_corrected_april(test_env), spark)
+    pipeline, session = declare(test_env, *stage_corrected_april(test_env), spark)
     gold = session.dataset("gold_trips")
     assert sorted(row["total_amount"] for row in gold.collect()) == [12.0, 30.0, 40.0]
     monthly = session.dataset("gold_monthly_trips")
     assert sorted(tuple(row) for row in monthly.collect()) == [
-        ("2023-03", "other", 2, Decimal("42"), 0),
-        ("2023-04", "other", 1, Decimal("40"), 0),
+        ("2023-03", "other", 2, Decimal("42"), 2, 2, 1),  # One March trip came in the April file.
+        ("2023-04", "other", 1, Decimal("40"), 1, 1, 0),
     ]
     rules = pipeline.expectations["batch_validation"].values()
     checks = session.dataset("batch_validation").selectExpr(*rules)
     assert [set(row) for row in checks.collect()] == [{True}, {True}]  # One row per approved version
     assert session.dataset("bronze_trips").count() == 5  # Both April versions stay in Bronze.
-    # Gold never reads batch_validation, which can keep an older result after a failure.
-    layers = {"bronze_trips", "silver_trips"}
+    # Gold never reads batch_validation, which can keep an older result after a failure. Every source is a
+    # table, because Databricks refreshes everything when one of them is not.
+    layers = {"bronze_trips", "silver_trips", APPROVALS}
     assert session.sources == {
-        "silver_trips": {"bronze_trips"},
+        "silver_trips": {"bronze_trips", APPROVALS},
         "batch_validation": layers,
         "gold_trips": layers,
         "gold_monthly_trips": layers,
@@ -185,12 +205,10 @@ def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env
 
 
 @pytest.mark.spark
-def test_module_blocks_both_gold_tables_for_a_version_that_was_not_staged(spark, test_env, declare):
-    landing = stage_corrected_april(test_env)
-    april = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 99.0)])
-    march = april.with_name("yellow_tripdata_2023-03.parquet")
-    test_env.write_manifest({"2023-03": march, "2023-04": april})
-    pipeline, session, _ = declare(test_env, landing, spark)
+def test_module_blocks_both_gold_tables_for_a_version_that_is_not_in_bronze(spark, test_env, declare):
+    landing, approvals = stage_corrected_april(test_env)
+    march, (april, _, rows, month) = approvals
+    pipeline, session = declare(test_env, landing, [march, (april, "0" * 64, rows, month)], spark)
     broken = pipeline.expectations["batch_validation"]["batch_in_bronze"]
     assert session.dataset("batch_validation").where(f"NOT ({broken})").count() == 1
     for table in ("gold_trips", "gold_monthly_trips"):
