@@ -59,18 +59,18 @@ The manifest approves the first April hash again with `"use_retained_copy": true
 
 ## 4. Replay and trips that look identical
 
-Two January trips share all five Gold columns and differ only in the drop-off zone. A replay stages no new version and publishes both. The test also shows that `DISTINCT` would keep one of them.
+Two January trips share every Gold column and differ only in the tip, which Gold does not expose. A replay stages no new version and publishes both. The test also shows that `DISTINCT` would keep one of them.
 
 ## 5. Rejected version and recovery
 
 An April file without `VendorID` is approved by mistake. Staging stops with the file and the reason, and the rejected version never reaches landing:
 
 ```text
-yellow_tripdata_2023-04.parquet: missing required column: VendorID
+yellow_tripdata_2023-04.parquet: missing column: VendorID
 ```
 
 Restoring the earlier manifest entry with the retained copy rebuilds the previous result.
 
 ## What this does not show
 
-File reads replace Auto Loader, and each step builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline. They skip locally. Both [passed on Databricks](evidence/README.md) on December 31, 2026, at commit `085234e`.
+File reads replace Auto Loader, and each step builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline and skip locally. The same correction and rollback also ran on the [real April 2023 file](evidence/README.md), next to the other 42.
