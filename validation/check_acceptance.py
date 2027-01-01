@@ -36,6 +36,10 @@ class Published:
     def paths(self) -> list[str]:
         return [version_path(self.cfg.landing, filename, sha) for filename, sha in self.approved]
 
+    def delivered(self, trips: DataFrame) -> DataFrame:
+        """Leave out the few trips that came before the file of their month. The fixed totals do not have them."""
+        return trips.where(f"tpep_pickup_datetime < TIMESTAMP_NTZ '{self.cfg.end} 00:00:00'")
+
 
 def sdp_updates(spark, events: str) -> list[dict]:
     """Collect update and flow status, output rows and expectations in chronological order."""
@@ -115,8 +119,9 @@ def check_counts(report: AcceptanceReport, published: Published, loaded: dict[tu
                  if loaded.get((name, sha)) != rows]  # fmt: skip
     report.check("Bronze has the rows of every approved file", [], different)
     report.check_reference("rows in the approved files", "file_rows", sum(footers.values()))
-    report.check_reference("trips in the published months (Silver)", "trips", published.silver.count())
-    report.check_reference("trips in the published months (Gold)", "trips", published.gold.count())
+    for layer, table in (("Silver", published.silver), ("Gold", published.gold)):
+        trips = published.delivered(table).count()
+        report.check_reference(f"trips in the delivered months ({layer})", "trips", trips)
     outside = acceptance.count_outside_window
     report.check(
         "published Silver and Gold: no row outside the window or without a pickup time",
@@ -146,12 +151,12 @@ def check_totals(report: AcceptanceReport, published: Published) -> None:
     """Compare the published totals with the ones that DuckDB computed from the same files."""
     flex_fare = F.sum(F.when(F.col("fare_type") == "flex_fare", F.col("trips")).otherwise(0))
     columns = ("total_amount", "trips_with_passenger_count", "passengers", "trips_from_other_files")
-    totals = published.gold_monthly.agg(flex_fare.alias("flex_fare"), *[F.sum(c).alias(c) for c in columns]).first()
+    delivered = published.gold_monthly.where(F.col("pickup_month").isin(published.cfg.months()))
+    totals = delivered.agg(flex_fare.alias("flex_fare"), *[F.sum(c).alias(c) for c in columns]).first()
     for name in ("flex_fare", *columns):
         report.check_reference(f"{name.replace('_', ' ')} (monthly Gold)", name, totals[name])
-    rows = published.gold_monthly.groupBy("pickup_month").count().collect()
-    missing = sorted(set(published.cfg.months()) - {row["pickup_month"] for row in rows})
-    report.check("every published month has trips", [], missing)
+    found = {row["pickup_month"] for row in delivered.select("pickup_month").distinct().collect()}
+    report.check("every delivered month has trips", [], sorted(set(published.cfg.months()) - found))
 
 
 def check_lateness(report: AcceptanceReport, published: Published) -> None:

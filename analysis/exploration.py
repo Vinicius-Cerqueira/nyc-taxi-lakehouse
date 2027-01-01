@@ -1,7 +1,7 @@
-"""Profile the 43 approved files with python -m analysis.exploration, and compare the tables with the page.
+"""Profile the approved files with python -m analysis.exploration, and compare the tables with the page.
 
-It reads the cache of python -m analysis.reproduce. --identity also looks for repeated rows, in about five
-minutes."""
+It reads the cache of python -m analysis.reproduce, in about two minutes. --identity also looks for repeated
+rows, which takes three more."""
 
 import argparse
 from decimal import Decimal
@@ -47,7 +47,7 @@ def table(db: duckdb.DuckDBPyConnection, query: str) -> list[str]:
     rows = [
         tuple(format_decimal(cell) if isinstance(cell, Decimal) else cell for cell in row) for row in result.fetchall()
     ]
-    return markdown(header, rows, text_columns=1 if header[0] in ("Delivered in", "File", "Pickup year") else 0)
+    return markdown(header, rows, text_columns={"File": 2, "Drop-off before the pickup": 0}.get(header[0], 1))
 
 
 def identity_table(files: list[Path]) -> list[str]:

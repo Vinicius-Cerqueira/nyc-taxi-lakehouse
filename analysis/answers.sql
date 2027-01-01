@@ -3,20 +3,20 @@
 -- analysis/run_analysis.py runs every block on Databricks. analysis/reproduce.py runs the same text in DuckDB,
 -- on tables rebuilt from the public files. In a SQL editor, replace {gold} and {gold_monthly} with the full
 -- table names, for example workspace.nyc_yellow_taxi.gold_monthly_trips, and {last_month} with a month such as
--- 2026-06. A file can hold a few trips of the next month, which is not delivered yet.
+-- 2026-10. A file can hold a few trips of the next month, which is not delivered yet.
 
--- name: half_years
--- Did yellow taxis grow? The same six months of each year, counted in three ways. A year without all six
--- months is left out.
+-- name: same_months
+-- Did yellow taxis grow? The same months of each year, from January to the last month delivered, counted in
+-- three ways. A year without all of them is left out.
 SELECT substring(pickup_month, 1, 4)                                     AS year,
        sum(trips)                                                        AS trips,
        sum(CASE WHEN fare_type = 'flex_fare' THEN trips ELSE 0 END)      AS flex_fare,
        sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE trips END)      AS other_fares,
        sum(trips_with_passenger_count)                                   AS with_passenger_count
 FROM {gold_monthly}
-WHERE substring(pickup_month, 6, 2) <= '06' AND pickup_month <= '{last_month}'
+WHERE substring(pickup_month, 6, 2) <= substring('{last_month}', 6, 2) AND pickup_month <= '{last_month}'
 GROUP BY substring(pickup_month, 1, 4)
-HAVING count(DISTINCT pickup_month) = 6
+HAVING count(DISTINCT pickup_month) = CAST(substring('{last_month}', 6, 2) AS INT)
 ORDER BY year;
 
 -- name: months
@@ -25,6 +25,7 @@ SELECT pickup_month,
        sum(trips)                                                        AS trips,
        sum(CASE WHEN fare_type = 'flex_fare' THEN trips ELSE 0 END)      AS flex_fare,
        sum(total_amount)                                                 AS total_amount,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN total_amount END)      AS flex_fare_amount,
        sum(trips_with_passenger_count)                                   AS with_passenger_count,
        sum(passengers)                                                   AS passengers,
        sum(trips_from_other_files)                                       AS from_other_files

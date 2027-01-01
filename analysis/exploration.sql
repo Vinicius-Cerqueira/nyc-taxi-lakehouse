@@ -1,4 +1,4 @@
--- DuckDB. analysis.exploration points the source view at the 43 approved files and prints one table per block.
+-- DuckDB. analysis.exploration points the source view at the approved files and prints one table per block.
 -- delivered is the month in the file name and pickup_month the month when the trip began.
 
 -- name: lateness
@@ -15,14 +15,14 @@ FROM (SELECT date_diff('month', (pickup_month || '-01')::DATE, (delivered || '-0
 GROUP BY 1
 ORDER BY max(later) DESC;
 
--- name: edges
--- The trips of January and May 2023 that the files of January to May 2023 do not have.
+-- name: neighbors
+-- Three files as examples: the first one, the one corrected in the recovery drill and the last one.
 SELECT delivered                         AS "File",
        pickup_month                      AS "Pickup month",
        count(*)                          AS "Trips",
        sum(total_amount::DECIMAL(18, 2)) AS "Charges (US$)"
 FROM source
-WHERE pickup_month BETWEEN '2023-01' AND '2023-05' AND delivered NOT BETWEEN '2023-01' AND '2023-05'
+WHERE delivered IN ('2022-12', '2023-04', '2026-10') AND pickup_month >= '2023-01'
 GROUP BY 1, 2
 ORDER BY 1, 2;
 

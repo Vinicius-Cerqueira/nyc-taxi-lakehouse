@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from calendar import month_name
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
 from pathlib import Path
 
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
@@ -86,10 +88,41 @@ def coverage_note(months: list[dict], limit: float) -> list[str]:
     ]
 
 
+def average_charges(row: dict) -> dict[str, Decimal | None]:
+    """Separate the average charge of a Flex Fare trip from that of every other trip."""
+    flex_amount = Decimal(row["flex_fare_amount"] or 0)
+    other_trips = row["trips"] - row["flex_fare"]
+    return {
+        "Flex Fare": flex_amount / row["flex_fare"] if row["flex_fare"] else None,
+        "Other fares": (Decimal(row["total_amount"] or 0) - flex_amount) / other_trips if other_trips else None,
+    }
+
+
+def charge_note(months: list[dict], limit: float) -> list[str]:
+    """Warn when an average charge jumps from one month to the next. The schema stays the same when it does."""
+    jumps = []
+    for before, after in pairwise(months):
+        earlier = average_charges(before)
+        for fare, new in average_charges(after).items():
+            old = earlier[fare]
+            if old and new and abs(new / old - 1) > Decimal(str(limit)):
+                values = (format_decimal(round_half_up(value)) for value in (old, new))
+                jumps.append("{} from US$ {} to US$ {} in {}".format(fare, *values, after["pickup_month"]))
+    if not jumps:
+        return []
+    return [f"- **Average charge moved more than {limit:.0%} in one month**: {', '.join(jumps)}."]
+
+
 # The page
 
 
-def half_year_table(rows: list[dict]) -> list[str]:
+def months_from_january(last_month: str) -> str:
+    """Name the months that the years are compared on, such as January–October."""
+    last = int(last_month[5:])
+    return month_name[1] + (f"–{month_name[last]}" if last > 1 else "")
+
+
+def year_table(rows: list[dict], period: str) -> list[str]:
     first, last = rows[0], rows[-1]
 
     def line(title: str, column: str) -> tuple:
@@ -97,7 +130,7 @@ def half_year_table(rows: list[dict]) -> list[str]:
 
     coverage = [percentage(row["with_passenger_count"], row["trips"]) for row in rows]
     return markdown(
-        ["January–June", *(row["year"] for row in rows), f"{first['year']} to {last['year']}"],
+        [period, *(row["year"] for row in rows), f"{first['year']} to {last['year']}"],
         [
             line("All trips", "trips"),
             line("Outside Flex Fare", "other_fares"),
@@ -112,15 +145,20 @@ def month_table(rows: list[dict]) -> list[str]:
         counted = row["with_passenger_count"]
         return format_decimal(Decimal(row["passengers"]) / counted, 3) if counted else "no count"
 
+    def averages(row: dict) -> list[str]:
+        means = average_charges(row).values()
+        return ["no trips" if mean is None else format_decimal(round_half_up(mean)) for mean in means]
+
     return markdown(
-        ["Pickup month", "Trips", "Flex Fare", "Charges (US$)", "Passenger coverage"]
-        + ["Passengers per covered trip", "From other files"],
+        ["Pickup month", "Trips", "Flex Fare", "Charges (US$)", "Per Flex Fare trip", "Per other trip"]
+        + ["Passenger coverage", "Passengers per covered trip", "From other files"],
         [
             (
                 row["pickup_month"],
                 int(row["trips"]),
                 percentage(row["flex_fare"], row["trips"], 1),
                 format_decimal(row["total_amount"] or 0),
+                *averages(row),
                 percentage(row["with_passenger_count"], row["trips"], 1),
                 occupancy(row),
                 int(row["from_other_files"]),
@@ -132,21 +170,21 @@ def month_table(rows: list[dict]) -> list[str]:
 
 def render_answers(results: dict) -> list[str]:
     """Write the answers, whatever engine computed them."""
-    halves, months = results["half_years"], results["months"]
+    years, months = results["same_months"], results["months"]
     md = []
-    if len(halves) > 1:
-        first, last = halves[0], halves[-1]
+    if len(years) > 1:
+        first, last, period = years[0], years[-1], months_from_january(months[-1]["pickup_month"])
         all_trips, others, counted = (
             movement(first[column], last[column]) for column in ("trips", "other_fares", "with_passenger_count")
         )
         md += [
             "## Did yellow taxis grow?",
             "",
-            f"**It depends on which rows you keep.** Between the first halves of {first['year']} and "
-            f"{last['year']}, recorded trips {all_trips}. Outside Flex Fare they {others}. Drop the rows without a "
-            f"passenger count, as a routine cleaning step would, and the same files say that trips {counted}.",
+            f"**It depends on which rows you keep.** From {period} {first['year']} to {period} {last['year']}, "
+            f"recorded trips {all_trips}. Outside Flex Fare they {others}. Drop the rows without a passenger "
+            f"count, as a routine cleaning step would, and the same files say that trips {counted}.",
             "",
-            *half_year_table(halves),
+            *year_table(years, period),
             "",
         ]
     still_open = [row["pickup_month"] for row in months[-LATE_FILES:]]

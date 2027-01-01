@@ -56,10 +56,12 @@ class Config:
     first_delivery: date | None = None  # An older file can hold the first trips of the window.
     file_prefix: str = "yellow_tripdata_"
     min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
+    max_charge_change: float = 0.25  # It also warns when an average charge moves more than this in one month.
 
     def __post_init__(self):
-        if not 0 <= self.min_passenger_coverage <= 1:
-            raise ValueError("min_passenger_coverage must be a share between 0 and 1.")
+        for name in ("min_passenger_coverage", "max_charge_change"):
+            if not 0 <= getattr(self, name) <= 1:
+                raise ValueError(f"{name} must be a share between 0 and 1.")
         if self.start.day != 1 or self.end.day != 1 or self.start >= self.end:
             raise ValueError("The window must start and end on the first day of a month, with start < end.")
         if self.first_delivery and (self.first_delivery.day != 1 or self.first_delivery > self.start):
@@ -119,6 +121,7 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
         first_delivery=date.fromisoformat(first_delivery) if first_delivery else None,
         file_prefix=data.get("file_prefix", Config.file_prefix),
         min_passenger_coverage=data.get("min_passenger_coverage", Config.min_passenger_coverage),
+        max_charge_change=data.get("max_charge_change", Config.max_charge_change),
     )
 
 
