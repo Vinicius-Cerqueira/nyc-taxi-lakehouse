@@ -1,4 +1,6 @@
-"""Declare the streaming Bronze table, Silver, validation and the two Gold views.
+"""Declare the streaming Bronze table, Silver, validation and the two Gold views of one taxi service.
+
+The settings say which service. Green taxis have no public Gold yet, so their graph ends at the validation.
 
 The preceding job task stages the approved files and publishes their versions in a table. One Auto Loader
 flow per schema contract finds the new files. Both Gold tables check their own input against the validation,
@@ -20,13 +22,14 @@ if os.path.join(_ROOT, "src") not in sys.path:
 
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize
 from sdp.config import load_config
-from sdp.contracts import CONTRACTS, SourceContract
+from sdp.contracts import SourceContract
 from sdp.gold import build_gold, build_monthly_trips
 from sdp.landing import contract_folder
 from sdp.quality import RULES, publication_gate, validate_batches
 from sdp.silver import build_silver
 
 CFG = load_config(spark.conf.get("taxi.config"), root=_ROOT, schema=spark.conf.get("taxi.schema"))
+SERVICE = CFG.service
 # The pipeline supplies the catalog and schema.
 BRONZE, SILVER, GOLD, GOLD_MONTHLY = (
     t.rsplit(".", 1)[-1] for t in (CFG.bronze, CFG.silver, CFG.gold, CFG.gold_monthly)
@@ -48,7 +51,7 @@ def _approvals():
 dp.create_streaming_table(
     name=BRONZE,
     comment="Append-only Bronze trips with one Auto Loader flow per schema contract.",
-    schema=bronze_schema_ddl(),
+    schema=bronze_schema_ddl(SERVICE),
     # Block destructive changes to the append-only table.
     # Keep data and checkpoints across full refreshes.
     table_properties={"delta.appendOnly": "true", "pipelines.reset.allowed": "false", **TRIPS},
@@ -56,11 +59,12 @@ dp.create_streaming_table(
 
 
 def _register_flow(contract: SourceContract) -> None:
-    folder = contract_folder(CFG.landing, contract.first_month)
+    folder = contract_folder(CFG.landing, contract)
     # Another landing folder is another stream, so its name must differ too.
     directory = hashlib.sha256(folder.encode("utf-8")).hexdigest()[:8]
+    source = contract.folder.replace("schema_", "").replace("-", "_")  # 2026_06 or green_2026_06
 
-    @dp.append_flow(target=BRONZE, name=f"bronze_from_{contract.first_month.replace('-', '_')}_{directory}")
+    @dp.append_flow(target=BRONZE, name=f"bronze_from_{source}_{directory}")
     def _flow():
         files = (
             spark.readStream.format("cloudFiles")
@@ -72,7 +76,7 @@ def _register_flow(contract: SourceContract) -> None:
         return normalize(files, contract)
 
 
-for _contract in CONTRACTS:
+for _contract in SERVICE.contracts:
     _register_flow(_contract)
 
 # Silver, file version checks and Gold
@@ -84,7 +88,7 @@ for _contract in CONTRACTS:
     table_properties=TRIPS,
 )
 def silver_trips():
-    return build_silver(spark.read.table(BRONZE), spark.read.table(CFG.replaced), CFG.start)
+    return build_silver(spark.read.table(BRONZE), spark.read.table(CFG.replaced), CFG.start, SERVICE)
 
 
 @dp.materialized_view(
@@ -94,27 +98,28 @@ def silver_trips():
 )
 @dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in RULES})
 def batch_validation():
-    return validate_batches(spark.read.table(BRONZE), spark.read.table(SILVER), _approvals(), CFG.start)
+    return validate_batches(spark.read.table(BRONZE), spark.read.table(SILVER), _approvals(), CFG.start, SERVICE)
 
 
 def _gate():
     return publication_gate(spark.read.table(SILVER), spark.read.table("batch_validation"), _approvals())
 
 
-@dp.materialized_view(
-    name=GOLD,
-    comment="One row per trip for consumers, refreshed only after successful batch validation.",
-    table_properties=TRIPS,
-    refresh_policy=CHANGED_ROWS_ONLY,
-)
-def gold_trips():
-    return build_gold(spark.read.table(SILVER), _gate())
+if GOLD:
 
+    @dp.materialized_view(
+        name=GOLD,
+        comment="One row per trip for consumers, refreshed only after successful batch validation.",
+        table_properties=TRIPS,
+        refresh_policy=CHANGED_ROWS_ONLY,
+    )
+    def gold_trips():
+        return build_gold(spark.read.table(SILVER), _gate())
 
-@dp.materialized_view(
-    name=GOLD_MONTHLY,
-    comment="Trips, charges and passenger coverage by pickup month and type of fare, behind the same checks.",
-    refresh_policy=CHANGED_ROWS_ONLY,
-)
-def gold_monthly_trips():
-    return build_monthly_trips(spark.read.table(SILVER), _gate())
+    @dp.materialized_view(
+        name=GOLD_MONTHLY,
+        comment="Trips, charges and passenger coverage by pickup month and type of fare, behind the same checks.",
+        refresh_policy=CHANGED_ROWS_ONLY,
+    )
+    def gold_monthly_trips():
+        return build_monthly_trips(spark.read.table(SILVER), _gate())

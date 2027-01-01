@@ -10,6 +10,7 @@ from functools import reduce
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
+from sdp.services import YELLOW, Service
 from sdp.silver import VERSION, published, whole_counts
 
 SUM_TYPE = "DECIMAL(38,6)"
@@ -36,7 +37,9 @@ def stack(*tables: DataFrame) -> DataFrame:
     return reduce(lambda above, below: above.unionByName(below, allowMissingColumns=True), tables)
 
 
-def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame, start: date) -> DataFrame:
+def validate_batches(
+    bronze: DataFrame, silver: DataFrame, approvals: DataFrame, start: date, service: Service = YELLOW
+) -> DataFrame:
     """Reconcile approved versions, Bronze loads, Parquet counts and Silver totals.
 
     Keep approved versions without rows visible, and also Silver rows without an approval."""
@@ -45,9 +48,9 @@ def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame,
         return table.select(
             *VERSION,
             F.lit(layer).alias("layer"),
-            F.coalesce(published(start), F.lit(False)).alias("in_window"),
+            F.coalesce(published(start, service), F.lit(False)).alias("in_window"),
             F.col("total_amount").cast(SUM_TYPE).alias("amount"),
-            whole_counts().alias("whole"),
+            whole_counts(service).alias("whole"),
             "ingested_at",
         )
 

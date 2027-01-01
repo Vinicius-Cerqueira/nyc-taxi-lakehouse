@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="392" viewBox="0 0 640 392" role="img" aria-labelledby="title desc">
   <title id="title">All the growth in yellow taxi rides is Flex Fare</title>
-  <desc id="desc">New York yellow taxi rides from January to October, each counted once. All rides changed by +19.3%, from 31.3 million in 2023 to 37.4 million in 2026. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare changed by −10.5%, from 30.3 to 27.2 million.</desc>
+  <desc id="desc">New York yellow taxi rides from January to October, estimated from the trip records. All rides changed by +19.3%, from 31.3 million in 2023 to 37.4 million in 2026. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare changed by −10.5%, from 30.3 to 27.2 million.</desc>
   <rect width="640" height="392" rx="16" fill="#0e1e2c"/>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">All the growth is Flex Fare</text>

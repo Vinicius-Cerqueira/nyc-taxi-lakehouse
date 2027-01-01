@@ -7,11 +7,13 @@
 
 -- name: same_months
 -- Did yellow taxis grow? The same months of each year, from January to the last month delivered, counted in
--- four ways. A year without all of them is left out. A ride can have more than one record.
+-- several ways. A year without all of them is left out. A ride can have more than one record, and TLC publishes
+-- no trip ID, so the rides are an estimate.
 SELECT substring(pickup_month, 1, 4)                                     AS year,
        sum(trips)                                                        AS trips,
        sum(rides)                                                        AS rides,
-       sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE rides END)      AS other_rides,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN rides ELSE 0 END)      AS flex_rides,
+       sum(CASE WHEN fare_type = 'other' THEN rides ELSE 0 END)          AS other_rides,
        sum(trips_with_passenger_count)                                   AS with_passenger_count
 FROM {gold_monthly}
 WHERE substring(pickup_month, 6, 2) <= substring('{last_month}', 6, 2) AND pickup_month <= '{last_month}'
@@ -38,11 +40,14 @@ GROUP BY pickup_month
 ORDER BY pickup_month;
 
 -- name: recount
--- The same months counted again from the single trips. Both Gold tables must agree.
+-- The same months counted again from the single trips. Both Gold tables must agree. The last two columns are the
+-- records that a filter on the passenger count drops.
 SELECT date_format(tpep_pickup_datetime, 'yyyy-MM')                      AS pickup_month,
        count(*)                                                          AS trips,
        sum(CAST(total_amount AS DECIMAL(38,6)))                          AS total_amount,
-       count(CASE WHEN passenger_count > 0 THEN 1 END)                   AS with_passenger_count
+       count(CASE WHEN passenger_count > 0 THEN 1 END)                   AS with_passenger_count,
+       count(CASE WHEN passenger_count <= 0 THEN 1 END)                  AS zero_count,
+       count(CASE WHEN passenger_count IS NULL THEN 1 END)               AS missing_count
 FROM {gold}
 WHERE date_format(tpep_pickup_datetime, 'yyyy-MM') <= '{last_month}'
 GROUP BY 1

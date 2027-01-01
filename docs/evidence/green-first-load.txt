@@ -1,0 +1,52 @@
+# Green taxis, the first load. 47 files
+
+Job green_workflow, 2027-01-01 19:22:54Z to 2027-01-01 19:30:09Z, 435 s, SUCCESS
+    verify_green_files     SUCCESS        69 s
+    refresh_green_tables   SUCCESS        82 s
+    publish_comparison     SUCCESS        282 s
+
+## verify_green_files
+
+code identity: sha256=c0c8a905a3c85a3c41ebbb67b93f1542ad5d3191c3b437fa44069e56938a841a files=72
+19:23:24 spark.version=4.2.0
+19:24:01 Approved versions that changed: 47 of 47
+47 files with the approved SHA-256 and 2,544,426 rows. The last one: green_tripdata_2026-10.parquet sha256=7378ff5fb5ecb6d53dd6ab05edce6c78f8101513b7542b032170f05a294eb772 rows=49544
+
+## refresh_green_tables, from the pipeline event log
+
+<update> | 19:24:05Z to 19:25:18Z, 73 s | COMPLETED
+    batch_validation           COMPLETED          47 rows    4 s  COMPLETE_RECOMPUTE
+    bronze_from_green_2022_12  COMPLETED     140,650 rows    9 s
+    bronze_from_green_2023_02  COMPLETED   1,379,067 rows   12 s
+    bronze_from_green_2025_01  COMPLETED     802,387 rows    9 s
+    bronze_from_green_2026_06  COMPLETED     222,322 rows    9 s
+    silver_trips               COMPLETED   2,471,962 rows    8 s  COMPLETE_RECOMPUTE
+
+## publish_comparison
+
+code identity: sha256=c0c8a905a3c85a3c41ebbb67b93f1542ad5d3191c3b437fa44069e56938a841a files=72
+[OK] the services have months in common: reference [] | observed []
+[OK] yellow: every file of the common months is approved: reference [] | observed []
+[OK] yellow: every approved version passed its validation: reference [] | observed []
+(DuckDB's progress bar printed 46 lines here. They were left out, and later versions of the code do not print them.)
+[OK] green: every file of the common months is approved: reference [] | observed []
+[OK] green: every approved version passed its validation: reference [] | observed []
+[OK] Spark and DuckDB count the same records in every file: reference [] | observed []
+[OK] every service has records in every month: reference [] | observed []
+[OK] this run is the newest publication: reference True | observed True
+criteria: 8; mismatches: 0; inconclusive: 0
+result saved to /Volumes/workspace/dev_<user>_nyc_green_taxi/results/service_months_<run>.json
+
+## The tables after the run, read in a SQL warehouse
+
+== bronze_trips and silver_trips of green taxis: rows, files, values in ehail_fee
+bronze_trips | 2,544,426 | 47 | 0
+silver_trips | 2,471,962 | 46 | 0
+== service_months, all months: service, months, records, passenger count above zero, payment_type 0, known sender
+green | 46 | 2,471,962 | 2,246,498 | 0 | 39,208
+yellow | 46 | 166,147,858 | 137,545,072 | 27,244,313 | 5,417,906
+== service_months, October 2026: the same columns, and whether the month can still change
+green | 2026-10 | 49,542 | 37,803 | 0 | 11,164 | true
+yellow | 2026-10 | 4,366,078 | 3,029,192 | 1,324,730 | 1,324,368 | true
+== Versions of service_months: version, time (UTC), rows, digest of the approved files of each service
+0 | 19:30:02 | 92 | 2eb8f0e7 | f2fe7de8

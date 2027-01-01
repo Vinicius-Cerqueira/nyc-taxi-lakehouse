@@ -17,13 +17,14 @@ from pathlib import Path
 import pyspark
 import pytest
 from conftest import TestEnvironment as Environment
-from conftest import staged, trip
+from conftest import green_trip, staged, trip
 
 from sdp.approvals import APPROVALS, REPLACED, ddl
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl
 from sdp.contracts import CONTRACTS
 from sdp.landing import stage_approved_files
 from sdp.quality import RULES
+from sdp.services import GREEN
 
 ROOT = Path(__file__).resolve().parents[1]
 APPROVED, REPLACED_FILES = (f"lab.dev_ana_nyc_yellow_taxi.{t}" for t in ("approved_files", "replaced_files"))
@@ -123,10 +124,10 @@ class CloudFiles:
 
 @pytest.fixture
 def declare(monkeypatch, tmp_path):
-    """Run the pipeline module with the tables of config/sdp.json, a temporary landing and its approvals."""
+    """Run the pipeline module with the tables of a service, a temporary landing and its approvals."""
 
-    def run(env, landing, approved, replaced, spark=None):
-        settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
+    def run(env, landing, approved, replaced, spark=None, settings="sdp.json"):
+        settings = json.loads((ROOT / "config" / settings).read_text(encoding="utf-8"))
         settings |= {"manifest": str(env.manifest), "landing": landing}
         settings["window"] = dict(zip(("start", "end"), WINDOW, strict=True))
         config = tmp_path / "sdp.json"
@@ -184,6 +185,49 @@ def test_module_declares_one_flow_per_contract_and_the_checked_tables(declare, t
     # Only the validation view carries expectations. Both Gold tables fail inside their own query.
     assert set(pipeline.expectations.pop("batch_validation")) == set(RULES)
     assert not any(pipeline.expectations.values())
+
+
+def test_deployed_streams_keep_their_names(declare, tmp_path):
+    """Databricks keeps one checkpoint per name. Under another name, a stream would load every file again.
+
+    The last part is the start of the SHA-256 of the folder. These names were not computed with the project."""
+    env = Environment(tmp_path / "env", "default", "local")
+    pipeline, _ = declare(env, "/Volumes/workspace/dev_ana_nyc_yellow_taxi/landing", [], [])
+    assert list(pipeline.flows) == [
+        "bronze_from_2022_12_5c232256",
+        "bronze_from_2023_02_794a5a26",
+        "bronze_from_2025_01_bfdc325c",
+        "bronze_from_2026_06_411c0406",
+    ]
+
+
+def stage_green_april(env) -> tuple[str, list[tuple], list[tuple]]:
+    cfg = env.config(*WINDOW, service="green")
+    files = {month: env.source(month, [green_trip(f"{month}-10 10:00:00", 9.0)], service="green") for month in ("2023-03", "2023-04")}
+    env.write_manifest(files, service="green")
+    return cfg.landing, [(f.file_name, f.sha256, f.file_rows) for f in stage_approved_files(None, cfg)], []
+
+
+def test_green_settings_declare_their_own_streams_and_no_gold(declare, tmp_path):
+    """The same module runs both pipelines. Green has no public table until someone decides what it promises."""
+    env = Environment(tmp_path / "env", "default", "local")
+    yellow, _ = declare(env, *stage_corrected_april(env))
+    green, _ = declare(env, *stage_green_april(env), settings="green.json")
+    assert set(green.tables) == {"bronze_trips", "silver_trips", "batch_validation"}
+    assert green.tables["bronze_trips"]["schema"] == bronze_schema_ddl(GREEN) != yellow.tables["bronze_trips"]["schema"]
+    assert [name.rsplit("_", 1)[0] for name in green.flows] == [
+        f"bronze_from_green_{contract.first_month.replace('-', '_')}" for contract in GREEN.contracts
+    ]
+    assert not set(green.flows) & set(yellow.flows)  # Another name is another checkpoint, even in one pipeline.
+
+
+@pytest.mark.spark
+def test_module_loads_green_files_up_to_the_validation(spark, test_env, declare):
+    pipeline, session = declare(test_env, *stage_green_april(test_env), spark, settings="green.json")
+    silver = session.dataset("silver_trips")
+    assert silver.where("lpep_pickup_datetime IS NOT NULL AND payment_type = 1").count() == 2
+    checks = session.dataset("batch_validation").selectExpr(*pipeline.expectations["batch_validation"].values())
+    assert [set(row) for row in checks.collect()] == [{True}, {True}]
 
 
 @pytest.mark.spark

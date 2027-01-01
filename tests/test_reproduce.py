@@ -27,7 +27,8 @@ def test_published_results_need_duckdb_only():
     """A reader who installs the base package has no Spark. Importing it anywhere would stop the runners."""
     code = (
         "import sys; sys.modules.update(pyspark=None, pyarrow=None); "
-        "import analysis.app_trips, analysis.midtown, analysis.reproduce"
+        "import analysis.app_trips, analysis.green, analysis.midtown, analysis.reproduce, analysis.ride_key, "
+        "validation.recount"
     )
     environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "src")]))
     subprocess.run([sys.executable, "-c", code], env=environment, check=True)
@@ -77,11 +78,11 @@ def test_months_follow_the_pickup_and_occupancy_needs_a_count_above_zero(results
 
 
 def test_tables_that_disagree_or_skip_a_month_are_named(results):
-    both, gap = check_results(results)
+    both, gap, parts = check_results(results)
     lost = results | {"recount": results["recount"][:1]}
-    assert check_results(lost) == {both: False, gap: True}
+    assert check_results(lost) == {both: False, gap: True, parts: True}
     later = [results["months"][0], results["months"][1] | {"pickup_month": "2023-04"}]
-    assert check_results(results | {"months": later, "recount": later}) == {both: True, gap: False}
+    assert check_results(results | {"months": later, "recount": later}) == {both: True, gap: False, parts: True}
 
 
 def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path):
@@ -100,13 +101,16 @@ def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path
     assert page[4:11] == [
         "| January–March | 2024 | 2025 | 2024 to 2025 |",
         "| --- | ---: | ---: | ---: |",
-        "| Records | 12 | 18 | **+50.0%** |",
-        "| Rides, each counted once | 12 | 12 | **+0.0%** |",
-        "| Rides outside Flex Fare | 12 | 9 | **−25.0%** |",
+        "| Trip records | 12 | 18 | **+50.0%** |",
+        "| Estimated rides | 12 | 12 | **+0.0%** |",
+        "| Estimated rides outside Flex Fare | 12 | 9 | **−25.0%** |",
         "| Records with a passenger count above zero | 12 | 12 | **+0.0%** |",
         "| Passenger coverage | 100.00% | 66.67% | |",
     ]
-    assert "records rose 50.0%." in page[2] and "outside Flex Fare it fell 25.0%" in page[2]
+    assert "records rose 50.0%." in page[2] and "outside Flex Fare they fell 25.0%" in page[2]
+    # Each of the three months has one Flex Fare ride more and one other ride less, out of four.
+    assert "| Flex Fare | 0 | 3 | +3 | n/a |" in page and "| All | 12 | 12 | **+0** | **+0.0%** |" in page
+    assert "| Zero or less | 0 | 3 | +3 |" in page and "| Missing | 0 | 3 | +3 |" in page
 
 
 # The published page and the fixed totals. These checks need no TLC file.
@@ -140,7 +144,7 @@ def test_years_of_the_page_add_up_its_months():
     [header] = [line for line in lines if line.startswith(f"| {months_from_january(last)} |")]
     years = [cell.strip() for cell in header.split("|")[2:-2]]
     assert years == ["2023", "2024", "2025", "2026"]
-    for column, name in ((1, "Records"), (2, "Rides, each counted once")):
+    for column, name in ((1, "Trip records"), (2, "Estimated rides")):
         totals = dict.fromkeys(years, 0)
         for row in months:
             if row[0][5:] <= last[5:]:
