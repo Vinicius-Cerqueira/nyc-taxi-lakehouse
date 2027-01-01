@@ -103,7 +103,7 @@ python -m pip install -r requirements.txt
 python -m pytest -q -m "not spark"
 ```
 
-The Spark tests need Linux or WSL, Java 21 with `JAVA_HOME`, and access to Maven on the first run. `python -m pytest -q -rs` runs everything and says what it skips. Two end-to-end tests need the test pipeline on Databricks.
+The Spark tests need Linux or WSL, Java 21 with `JAVA_HOME`, and access to Maven on the first run. `python -m pytest -q -rs` runs everything and says what it skips. Two end-to-end tests need the test pipeline on Databricks. Each update of that pipeline drops the tables of earlier tests, because Free Edition allows 100 in a schema.
 
 Some tests read the real files when they are in `data/`. `python -m analysis.reproduce` downloads them, 2.9 GB. One of these tests takes a real file of each schema through every layer in local Spark.
 

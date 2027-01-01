@@ -196,6 +196,8 @@ targets:
             taxi.root: ${workspace.file_path}
             taxi.config: /Volumes/${var.catalog}/${resources.schemas.tests.name}/${resources.volumes.test_files.name}/sdp_e2e/config.json
             taxi.schema: ${var.catalog}.${resources.schemas.tests.name}
+            # Drop the tables of earlier tests at each update. Free Edition allows 100 in a schema.
+            pipelines.dropInactiveTables: "true"
           event_log:
             catalog: ${var.catalog}
             schema: ${resources.schemas.tests.name}

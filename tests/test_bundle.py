@@ -69,6 +69,15 @@ def test_serverless_compute_never_repeats_a_failed_task():
     assert protected == {task["task_key"] for task in tasks if "spark_python_task" in task}
 
 
+def test_only_the_test_pipeline_drops_tables_that_left_its_definition():
+    """Every test has its own tables, and Free Edition allows 100 in a schema. After some runs the tests failed on it.
+    The lakehouse is different. A table that somebody renames by mistake must stay."""
+    setting = "pipelines.dropInactiveTables"
+    for target in (DEV, PROD):
+        assert setting not in resources(target)["pipelines"]["sdp_pipeline"]["configuration"]
+    assert resources(DEV)["pipelines"]["sdp_test_pipeline"]["configuration"][setting] == "true"
+
+
 def test_one_job_verifies_refreshes_compares_and_reports_in_this_order():
     """The report must not run on tables that failed the comparison with the files."""
     [(name, job)] = resources(PROD)["jobs"].items()
