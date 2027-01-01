@@ -2,40 +2,56 @@
 -- A row is one trip record. It counts in the month named by its file. Nothing is deduplicated.
 
 -- name: months
--- payment_type 0 is Flex Fare: an upfront price, requested through a licensed app.
-CREATE TEMP TABLE IF NOT EXISTS months (
+-- payment_type 0 is Flex Fare: a price agreed before the trip. A missing payment type is not Flex Fare.
+-- A contradiction is a trip whose passenger count is missing for any other reason. Since June 2026 the files
+-- also say who sent each request.
+CREATE TEMP TABLE IF NOT EXISTS senders (
     month           VARCHAR,
+    source          VARCHAR,
     trips           BIGINT,
     flex_fare       BIGINT,
     others          BIGINT,
     with_passengers BIGINT,
     contradictions  BIGINT
 );
-INSERT INTO months
+INSERT INTO senders
 SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1),
+       request_source,
        count(*),
        count(*) FILTER (payment_type = 0),
        count(*) FILTER (payment_type IS DISTINCT FROM 0),
        count(*) FILTER (passenger_count > 0),
-       count(*) FILTER ((passenger_count IS NULL) <> (payment_type = 0))
+       count(*) FILTER ((passenger_count IS NULL) <> (payment_type IS NOT DISTINCT FROM 0))
 FROM trips
+GROUP BY 1, 2;
+
+CREATE TEMP VIEW IF NOT EXISTS months AS
+SELECT month,
+       sum(trips)::BIGINT           AS trips,
+       sum(flex_fare)::BIGINT       AS flex_fare,
+       sum(others)::BIGINT          AS others,
+       sum(with_passengers)::BIGINT AS with_passengers,
+       sum(contradictions)::BIGINT  AS contradictions
+FROM senders
 GROUP BY 1;
 
-CREATE TEMP VIEW IF NOT EXISTS first_halves AS
-SELECT month[:4]              AS year,
-       sum(trips)::BIGINT     AS trips,
-       sum(flex_fare)::BIGINT AS flex_fare,
-       sum(others)::BIGINT    AS others
+-- Compare the years on the same months, from January to the last one that TLC delivered.
+CREATE TEMP VIEW IF NOT EXISTS same_months AS
+SELECT month[:4]                    AS year,
+       sum(trips)::BIGINT           AS trips,
+       sum(flex_fare)::BIGINT       AS flex_fare,
+       sum(others)::BIGINT          AS others,
+       sum(with_passengers)::BIGINT AS with_passengers
 FROM months
-WHERE month[6:] <= '06'
+WHERE month[6:] <= (SELECT max(month)[6:] FROM months)
 GROUP BY 1;
 
--- name: june
--- The June 2026 file is the first with request_source, which says who sent each Flex Fare request.
-CREATE TEMP TABLE rides AS
+-- name: rides
+-- The fields that identify a ride, read once. Over HTTP, each column is several requests.
+CREATE OR REPLACE TEMP TABLE rides AS
 SELECT row_number() OVER ()                    AS ride,
        payment_type IS NOT DISTINCT FROM 0     AS flex_fare,
-       request_source                          AS source,
+       VendorID                                AS provider,
        PULocationID                            AS origin,
        DOLocationID                            AS destination,
        trip_distance                           AS miles,
@@ -43,15 +59,19 @@ SELECT row_number() OVER ()                    AS ride,
        epoch_ms(tpep_dropoff_datetime) // 1000 AS dropoff
 FROM trips;
 
-CREATE TEMP VIEW request_sources AS
-SELECT source, count(*) FILTER (flex_fare) AS trips, count(*) FILTER (NOT flex_fare) AS others
-FROM rides
-GROUP BY 1;
+-- Flex Fare rides that the same provider also sent as an ordinary trip, with the same times to the second,
+-- zones and distance.
+CREATE TEMP TABLE IF NOT EXISTS recorded_twice (month VARCHAR, rides BIGINT);
+INSERT INTO recorded_twice
+SELECT getvariable('month'), count(*)
+FROM (SELECT * FROM rides WHERE flex_fare)
+SEMI JOIN (SELECT * FROM rides WHERE NOT flex_fare) USING (provider, pickup, dropoff, origin, destination, miles);
 
--- Could one ride appear twice, once from the app and once from the meter? Look for a trip outside
--- Flex Fare with the same zones, a distance within 0.1 mile and a pickup within 60 seconds. Moving the
--- Flex Fare clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many
--- look-alikes chance produces.
+-- name: look_alikes
+-- Could a ride have two records that differ a little? Look for a trip outside Flex Fare with the same
+-- zones, a distance within 0.1 mile and a pickup within 60 seconds, from any provider. Moving the Flex Fare
+-- clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many look-alikes chance
+-- produces.
 CREATE TEMP TABLE look_alikes AS
 WITH shifts(shift) AS (
     VALUES (0), (-10), (10), (-30), (30)
@@ -74,39 +94,39 @@ SELECT shift, count(ride) AS same_pickup, count(ride) FILTER (same_dropoff) AS s
 FROM shifts LEFT JOIN matched USING (shift)
 GROUP BY 1;
 
--- name: row_checks
--- Two kinds of rows may not be separate rides. A negative total usually reverses an earlier charge. A
--- repeated row has the provider, times, zones and distance of another one. The runner sends one file at
--- a time to keep the grouping in memory.
-CREATE TEMP TABLE IF NOT EXISTS row_checks (month VARCHAR, flex_fare BOOLEAN, refunds BIGINT, repeats BIGINT);
-INSERT INTO row_checks
-WITH copies AS (
-    SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS month,
-           payment_type IS NOT DISTINCT FROM 0                                    AS flex_fare,
-           coalesce(total_amount < 0, false)                                      AS refund,
-           count(*)                                                               AS copies
+-- name: rides_once
+-- From records to rides. Records with the same provider, times, zones and distance are one ride. Say why the
+-- others exist: a negative total reverses a charge, a repeat is on the same side of Flex Fare, and a second
+-- record is an ordinary trip of a Flex Fare ride. The runner sends one file at a time to save memory.
+CREATE TEMP TABLE IF NOT EXISTS rides_once (
+    month VARCHAR, records BIGINT, refunds BIGINT, repeats BIGINT, second_records BIGINT, rides BIGINT, other_rides BIGINT
+);
+INSERT INTO rides_once
+WITH by_ride AS (
+    SELECT count(*) FILTER (total_amount < 0)                                                      AS refunds,
+           count(*) FILTER (payment_type IS NOT DISTINCT FROM 0 AND NOT coalesce(total_amount < 0, false)) AS flex,
+           count(*) FILTER (payment_type IS DISTINCT FROM 0 AND NOT coalesce(total_amount < 0, false))     AS others,
+           bool_or(payment_type IS NOT DISTINCT FROM 0)                                            AS flex_fare
     FROM trips
-    GROUP BY 1, 2, 3, VendorID, tpep_pickup_datetime, tpep_dropoff_datetime,
-             PULocationID, DOLocationID, trip_distance
+    GROUP BY VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance
 )
-SELECT month, flex_fare,
-       coalesce(sum(copies) FILTER (refund), 0),
-       coalesce(sum(copies - 1) FILTER (NOT refund), 0)
-FROM copies
-GROUP BY 1, 2;
+SELECT getvariable('month'),
+       sum(refunds + flex + others),
+       sum(if(flex + others = 0, refunds - 1, refunds)),  -- A refund without its charge is still a ride.
+       sum(greatest(if(flex > 0, flex, others) - 1, 0)),
+       sum(if(flex > 0, others, 0)),
+       count(*),
+       count(*) FILTER (NOT flex_fare)
+FROM by_ride;
 
--- name: rows_left
-CREATE TEMP VIEW rows_left AS
-WITH doubtful AS (
-    SELECT month[:4]                                        AS year,
-           coalesce(sum(refunds) FILTER (flex_fare), 0)     AS flex_refunds,
-           coalesce(sum(refunds) FILTER (NOT flex_fare), 0) AS other_refunds,
-           coalesce(sum(repeats) FILTER (flex_fare), 0)     AS flex_repeats,
-           coalesce(sum(repeats) FILTER (NOT flex_fare), 0) AS other_repeats
-    FROM row_checks
-    GROUP BY 1
-)
-SELECT year, flex_refunds, other_refunds, flex_repeats, other_repeats,
-       trips - flex_refunds - other_refunds - flex_repeats - other_repeats AS trips_left,
-       others - other_refunds - other_repeats                              AS others_left
-FROM first_halves JOIN doubtful USING (year);
+CREATE TEMP VIEW IF NOT EXISTS rides_by_year AS
+SELECT month[:4]                   AS year,
+       sum(records)::BIGINT        AS records,
+       sum(refunds)::BIGINT        AS refunds,
+       sum(repeats)::BIGINT        AS repeats,
+       sum(second_records)::BIGINT AS second_records,
+       sum(rides)::BIGINT          AS rides,
+       sum(other_rides)::BIGINT    AS other_rides
+FROM rides_once
+WHERE month[6:] <= (SELECT max(month)[6:] FROM rides_once)
+GROUP BY 1;

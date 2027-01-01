@@ -276,8 +276,8 @@ def test_file_replaced_after_its_hash_cannot_back_the_result(db, tmp_path, monke
 def test_cached_daily_recount_and_published_counts(
     db, inputs, strip, weekdays, weekends, medians, exceptions, weekend_months
 ):
-    if not inputs.directory.exists():
-        pytest.skip(f"Optional local sample, see analysis/midtown.md ({inputs.directory.name})")
+    if not all((inputs.directory / name).exists() for name in inputs.versions):
+        pytest.skip("Run python -m analysis.reproduce to cache the TLC files")
     midtown.analyze(db, inputs)
     assert db.sql("SELECT count(*) FROM summary WHERE paired != dates").fetchone() == (0,)
     results = db.sql("""
@@ -309,3 +309,22 @@ def test_cached_daily_recount_and_published_counts(
         assert strips[f"{strip}-{suffix}"] == [
             (day, reversal, f"{day} · AM {am:+d}, PM {pm:+d}") for day, reversal, am, pm in days
         ]
+
+
+def test_ten_months_of_2026_meet_the_thresholds_that_were_set_before(db):
+    """The page asked for 80% of the weekdays and 20 points more than on weekends."""
+    inputs = midtown.TEN_MONTHS
+    if not all((inputs.directory / name).exists() for name in inputs.versions):
+        pytest.skip("Run python -m analysis.reproduce to cache the TLC files")
+    midtown.analyze(db, inputs)
+    rows = db.sql("""
+        SELECT weekday, dates, paired, reversals FROM summary WHERE scenario = 'base' AND month IS NULL ORDER BY weekday
+    """).fetchall()
+    assert rows == [(False, 87, 87, 62), (True, 217, 217, 214)]
+    weekends, weekdays = 62 / 87, 214 / 217
+    assert weekdays >= 0.8 and weekdays - weekends >= 0.2
+    exceptions = "SELECT day FROM daily WHERE scenario = 'base' AND weekday AND NOT reversal ORDER BY day"
+    days = [day for (day,) in db.sql(exceptions).fetchall()]
+    assert days == [date(2026, 1, 1), date(2026, 5, 25), date(2026, 9, 7)]  # New Year, Memorial Day, Labor Day
+    page = (Path(__file__).resolve().parents[1] / "analysis/midtown.md").read_text(encoding="utf-8")
+    assert "214 of 217 weekdays, or 98.6%" in page and "62 of 87 weekend days, or 71.3%" in page

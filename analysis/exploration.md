@@ -1,317 +1,100 @@
-# Exploring NYC Yellow Taxi trips
+# What the 47 files look like
 
-[Project overview](../README.md) · [Reference results](answers.md) · [Analysis SQL](answers.sql) · [Reproduce locally](#reproduce-locally)
+[Overview](../README.md) · [Results](answers.md) · [SQL](exploration.sql) · [Reproduce the tables](#reproduce-the-tables)
 
-**What would a cleaning rule change?** In May, 59,725 trips reported zero passengers. Dropping those rows would remove **US$ 1,534,041.40** from the fleet’s recorded charges. The pipeline keeps the trips and applies the [passenger rule](#4-passenger-counts-in-may) only when calculating occupancy.
+Every rule of the pipeline answers something in the files. This page shows what, for the yellow taxi files of New York's [Taxi and Limousine Commission](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) (TLC) from December 2022 to October 2026.
 
-This analysis covers the five [NYC TLC Yellow Taxi files](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) for January through May 2023. Both analyses use the Yellow fleet. Expand the SQL under each finding to reproduce it, or jump to the [pipeline decisions](#7-decisions-in-the-pipeline).
+## 1. Four schemas
 
-## 1. Source profile
+| First file | Files | Columns | Rows | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 2022-12 | 2 | 19 | 6,466,315 | 101,314,109 |
+| 2023-02 | 23 | 19 | 76,413,180 | 1,281,071,961 |
+| 2025-01 | 17 | 20 | 67,721,884 | 1,155,230,270 |
+| 2026-06 | 5 | 21 | 18,946,211 | 328,607,369 |
 
-All five files match the byte counts and SHA-256 hashes in the [manifest](../config/manifest.json). Together they contain **16,186,386 rows** across 19 columns and occupy **264,426,470 bytes**. The analysis uses local pickup times in New York.
+Reading the files one by one shows differences that a merged schema hides. In the first two files, passenger counts are decimals and the airport fee is called `airport_fee`. From February 2023 on, they are integers and `Airport_fee`. January 2025 brought the congestion charge, and June 2026 the company that sent the request.
 
-| Check | Result | Implication |
-|:--|--:|:--|
-| Missing pickup timestamps in the source | 0 | Every row can be assigned to a pickup month. |
-| Pickups within January–May | 16,186,282 | These trips form the population for the monthly totals. |
-| Missing vendor, drop-off time or charge in that window | 0 | All three fields are populated. |
-| Drop-off earlier than pickup in that window | 795 | Both analyses use pickup time. We retained these rows. A duration analysis would need a separate rule. |
+**Decision:** each schema is a [contract](../src/sdp/contracts.py) that a person approves. An unknown column stops the file.
 
-<details>
-<summary>SQL · Check the five input files and the required fields</summary>
+## 2. A file is not a month
 
-```sql
-WITH expected AS (
-    SELECT unnest(files) AS f FROM read_json_auto('config/manifest.json')
-), actual AS (
-    SELECT parse_filename(filename) AS name, size, sha256(content) AS digest
-    FROM read_blob('data/yellow_tripdata_2023-0[1-5].parquet')
-)
-SELECT count(*) AS inputs,
-       count(*) FILTER (WHERE f.status = 'approved'
-                         AND size = f.bytes AND digest = f.sha256) AS matches,
-       sum(size) AS bytes
-FROM expected FULL JOIN actual ON f.file_name = name;
+| Delivered in | Trips | Charges (US$) |
+| --- | ---: | ---: |
+| 2 months later | 15 | 442.12 |
+| 1 month later | 848 | 24,054.81 |
+| The file of the pickup month | 166,146,474 | 4,704,525,100.96 |
+| 1 month earlier | 526 | 16,042.75 |
+| More than 1 month earlier | 25 | 582.11 |
 
-SELECT count(*) AS rows_in_window,
-       count(*) - count(VendorID) AS missing_vendors,
-       count(*) - count(tpep_dropoff_datetime) AS missing_dropoffs,
-       count(*) - count(total_amount) AS missing_amounts,
-       count(*) FILTER (WHERE tpep_dropoff_datetime < tpep_pickup_datetime) AS reversed_times
-FROM trips;
+These are the trips from January 1, 2023 on. Almost all of them are in the file of their month, and 1,414 are not. No trip came more than two files late. The 25 trips dated more than a month after their file can only have a wrong clock.
+
+| File | Pickup month | Trips | Charges (US$) |
+| --- | --- | ---: | ---: |
+| 2022-12 | 2023-01 | 5 | 111.20 |
+| 2023-04 | 2023-03 | 41 | 1,143.21 |
+| 2023-04 | 2023-04 | 3,288,155 | 92,954,317.67 |
+| 2023-04 | 2023-05 | 46 | 1,363.17 |
+| 2026-10 | 2026-09 | 4 | 169.29 |
+| 2026-10 | 2026-10 | 4,366,059 | 139,524,850.69 |
+| 2026-10 | 2026-11 | 30 | 850.78 |
+
+**The April 2023 file holds 41 trips that began in March.** A corrected April file can therefore change the March total. The first file counts because of five trips from the first minutes of 2023, and the last one already has 30 trips of November.
+
+**Decision:** a trip counts in the month of its pickup, in local time. Gold says how many came from another file.
+
+## 3. Passenger counts
+
+| Pickup year | Trips | No count | Count of zero | Count above zero | Highest count |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2023 | 38,310,137 | 1,309,356 | 583,005 | 36,417,776 | 9 |
+| 2024 | 41,169,691 | 4,091,232 | 401,354 | 36,677,105 | 9 |
+| 2025 | 48,722,584 | 11,611,894 | 260,062 | 36,850,628 | 9 |
+| 2026 | 37,945,476 | 10,231,831 | 114,052 | 27,599,593 | 9 |
+
+The missing counts are exactly the Flex Fare trips, in every month. [The study](app_trips.md) explains them.
+
+**A zero is not a count either.** TLC's [provider specifications](https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) tell providers to send zero when the driver enters nothing. An [archived copy from 2022](https://web.archive.org/web/20220808183858id_/https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) says the same.
+
+**Decision:** keep all of these trips. Only the occupancy columns leave them out, and the coverage is published next to them. A count with a fraction blocks its file, because a cast would hide it. None was found.
+
+## 4. Charges
+
+| Pickup year | Negative | Sum of negatives (US$) | Zero | Above US$ 1,000 | Highest (US$) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2023 | 376,882 | -9,764,295.18 | 5,997 | 31 | 386,987.63 |
+| 2024 | 609,343 | -17,018,899.63 | 5,062 | 43 | 335,550.94 |
+| 2025 | 973,722 | -24,809,568.93 | 6,801 | 85 | 863,380.37 |
+| 2026 | 192,948 | -5,657,716.65 | 6,214 | 60 | 10,003.70 |
+
+A negative charge usually reverses an earlier one, but no field links the two. The largest values look like errors. One trip of 2025 claims US$ 863,380.37.
+
+| Drop-off before the pickup | Missing time | Missing charge | Missing payment type |
+| ---: | ---: | ---: | ---: |
+| 6,295 | 0 | 0 | 0 |
+
+**Decision:** keep every charge and every trip, and convert each amount to a decimal before adding. Someone who studies revenue needs a rule for these records, and the pipeline does not hide them.
+
+## 5. Repeated rows
+
+| DISTINCT over | Rows it would delete | Charges (US$) |
+| --- | ---: | ---: |
+| Five columns | 1,493 | 26,983.14 |
+| The Gold columns | 15 | 275.01 |
+| Every source column | 14 | 246.13 |
+
+TLC publishes no trip ID, so a table with few columns shows repeated rows that are different trips. With all the columns, 14 rows repeat another one exactly.
+
+**`DISTINCT` misses the real problem.** Since July 2026 one provider sends some rides twice, and the two records differ in payment type and passenger count. [387,200 rides](app_trips.md#is-any-ride-counted-twice) have a second record that no `DISTINCT` finds.
+
+**Decision:** delete nothing. Gold counts the records and also the [rides](app_trips.md#is-any-ride-counted-twice), where records with the same provider, times, zones and distance are one.
+
+## Reproduce the tables
+
+`python -m analysis.reproduce` downloads the files into `data/`, 2.9 GB. Then:
+
+```bash
+python -m analysis.exploration --identity
 ```
 
-</details>
-
-## 2. Schema differences
-
-Inspecting Parquet metadata **before combining files** reveals differences that a unified schema can hide.
-
-| Field | January | February–May | Pipeline decision |
-|:--|:--|:--|:--|
-| `passenger_count`, `RatecodeID` | DOUBLE | INT64 | Normalize to DOUBLE in Bronze. Check for loss before casting to BIGINT in Silver. |
-| `VendorID` | INT64 | INT32 | Use BIGINT across files. |
-| Airport fee column | `airport_fee` | `Airport_fee` | Match names case-insensitively and expose `airport_fee` in Bronze. |
-
-Across the five files, populated passenger counts ranged from 0 to 9. Neither passenger counts nor rate codes contained fractional or non-finite values. The [Bronze schema](../src/sdp/bronze.py) and [Silver checks](../src/sdp/silver.py) make the conversion explicit. A [regression test](../tests/test_sdp.py) supplies 1.5 passengers and expects publication to stop.
-
-<details>
-<summary>SQL · Inspect physical Parquet types and check for fractional values</summary>
-
-```sql
-SELECT regexp_extract(file_name, 'yellow_tripdata_([0-9-]+)', 1) AS file_month,
-       count(*) AS columns,
-       max(type) FILTER (WHERE name = 'passenger_count') AS passengers,
-       max(type) FILTER (WHERE name = 'RatecodeID') AS rate_code,
-       max(type) FILTER (WHERE name = 'VendorID') AS vendor,
-       max(name) FILTER (WHERE lower(name) = 'airport_fee') AS fee_column
-FROM parquet_schema('data/yellow_tripdata_2023-0[1-5].parquet')
-WHERE type IS NOT NULL
-GROUP BY 1 ORDER BY 1;
-
-SELECT count(*) FILTER (WHERE NOT isfinite(passenger_count)
-                         OR passenger_count <> trunc(passenger_count)) AS invalid_counts,
-       count(*) FILTER (WHERE NOT isfinite(RatecodeID)
-                         OR RatecodeID <> trunc(RatecodeID)) AS invalid_rate_codes,
-       min(passenger_count) AS smallest, max(passenger_count) AS largest
-FROM source_trips;
-```
-
-</details>
-
-## 3. File month and pickup month
-
-Read across a row to see where one file’s trips belong. Read down a column to see which files contribute to one month. **April’s file contained 41 March pickups and 46 May pickups.**
-
-| Source file | Jan | Feb | Mar | Apr | May | Outside window |
-|:--|--:|--:|--:|--:|--:|--:|
-| Jan | 3,066,718 | 10 | 0 | 0 | 0 | 38 |
-| Feb | 8 | 2,913,900 | 42 | 0 | 0 | 5 |
-| Mar | 0 | 93 | 3,403,577 | 85 | 0 | 11 |
-| **Apr** | 0 | 0 | **41** | **3,288,155** | **46** | **8** |
-| May | 0 | 0 | 0 | 8 | 3,513,599 | 42 |
-| **Total** | **3,066,726** | **2,914,003** | **3,403,660** | **3,288,248** | **3,513,645** | **104** |
-
-- **333 in-window trips** came from another month’s file. Moving them between months preserves the five-month sum. A check of the final average alone would miss incorrect monthly totals.
-- **104 out-of-window trips** account for US$ 4,164.79. Applying the pickup window reduces recorded charges from US$ 450,605,513.02 to US$ 450,601,348.23.
-
-[Silver](../src/sdp/silver.py) selects approved file versions and filters pickups from January 1 inclusive to June 1 exclusive. A [correction in April’s file](../tests/test_scenarios.py) can therefore update March. The five files do not complete the last month. **TLC's June 2023 file, which is not approved here, has 19 more pickups from May 31, worth US$ 738.36.** None of them matches an approved trip by pickup time and zone. The December 2022 file was not examined and may hold January pickups.
-
-<details>
-<summary>SQL · Rebuild the month matrix and reconcile charges</summary>
-
-```sql
-SELECT file_month, count(*) AS total_rows,
-       count(*) FILTER (WHERE pickup_month = '2023-01') AS jan,
-       count(*) FILTER (WHERE pickup_month = '2023-02') AS feb,
-       count(*) FILTER (WHERE pickup_month = '2023-03') AS mar,
-       count(*) FILTER (WHERE pickup_month = '2023-04') AS apr,
-       count(*) FILTER (WHERE pickup_month = '2023-05') AS may,
-       count(*) FILTER (WHERE pickup_month NOT BETWEEN '2023-01' AND '2023-05'
-                           OR pickup_month IS NULL) AS excluded
-FROM source_trips
-GROUP BY 1 ORDER BY 1;
-
-SELECT count(*) AS raw_rows, sum(amount) AS raw_amount,
-       count(*) FILTER (WHERE tpep_pickup_datetime IS NULL) AS missing_pickups,
-       (SELECT count(*) FROM trips) AS kept_rows,
-       (SELECT count(*) FROM trips WHERE file_month <> pickup_month) AS other_file,
-       (SELECT sum(amount) FROM trips) AS kept_amount
-FROM source_trips;
-
--- Late May pickups. This file is outside the approved set, so download it to artifacts/ first.
--- https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2023-06.parquet
--- SHA-256 3e60e29b5df45683948b68acbfb503aa459d14162c610622585c6580fdbfc73a
-CREATE TEMP VIEW late_trips AS
-SELECT * FROM read_parquet('artifacts/yellow_tripdata_2023-06.parquet')
-WHERE tpep_pickup_datetime >= '2023-01-01' AND tpep_pickup_datetime < '2023-06-01';
-
-SELECT count(*) AS trips, sum(total_amount::DECIMAL(18, 2)) AS amount,
-       min(tpep_pickup_datetime) AS first_pickup, max(tpep_pickup_datetime) AS last_pickup,
-       (SELECT count(*) FROM late_trips
-        SEMI JOIN source_trips USING (tpep_pickup_datetime, PULocationID)) AS already_approved
-FROM late_trips;
-```
-
-</details>
-
-## 4. Passenger counts in May
-
-**Zero can mean missing.** The TLC’s [provider specifications](https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) instruct vendors to default the field to zero when the driver makes no entry. The [archived 2022 workbook](https://web.archive.org/web/20220808183858id_/https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) contains the same guidance in cells Q1 and Q3 of `trips - yellow`. This supports treating zero as unknown for the mean. The reason for each individual zero remains unobserved.
-
-| VendorID | May trips | Null counts | Zero counts | Non-null counts |
-|:--|--:|--:|--:|--:|
-| 1 | 930,787 | 22,940 | 59,549 | 907,847 |
-| 2 | 2,582,442 | 78,440 | 176 | 2,504,002 |
-| 6 | 416 | 416 | 0 | 0 |
-| **Total** | **3,513,645** | **101,796** | **59,725** | **3,411,849** |
-
-Dropping trips with zero reported passengers would understate May’s recorded charges by **US$ 1,534,041.40**. We keep these trips in Gold and exclude zeros only when calculating average passengers per trip.
-
-Vendor 1 accounted for **26.61% of non-null counts** and **99.71% of zeros**. Of the 59,725 zero-count trips, 58,342 recorded positive distance, duration and charges. These patterns warrant caution when comparing hours with different vendor mixes.
-
-| Treatment of passenger count | Trips in mean | Passengers per trip |
-|:--|--:|--:|
-| Include zeros, exclude nulls | 3,411,849 | 1.358801 |
-| **Exclude zeros and nulls** | **3,352,124** | **1.383011** |
-| Restrict to 1–6 | 3,352,094 | 1.382953 |
-
-The [hourly query](answers.sql#L47-L64) uses `AVG(NULLIF(passenger_count, 0))` and counts all trips for coverage. Coverage was **95.40%** for May and fell to **89.50% at 04:00**. Publishing coverage makes possible selection bias visible. It cannot tell us the occupancy of the excluded trips.
-
-We retained the [30 trips with more than six passengers](answers.md#distribution-of-passenger_count-in-may). The count alone does not establish an error. Both estimates round to 1.3830 at the precision used in the report.
-
-<details>
-<summary>SQL · Compare vendors, quantify the effect of each rule and find the lowest coverage</summary>
-
-```sql
-SELECT VendorID, count(*) AS trips,
-       count(*) FILTER (WHERE passenger_count IS NULL) AS missing,
-       count(*) FILTER (WHERE passenger_count = 0) AS zeros,
-       count(passenger_count) AS reported
-FROM may_trips
-GROUP BY 1 ORDER BY 1;
-
-SELECT count(*) AS trips, count(nullif(passenger_count, 0)) AS eligible,
-       avg(nullif(passenger_count, 0)) AS mean_excluding_zeros,
-       avg(passenger_count) AS mean_including_zeros,
-       count(*) FILTER (WHERE passenger_count = 0 AND trip_distance > 0
-                        AND tpep_dropoff_datetime > tpep_pickup_datetime
-                        AND amount > 0) AS zeros_with_activity,
-       sum(amount) FILTER (WHERE passenger_count = 0) AS charges_on_zeros,
-       count(*) FILTER (WHERE passenger_count >= 7) AS seven_plus,
-       avg(passenger_count) FILTER (WHERE passenger_count BETWEEN 1 AND 6) AS mean_1_to_6
-FROM may_trips;
-
-SELECT hour(tpep_pickup_datetime) AS pickup_hour, count(*) AS trips,
-       count(nullif(passenger_count, 0)) AS eligible,
-       round(100.0 * count(nullif(passenger_count, 0)) / count(*), 2) AS coverage_pct
-FROM may_trips
-GROUP BY 1 ORDER BY coverage_pct, pickup_hour LIMIT 1;
-```
-
-</details>
-
-## 5. Negative and unusually large charges
-
-The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines `total_amount` as the recorded passenger charge, excluding cash tips. Net earnings and the outcome of individual disputes remain unknown.
-
-| Scenario | Rows excluded | Mean monthly charges |
-|:--|--:|--:|
-| **Keep all in-window charges** | **0** | **US$ 90,120,269.65** |
-| Remove negative amounts | 141,407 | US$ 90,817,930.60 |
-| Remove amounts of US$ 1,000 or more | 13 | US$ 90,115,408.16 |
-
-Negative amounts sum to **−US$ 3,488,304.77**. Removing them would raise the monthly mean by US$ 697,660.95. They span five payment codes, including 32,949 records coded as cash. There is no confirmed trip key linking each negative to an original charge.
-
-The 13 largest charges sum to US$ 24,307.42. The US$ 1,000 cutoff is a sensitivity check. The [published calculation](answers.sql#L9-L45) retains both tails and sums amounts as decimals.
-
-<details>
-<summary>SQL · Change one rule at a time and inspect payment codes</summary>
-
-```sql
-SELECT count(*) FILTER (WHERE amount < 0) AS negative_rows,
-       sum(amount) FILTER (WHERE amount < 0) AS negative_sum,
-       count(*) FILTER (WHERE amount >= 1000) AS large_rows,
-       sum(amount) FILTER (WHERE amount >= 1000) AS large_sum,
-       sum(amount) / 5 AS monthly_mean,
-       sum(amount) FILTER (WHERE amount >= 0) / 5 AS mean_without_negatives,
-       sum(amount) FILTER (WHERE amount < 1000) / 5 AS mean_without_large
-FROM trips;
-
-SELECT payment_type, count(*) AS negative_rows
-FROM trips WHERE amount < 0
-GROUP BY 1 ORDER BY 1;
-```
-
-</details>
-
-## 6. Trip identity and duplicates
-
-Grouping by the five Gold fields produced **137 pairs**. In every pair, at least one pickup zone, drop-off zone or trip distance differed in the source. The five fields therefore cannot uniquely identify a source record.
-
-Applying `DISTINCT` to Gold would silently remove **137 rows and US$ 2,388.01**. Whether two records refer to the same real-world ride cannot be determined from this projection alone.
-
-<details>
-<summary>SQL · Measure what DISTINCT on the five Gold fields would discard</summary>
-
-```sql
-WITH collisions AS (
-    SELECT VendorID, passenger_count, total_amount,
-           tpep_pickup_datetime, tpep_dropoff_datetime,
-           count(*) AS copies,
-           min((PULocationID, DOLocationID, trip_distance)) AS min_route,
-           max((PULocationID, DOLocationID, trip_distance)) AS max_route
-    FROM trips
-    GROUP BY 1, 2, 3, 4, 5
-    HAVING count(*) > 1
-)
-SELECT count(*) AS repeated_groups, max(copies) AS largest_group,
-       count(*) FILTER (WHERE min_route <> max_route) AS pairs_with_route_difference,
-       sum(copies - 1) AS rows_lost,
-       sum((copies - 1) * CAST(total_amount AS DECIMAL(38,6))) AS amount_lost
-FROM collisions;
-```
-
-</details>
-
-## 7. Decisions in the pipeline
-
-| Where | Decision | Evidence to check |
-|:--|:--|:--|
-| [Landing](../src/sdp/landing.py#L95) and [Bronze](../src/sdp/pipeline.py) | Track file versions and preserve repeated rows. | [Replay and corrections](../tests/test_sdp.py) |
-| [Silver](../src/sdp/silver.py) | Validate integer conversions and assign trips by local pickup time. | [File versus pickup month](../validation/check_acceptance.py) |
-| [Gold](../src/sdp/pipeline.py) and [analysis](answers.sql) | Preserve the five consumer fields. Apply exclusions separately for each metric. | [Monthly totals and 24 hourly means](answers.md) |
-
-## Reproduce locally
-
-1. Use the [local runner](answers.md#reproduce-these-results) to download and verify the five Parquets, or place the files from the [manifest URLs](../config/manifest.json) in `data/` with their original names. Git ignores this directory.
-2. Run `duckdb` from the project root. The queries were verified with DuckDB 1.5.5 and require no Databricks workspace.
-3. Run the setup below once, then run the SQL sections above in the same session. The [source check](#1-source-profile) should return five inputs, five matches and 264,426,470 bytes for this snapshot.
-
-```sql
-CREATE TEMP VIEW source_trips AS
-SELECT * EXCLUDE (filename),
-       regexp_extract(filename, 'yellow_tripdata_([0-9-]+)', 1) AS file_month,
-       strftime(tpep_pickup_datetime, '%Y-%m') AS pickup_month,
-       CAST(total_amount AS DECIMAL(38,6)) AS amount
-FROM read_parquet('data/yellow_tripdata_2023-0[1-5].parquet',
-                  union_by_name = true, filename = true);
-
-CREATE TEMP VIEW trips AS
-SELECT * FROM source_trips
-WHERE tpep_pickup_datetime >= TIMESTAMP '2023-01-01'
-  AND tpep_pickup_datetime <  TIMESTAMP '2023-06-01';
-
-CREATE TEMP VIEW may_trips AS
-SELECT * FROM trips WHERE pickup_month = '2023-05';
-```
-
-The queries below read the five source Parquets directly. They reproduce the [monthly and hourly tables](answers.md) and the passenger distribution at the displayed precision. All trips in the window have a recorded charge, so `avg(amount)` independently checks the monthly charge divided by the trip count. Each pickup hour is present on all 31 days in May.
-
-<details>
-<summary>SQL · Cross-check the published tables from the five Parquets</summary>
-
-```sql
-SELECT pickup_month, count(*) AS trips, sum(amount) AS total,
-       avg(amount) AS average_per_trip,
-       count(*) FILTER (WHERE amount < 0) AS neg_count,
-       coalesce(sum(amount) FILTER (WHERE amount < 0), 0) AS neg_sum,
-       max(amount) AS max_amount
-FROM trips GROUP BY 1 ORDER BY 1;
-
-SELECT hour(tpep_pickup_datetime) AS h, count(*) AS trips,
-       count(*) FILTER (WHERE passenger_count IS NULL) AS nulls,
-       count(*) FILTER (WHERE passenger_count = 0) AS zeros,
-       count(nullif(passenger_count, 0)) AS eligible,
-       100.0 * count(nullif(passenger_count, 0)) / count(*) AS coverage,
-       sum(nullif(passenger_count, 0)) AS passengers,
-       avg(nullif(passenger_count, 0)) AS mean,
-       sum(nullif(passenger_count, 0)) / 31 AS recorded_passengers_per_day,
-       count(DISTINCT CAST(tpep_pickup_datetime AS DATE)) AS days_present
-FROM may_trips GROUP BY 1 ORDER BY 1;
-
-SELECT passenger_count, count(*) AS n
-FROM may_trips GROUP BY 1 ORDER BY 1 NULLS FIRST;
-```
-
-</details>
+It took a little over five minutes here, and about two without `--identity`, which leaves out the last table. It fails if a line is not on this page.

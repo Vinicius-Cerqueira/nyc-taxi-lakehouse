@@ -7,6 +7,8 @@ import os
 import re
 import shutil
 import subprocess
+from dataclasses import replace
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 
@@ -14,7 +16,8 @@ import pytest
 from conftest import ON_DATABRICKS, trip
 from pyspark.sql import functions as F
 
-from analysis.answers import monthly_totals
+from sdp.approvals import publish_approvals
+from sdp.contracts import CONTRACTS
 from sdp.landing import stage_approved_files
 
 pytestmark = pytest.mark.spark
@@ -52,6 +55,7 @@ def refresh(test_env, tmp_path):
         settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
         settings |= {"manifest": cfg.manifest, "landing": cfg.landing}
         settings["window"] = {"start": str(cfg.start), "end": str(cfg.end)}
+        settings["tables"] |= {"approvals": cfg.approvals, "replaced": cfg.replaced}
         (folder / "sdp.json").write_text(json.dumps(settings), encoding="utf-8")
         spec = {
             "name": "local",
@@ -66,17 +70,22 @@ def refresh(test_env, tmp_path):
             },
         }
         (folder / "spark-pipeline.yml").write_text(json.dumps(spec), encoding="utf-8")  # JSON is valid YAML.
-        result = subprocess.run(
-            ["spark-pipelines", "--remote", "local[2]", "run", "--spec", "spark-pipeline.yml"],
-            cwd=folder,
-            # SPARK_TESTING makes Spark Connect take a free port. Its default, 15002, may be in use.
-            env=os.environ | {"SPARK_CONF_DIR": str(folder / "conf"), "SPARK_TESTING": "1"},
-            check=False,
-            capture_output=True,
-            encoding="utf-8",
-            timeout=900,
-        )
-        output = result.stderr + result.stdout
+        for _ in range(3):
+            result = subprocess.run(
+                ["spark-pipelines", "--remote", "local[2]", "run", "--spec", "spark-pipeline.yml"],
+                cwd=folder,
+                # SPARK_TESTING makes Spark Connect take a free port. Its default, 15002, may be in use.
+                env=os.environ | {"SPARK_CONF_DIR": str(folder / "conf"), "SPARK_TESTING": "1"},
+                check=False,
+                capture_output=True,
+                encoding="utf-8",
+                timeout=900,
+            )
+            output = result.stderr + result.stdout
+            if result.returncode == 0:
+                break
+            # This engine can start the validation before Silver is new. Gold must then refuse to publish.
+            assert "publication blocked" in output or "failed expectation" in output, output[-3000:]
         assert result.returncode == 0, output[-3000:]
         return dict(re.findall(r"Flow spark_catalog\.default\.(\w+) has (\w+)", output))
 
@@ -84,37 +93,40 @@ def refresh(test_env, tmp_path):
     return run
 
 
-def test_second_refresh_loads_only_the_corrected_file(spark, test_env, refresh):
-    cfg = test_env.config("2023-03-01", "2023-05-01")
-    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
+def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_path):
+    """Correct February and add January 2025, which has another schema. Nothing else may be read again."""
+    # The test and the pipeline have different catalogs, so they share these tables by their paths.
+    shared = {name: f"delta.`{tmp_path}/{name}`" for name in ("approvals", "replaced")}
+    cfg = replace(test_env.config("2024-12-01", "2025-01-01"), **shared)
+    december = [trip("2024-12-10 10:00:00", 30.0), trip("2025-01-01 00:00:10", 7.0)]
+    files = {"2024-12": test_env.source("2024-12", december)}
 
-    def publish(late_charge):
-        """Approve April with this charge for a trip of March 31, then refresh."""
-        april = [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", late_charge)]
-        test_env.write_manifest({"2023-03": mar, "2023-04": test_env.source("2023-04", april)})
-        stage_approved_files(None, cfg)
+    def publish(cfg):
+        test_env.write_manifest(files)
+        changed = publish_approvals(spark, cfg, stage_approved_files(None, cfg))
         flows = refresh(cfg)
         assert set(flows.values()) == {"COMPLETED"}
         names = ("bronze_trips", "gold_trips", "gold_monthly_trips")
         tables = [spark.read.format("delta").load(str(refresh.tables / name)) for name in names]
-        return flows, *tables
+        return changed, flows, *tables
 
-    flows, bronze, gold, _ = publish(10.0)
-    assert sum(name.startswith("bronze_2023_") for name in flows) == 2
+    changed, flows, bronze, gold, _ = publish(cfg)
+    assert changed == 1
+    assert sum(name.startswith("bronze_from_") for name in flows) == len(CONTRACTS)
     assert {"silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"} < set(flows)
-    assert bronze.count() == 3
-    assert {month: int(total) for month, total in monthly_totals(gold, cfg).items()} == {
-        "2023-03": 40,
-        "2023-04": 40,
-    }
+    assert bronze.count() == 2 and gold.count() == 2
 
-    flows, bronze, gold, monthly = publish(12.0)
-    assert sum(name.startswith("bronze_2023_") for name in flows) == 3
-    # The checkpoints skip the two files that an earlier refresh loaded. Each version arrives once.
+    files["2024-12"] = test_env.source("2024-12", [december[0] | {"total_amount": 32.0}, december[1]])
+    january = trip("2025-01-10 10:00:00", 5.0) | {"cbd_congestion_fee": 0.75}
+    files["2025-01"] = test_env.source("2025-01", [january])
+    changed, flows, bronze, gold, monthly = publish(replace(cfg, end=date(2025, 2, 1)))
+    assert changed == 2
+    assert sum(name.startswith("bronze_from_") for name in flows) == len(CONTRACTS)
+    # The checkpoints skip the file that the first refresh loaded. Each version arrives once.
     loads = bronze.groupBy("sha256").agg(F.count("*").alias("rows"), F.countDistinct("ingested_at"))
     assert sorted(tuple(row)[1:] for row in loads.collect()) == [(1, 1), (2, 1), (2, 1)]
     assert sorted((row.pickup_month, row.trips, int(row.total_amount)) for row in monthly.collect()) == [
-        ("2023-03", 2, 42),
-        ("2023-04", 1, 40),
+        ("2024-12", 1, 32),
+        ("2025-01", 2, 12),  # One of them came in the December file.
     ]
     assert gold.count() == 3

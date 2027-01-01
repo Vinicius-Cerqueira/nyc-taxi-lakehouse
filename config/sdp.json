@@ -1,11 +1,15 @@
 {
   "manifest": "config/manifest.json",
-  "window": {"start": "2023-01-01", "end": "2023-06-01"},
+  "window": {"start": "2023-01-01", "end": "2026-11-01", "first_delivery": "2022-12-01"},
   "file_prefix": "yellow_tripdata_",
   "min_passenger_coverage": 0.9,
-  "schema": "workspace.nyc_taxi",
+  "max_charge_change": 0.25,
+  "max_recorded_twice": 0.001,
+  "schema": "workspace.nyc_yellow_taxi",
   "landing": "landing",
   "tables": {
+    "approvals": "approved_files",
+    "replaced": "replaced_files",
     "bronze": "bronze_trips",
     "silver": "silver_trips",
     "gold": "gold_trips",

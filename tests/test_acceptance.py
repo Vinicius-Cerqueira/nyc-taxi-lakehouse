@@ -13,38 +13,32 @@ import pytest
 
 from sdp.config import PublicationBlocked
 from validation import acceptance
-from validation.acceptance import (
-    AcceptanceReport,
-    ChecksStopped,
-    check_replay,
-    idempotency_pair,
-    staged_flows,
-)
+from validation.acceptance import AcceptanceReport, ChecksStopped, check_last_load
 
 ROOT = Path(__file__).resolve().parents[1]
-MEAN = "average of the five monthly totals (US$, 2 decimal places)"
+CHARGES = "total amount (monthly Gold)"
 
-# Supply a correct count and a candidate monthly average.
+# Supply a correct count and a candidate total.
 SCRIPT = (
     """
 import sys
 from decimal import Decimal
 from validation.acceptance import AcceptanceReport
 c = AcceptanceReport()
-c.check("rows in the period (published Gold)", 16186282, 16186282)
-c.check(%r, Decimal("90120269.65"), Decimal(sys.argv[2]))
+c.check("trips in the delivered months (Gold)", 151038929, 151038929)
+c.check(%r, Decimal("4234080975.49"), Decimal(sys.argv[2]))
 c.finish(sys.argv[1])
 print("after finish")
 """
-    % MEAN
+    % CHARGES
 )
 
 
 @pytest.mark.parametrize(
     "actual, exit_code, mismatches",
     [
-        ("90120269.65", 0, []),
-        ("90120269.66", 1, [MEAN]),  # One cent above the expected value
+        ("4234080975.49", 0, []),
+        ("4234080975.50", 1, [CHARGES]),  # One cent above the expected value
     ],
     ids=["all_match", "one_cent"],
 )
@@ -107,94 +101,49 @@ def test_guard_keeps_the_reasons_and_stops_the_checks_after_it():
     assert report.result["criteria"][-1]["observed"] == "['no data for 2023-05']"
 
 
-# Selecting runs for idempotency checks
+# What the latest update added to Bronze
 
-A, B = "bronze_2023_01_aaaaaaaaaaaa_1", "bronze_2023_01_bbbbbbbbbbbb_2"
-
-
-def _update(id_, *bronze):
-    return {"id": id_, "flows": {**{f: "COMPLETED" for f in bronze}, "silver_trips": "COMPLETED"}}
+MARCH, APRIL, CORRECTED = ("march", "a"), ("april", "a"), ("april", "b")
+HISTORY = [{"version": 1, "timestamp": 5, "rows_written": 7}, {"version": 2, "timestamp": 15, "rows_written": 4}]
 
 
-@pytest.mark.parametrize(
-    "sequence, pair",
-    [
-        ([(1, A), (2, A, B), (3, A, B)], (2, 3)),  # A correction followed by a replay
-        ([(1, A), (2, A)], (1, 2)),
-        ([(1, A), (2, A), (3, A)], (1, 3)),
-        ([(1, A), (2, A, B)], None),  # Only one update with new inputs
-        (
-            [(1, A), (2, A, B), (3, A), (4, A)],
-            (3, 4),
-        ),  # Use the last consecutive runs, not the first matching input.
-        ([(1, A)], None),
-        ([], None),
-        ([(1,), (2,)], None),  # No flow list means there is no evidence of identical inputs.
-    ],
-    ids=["a_b_b", "a_a", "a_a_a", "a_b", "a_b_a_a", "one", "none", "no_flows"],
-)
-def test_sdp_idempotency_pair(sequence, pair):
-    updates = [_update(i, *flows) for i, *flows in sequence]
-    selected = idempotency_pair(updates, staged_flows)
-    assert (None if selected is None else tuple(u["id"] for u in selected)) == pair
-
-
-def test_staged_flows_do_not_identify_the_approved_version():
-    """Approving B and then restoring A keeps both flows, so equal flows cannot prove equal results."""
-    b_approved, a_restored = _update(1, A, B), _update(2, A, B)
-    assert staged_flows(b_approved) == staged_flows(a_restored)
-
-
-# Evidence of a replay without new Bronze rows
-
-BRONZE_HISTORY = [{"version": 1, "timestamp": 5, "rows_written": 3}]
-
-
-def _replay(rows=0, history=BRONZE_HISTORY, current_rows=3, updates=2):
-    """Replay the same staged versions. Flow A reports rows and flow B never reports a count."""
-    output = {A: rows, B: None}
-    runs = [dict(_update(i, A, B), end=i * 10, output_rows=output) for i in range(1, updates + 1)]
+def _last_load(now, history=HISTORY, updates=2):
+    """The first update loaded March and April. now holds the rows of each version after the second one."""
+    runs = [{"id": i, "end": i * 10} for i in range(1, updates + 1)]
 
     def read_history():
         if isinstance(history, Exception):
             raise history
         return history
 
+    def versions_at(version):
+        assert version == 1  # The last version before the second update
+        return {MARCH: 3, APRIL: 4}
+
     report = AcceptanceReport()
-    check_replay(report, runs, read_history, lambda version: 3, lambda: current_rows)
-    return [c["match"] for c in report.result["criteria"]], len(report.result["inconclusive"])
+    check_last_load(report, runs, read_history, versions_at, now)
+    details = report.result["details"].get("last_load", {})
+    observed = [c["observed"] for c in report.result["criteria"]]
+    return observed, details.get("new_file_versions"), len(report.result["inconclusive"])
 
 
 @pytest.mark.parametrize(
-    "scenario, matches, inconclusive",
+    "now, changed, new",
     [
-        ({}, [True, True, True], 0),
-        ({"rows": 3}, [False, True, True], 0),
-        ({"current_rows": 6}, [True, False, True], 0),
-        (
-            {"history": [*BRONZE_HISTORY, {"version": 2, "timestamp": 15, "rows_written": 3}]},
-            [True, True, False],
-            0,
-        ),
-        ({"rows": None}, [True, True], 0),  # Databricks reports no count for a flow without new files.
-        ({"rows": None, "current_rows": 6}, [False, True], 0),
-        ({"rows": None, "history": PermissionError("no access")}, [], 1),  # Not a count of zero.
-        ({"history": PermissionError("no access")}, [True], 1),
-        ({"history": []}, [True], 1),
-        ({"updates": 1}, [], 1),
+        ({MARCH: 3, APRIL: 4}, "[]", "none"),
+        ({MARCH: 3, APRIL: 4, CORRECTED: 4}, "[]", ["april"]),
+        ({MARCH: 3, APRIL: 8}, "['april']", "none"),  # April was loaded a second time.
+        ({MARCH: 3, CORRECTED: 4}, "['april']", ["april"]),  # A correction must not remove the old version.
     ],
-    ids=[
-        "clean",
-        "flow_wrote_rows",
-        "more_rows_now",
-        "later_write",
-        "no_metric",
-        "no_metric_and_more_rows_now",
-        "no_metric_and_no_history",
-        "history_unavailable",
-        "history_expired",
-        "single_update",
-    ],
+    ids=["replay", "correction", "loaded_twice", "version_lost"],
 )
-def test_replay_reports_missing_evidence_instead_of_success(scenario, matches, inconclusive):
-    assert _replay(**scenario) == (matches, inconclusive)
+def test_last_load_adds_new_versions_and_touches_no_other(now, changed, new):
+    assert _last_load(now) == ([changed], new, 0)
+
+
+@pytest.mark.parametrize(
+    "scenario", [{"history": PermissionError("no access")}, {"history": []}, {"updates": 1}], ids=str
+)
+def test_last_load_without_evidence_is_inconclusive(scenario):
+    """Missing history is not a count of zero."""
+    assert _last_load({MARCH: 3, APRIL: 4}, **scenario) == ([], None, 1)

@@ -1,0 +1,86 @@
+# May 2026, with the automatic refresh policy
+
+Job sdp_workflow, 2027-01-01 01:08:56Z to 2027-01-01 01:14:56Z, 360 s, SUCCESS
+Parameters: until=2026-05
+    verify_files         SUCCESS        42 s
+    refresh_tables       SUCCESS        142 s
+    compare_with_files   SUCCESS        154 s
+    write_report         SUCCESS        21 s
+
+## verify_files
+
+code identity: sha256=0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584 files=52
+01:09:16 spark.version=4.2.0
+01:09:35 Approved versions that changed: 1 of 42
+42 files with the approved SHA-256. The last one: yellow_tripdata_2026-05.parquet sha256=9aa5a1609e2bf07d9051b7d530de05b1019e12a560ecb2c59c137c8b3a8b6750 rows=4090836
+
+## refresh_tables, from the pipeline event log
+
+<update 1> | 01:09:39Z to 01:11:47Z, 128 s | COMPLETED
+    batch_validation         COMPLETED             42 rows   10 s  COMPLETE_RECOMPUTE
+    bronze_from_2022_12      COMPLETED         no new file    4 s
+    bronze_from_2023_02      COMPLETED         no new file    2 s
+    bronze_from_2025_01      COMPLETED         no new file    3 s
+    bronze_from_2026_06      COMPLETED         no new file    3 s
+    gold_monthly_trips       COMPLETED             83 rows   19 s  COMPLETE_RECOMPUTE
+    gold_trips               COMPLETED    147,201,682 rows   36 s  COMPLETE_RECOMPUTE
+    silver_trips             COMPLETED    147,201,682 rows   19 s  ROW_BASED
+    <update 1> batch_validation: CHANGESET_SIZE_THRESHOLD_EXCEEDED
+    <update 1> gold_trips: CHANGESET_SIZE_THRESHOLD_EXCEEDED, EXCESSIVE_OPERATOR_NESTING
+    <update 1> gold_monthly_trips: CHANGESET_SIZE_THRESHOLD_EXCEEDED, EXCESSIVE_OPERATOR_NESTING
+
+## compare_with_files
+
+[OK] latest SDP update completed: reference COMPLETED | observed COMPLETED
+[OK] latest update: completed, with Silver, validation and both Gold tables completed and no failed expectation: reference {'state': 'COMPLETED', 'silver_trips': 'COMPLETED', 'batch_validation': 'COMPLETED', 'gold_trips': 'COMPLETED', 'gold_monthly_trips': 'COMPLETED', 'failed_expectations': 0} | observed {'state': 'COMPLETED', 'silver_trips': 'COMPLETED', 'batch_validation': 'COMPLETED', 'gold_trips': 'COMPLETED', '...
+[OK] validated versions = approved versions: reference [] | observed []
+[OK] Bronze has the rows of every approved file: reference [] | observed []
+[INCONCLUSIVE] rows in the approved files: observed 150601379, but the reference 154438627 is for other versions
+[INCONCLUSIVE] trips in the published months (Silver): observed 147201682, but the reference 151038929 is for other versions
+[INCONCLUSIVE] trips in the published months (Gold): observed 147201682, but the reference 151038929 is for other versions
+[OK] published Silver and Gold: no row outside the window or without a pickup time: reference {'silver': 0, 'gold': 0} | observed {'silver': 0, 'gold': 0}
+--- source_x_gold_trips
+    {'months': [], 'missing': 0, 'unexpected': 0, 'samples': []}
+--- source_x_monthly_gold_rows
+    {'missing': 0, 'unexpected': 0, 'samples': []}
+[OK] Gold trips = trips of the approved files in the window, including repeated rows: reference {'missing': 0, 'unexpected': 0} | observed {'missing': 0, 'unexpected': 0}
+[OK] monthly Gold rows = recount of the approved files by pickup month and type of fare: reference {'missing': 0, 'unexpected': 0} | observed {'missing': 0, 'unexpected': 0}
+[INCONCLUSIVE] flex fare (monthly Gold): observed 21824762, but the reference 22838262 is for other versions
+[INCONCLUSIVE] total amount (monthly Gold): observed 4116987104.710000, but the reference 4234080975.490000 is for other versions
+[INCONCLUSIVE] trips with passenger count (monthly Gold): observed 124067636, but the reference 126880967 is for other versions
+[INCONCLUSIVE] passengers (monthly Gold): observed 165855121, but the reference 169404655 is for other versions
+[INCONCLUSIVE] trips from other files (monthly Gold): observed 1284, but the reference 1300 is for other versions
+[OK] every published month has trips: reference [] | observed []
+--- files_after_the_pickup_month
+    -24: 2
+    -4: 1
+    -3: 6
+    -2: 16
+    -1: 439
+    +0: 147,200,398
+    +1: 820
+[OK] Gold contract (10 columns and types): reference {'VendorID': 'bigint', 'tpep_pickup_datetime': 'timestamp_ntz', 'tpep_dropoff_datetime': 'timestamp_ntz', 'PULocationID': 'bigint', 'DOLocationID': 'bigint', 'passenger_count': 'bigint', 'trip_distance': 'double', 'payment_type': 'bigint', 'request_source': 'string', 'total_amount': 'double'} | observed {'VendorID': 'bigint', 'tpep_pickup_datetime': 'timestamp_ntz'...
+[OK] monthly Gold contract (7 columns and types): reference {'pickup_month': 'string', 'fare_type': 'string', 'trips': 'bigint', 'total_amount': 'decimal(38,6)', 'trips_with_passenger_count': 'bigint', 'passengers': 'bigint', 'trips_from_other_files': 'bigint'} | observed {'pickup_month': 'string', 'fare_type': 'string', 'trips': 'bigint', 'total_amount': 'decimal(38,6)', 'trips_with_passenger_count': 'bigint', 'pass...
+--- last_load
+    {'previous_update': '<id>', 'new_file_versions': 'none'}
+[OK] last load: the file versions that were already in Bronze have the same rows: reference [] | observed []
+[OK] same SDP update throughout checks: reference <update 1> | observed <update 1>
+criteria: 12; mismatches: 0; inconclusive: 8
+result saved to /Volumes/workspace/dev_<user>_nyc_yellow_taxi/results/acceptance_<run>.json
+
+## write_report, the first lines of the page
+
+# New York yellow taxis, 2023-01 to 2026-05
+- **Source**: `workspace.dev_<user>_nyc_yellow_taxi.gold_trips` and `workspace.dev_<user>_nyc_yellow_taxi.gold_monthly_trips`, update <update 1> visible before and after the analysis. 42 approved files.
+- **Last refresh**: 2027-01-01 01:11 UTC.
+- **Low passenger coverage**: 25 of 41 months are below 90%, from 2024-03 (87.0%) on. The lowest is 2026-02 (69.5%). Passengers per trip describe only the covered trips.
+- **Code**: SHA-256 `0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584` (52 files), Spark 4.2.0.
+- **Run**: <run>, generated at 2027-01-01 01:14 UTC.
+## Did yellow taxis grow?
+**It depends on which rows you keep.** Between the first halves of 2023 and 2025, recorded trips rose 23.5%. Outside Flex Fare they fell 1.6%. Drop the rows without a passenger count, as a routine cleaning step would, and the same files say that trips fell 0.6%.
+| January–June | 2023 | 2024 | 2025 | 2023 to 2025 |
+| --- | ---: | ---: | ---: | ---: |
+| All trips | 19,493,565 | 20,332,075 | 24,083,371 | **+23.5%** |
+| Outside Flex Fare | 18,965,013 | 18,356,090 | 18,664,770 | **−1.6%** |
+| With a passenger count | 18,637,301 | 18,134,981 | 18,525,789 | **−0.6%** |
+| Passenger coverage | 95.61% | 89.19% | 76.92% | |

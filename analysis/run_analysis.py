@@ -2,52 +2,31 @@
 
 import argparse
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 
-from analysis.answers import monthly_metrics, passengers_by_hour, require_period
-from analysis.report import check_results, load_queries, percentage, render
-from sdp.config import approved_files, load_config, load_manifest
+from analysis.report import charge_note, check_results, coverage_note, load_queries, render, twice_note
+from sdp.config import PublicationBlocked, add_options, approved_files, config_from, load_manifest
 from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
-from sdp.silver import pickup_between, pickup_window
-
-MAY = (date(2023, 5, 1), date(2023, 6, 1))
+from sdp.propose import unlisted_month
 
 
-def run_queries(spark, sql_path, gold: str, gold_monthly: str) -> dict:
+def run_queries(spark, sql_path, gold: str, gold_monthly: str, last_month: str) -> dict:
     """Run every SQL block against the Gold tables or test views."""
+    names = {"{gold}": gold, "{gold_monthly}": gold_monthly, "{last_month}": last_month}
     results = {}
     for name, text in load_queries(sql_path).items():
-        text = text.replace("{gold}", gold).replace("{gold_monthly}", gold_monthly)
+        for placeholder, value in names.items():
+            text = text.replace(placeholder, value)
         results[name] = [row.asDict() for row in spark.sql(text).collect()]
     return results
 
 
-def cross_check(results, gold, cfg) -> dict[str, bool]:
-    hourly = passengers_by_hour(gold, *MAY).collect()
-    may = gold.where(pickup_between(*MAY)).agg(
-        F.avg("passenger_count").alias("avg_zeros_as_zero"),
-        (F.sum(F.nullif("passenger_count", F.lit(0))) / (MAY[1] - MAY[0]).days).alias(
-            "recorded_passengers_per_day"
-        ),
-    )
-    return check_results(
-        results,
-        monthly_api=monthly_metrics(gold, cfg),
-        hourly_api={row["pickup_hour"]: row.asDict() for row in hourly},
-        period_trips=gold.where(pickup_window(cfg)).count(),
-        may_api=may.first().asDict(),
-    )
-
-
 def parse_args(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", required=True)
-    parser.add_argument("--config", default="config/sdp.json")
-    parser.add_argument("--schema", help="catalog.schema of the target, instead of the one in the config")
+    add_options(parser)
     parser.add_argument("--run-id", default="")
     return parser.parse_args(argv)
 
@@ -57,12 +36,12 @@ def analyze(spark, cfg, sql_path, approved):
     datasets = (cfg.validation, cfg.gold, cfg.gold_monthly)
     update = require_completed_update(spark, cfg.publications, datasets)
     require_approved_versions(spark, cfg.validation, approved)
-    gold = spark.sql(f"SELECT * FROM {cfg.gold}")
-    results = run_queries(spark, sql_path, cfg.gold, cfg.gold_monthly)
-    checks = cross_check(results, gold, cfg)
-    pickup_type = dict(gold.dtypes)["tpep_pickup_datetime"]
+    results = run_queries(spark, sql_path, cfg.gold, cfg.gold_monthly, cfg.months()[-1])
+    empty = sorted(set(cfg.months()) - {row["pickup_month"] for row in results["months"]})
+    if empty:
+        raise PublicationBlocked([f"month without trips in Gold: {month}" for month in empty])
     require_completed_update(spark, cfg.publications, datasets, expected_id=update["id"])
-    return results, checks, update, pickup_type
+    return results, update
 
 
 def utc(moment: datetime) -> str:
@@ -83,50 +62,39 @@ def source_notes(pending, retained: list[str]) -> list[str]:
     ]
 
 
-def coverage_notes(months: list[dict], limit: float) -> list[str]:
-    """Warn about months where the occupancy average describes too few trips. The report still runs."""
-    low = [
-        f"{x['pickup_month']} ({percentage(x['eligible'], x['trips'])})"
-        for x in months
-        if x["eligible"] < limit * x["trips"]
-    ]
-    if not low:
-        return []
-    return [
-        f"- **Low passenger coverage**: {', '.join(low)}. The configured limit is {limit:.0%}. "
-        "The passenger averages describe only the trips with a usable count."
-    ]
-
-
 def main(argv=None) -> None:
     args = parse_args(argv)
     identity = print_code_identity(args.root)
-    cfg = load_config(os.path.join(args.root, args.config), schema=args.schema)
+    cfg = config_from(args)
     spark = SparkSession.builder.getOrCreate()
-    require_period(cfg)
     manifest = load_manifest(cfg.manifest)
     approved = approved_files(cfg, manifest)
     sql_path = os.path.join(args.root, "analysis", "answers.sql")
-    results, checks, update, pickup_type = analyze(spark, cfg, sql_path, approved)
+    results, update = analyze(spark, cfg, sql_path, approved)
+    checks = check_results(results)
     pending = pending_versions(spark, cfg.rejections, approved, update["started_at"])
     retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
+    months = cfg.months()
+    new_month = unlisted_month(cfg.end, manifest)
     md = [
-        "# NYC Yellow Taxi trips, January to May 2023",
+        f"# New York yellow taxis, {months[0]} to {months[-1]}",
         "",
-        f"- **Source**: `{cfg.gold}` and `{cfg.gold_monthly}` (SDP materialized views, "
-        f"update {update['id']} visible before and after analysis).",
+        f"- **Source**: `{cfg.gold}` and `{cfg.gold_monthly}`, update {update['id']} visible before and after the "
+        f"analysis. {len(approved)} approved files.",
         f"- **Last refresh**: {utc(update['ended_at'])}.",
+        *([f"- **Not the reviewed manifest**: this run read `{args.manifest}`."] if args.manifest else []),
+        *([f"- **New file**: TLC has published {new_month}, and the manifest does not list it."] if new_month else []),
         *source_notes(pending, retained),
-        *coverage_notes(results["q3_channels"], cfg.min_passenger_coverage),
+        *coverage_note(results["months"], cfg.min_passenger_coverage),
+        *charge_note(results["months"], cfg.max_charge_change),
+        *twice_note(results["months"], cfg.max_recorded_twice),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
-        f"- **Time**: month and hour follow the local pickup time in `tpep_pickup_datetime` (`{pickup_type}`).",
-        "- **Fleet**: all analyses cover Yellow taxis only.",
         "",
     ] + render(results, checks)
 
     print("----- begin answers.md -----")
     print("\n".join(md))
     print("----- end answers.md -----")
-    if not all(checks.values()):
-        raise SystemExit("SQL differs from the PySpark calculation. See the 'Internal cross-check' section.")
+    if failed := [name for name, ok in checks.items() if not ok]:
+        raise SystemExit(f"The Gold tables do not agree: {failed}")
