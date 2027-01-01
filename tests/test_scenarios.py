@@ -398,6 +398,8 @@ def test_monthly_trips_match_a_recount_and_count_passengers_only_above_zero(spar
     april = [
         app,
         app,  # An identical trip is still a trip.
+        trip("2023-03-31 23:00:00", 11.0),  # The same ride again, as an ordinary trip
+        trip("2023-03-10 10:00:00", 31.0) | APP,  # Like a trip of the March file, but a provider repeats in one file.
         trip("2023-04-10 10:00:00", 40.0, passengers=0),
         trip("2023-04-10 11:00:00", 5.0, passengers=-1),  # As unusable as a missing count
         trip("2023-04-10 12:00:00", 5.0, passengers=4) | {"payment_type": None},
@@ -405,9 +407,9 @@ def test_monthly_trips_match_a_recount_and_count_passengers_only_above_zero(spar
     test_env.write_manifest({"2023-03": mar, "2023-04": test_env.source("2023-04", april)})
     run = run_locally(spark, cfg)
     assert sorted(tuple(row) for row in run.gold_monthly.collect()) == [
-        ("2023-03", "flex_fare", 2, Decimal("25"), 0, 0, 2),  # Both came in the April file.
-        ("2023-03", "other", 1, Decimal("30"), 1, 1, 0),
-        ("2023-04", "other", 3, Decimal("50"), 1, 4, 0),
+        ("2023-03", "flex_fare", 3, Decimal("56"), 0, 0, 3, 0),  # All three came in the April file.
+        ("2023-03", "other", 2, Decimal("41"), 2, 2, 1, 1),
+        ("2023-04", "other", 3, Decimal("50"), 1, 4, 0, 0),
     ]
     paths = [version_path(cfg.landing, *version) for version in approved_files(cfg, load_manifest(cfg.manifest))]
     source = source_monthly_trips(spark, paths, cfg)
@@ -579,7 +581,7 @@ def test_both_jobs_require_the_approved_versions(spark, test_env, publish, accep
 
     config = publish(cfg, run_locally(spark, cfg))
     assert accept(config)["mismatches"] == []
-    assert "| 2023-04 | 1 | 0.0% | 40.00 |" in report(config)
+    assert "| 2023-04 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in report(config)
 
     april = files.pop("2023-04")
     test_env.write_manifest(files, pending={"2023-04": april})
@@ -606,7 +608,7 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     received = hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()
     text = report(config)
     assert f"- **Changed at the source**: staging rejected `{APR}` with SHA-256 `{received}` on " in text
-    assert "| 2023-04 | 1 | 0.0% | 40.00 |" in text
+    assert "| 2023-04 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in text
 
     # The flag instructs the next staging run. It does not say how the last one read the file.
     test_env.restore_manifest(approved_manifest, retained=("2023-04",))

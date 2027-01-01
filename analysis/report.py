@@ -167,7 +167,7 @@ def month_table(rows: list[dict]) -> list[str]:
                 row["pickup_month"],
                 int(row["trips"]),
                 percentage(row["flex_fare"], row["trips"], 1),
-                format_decimal(round_half_up(Decimal(row["total_amount"] or 0) / 1_000_000, 1), 1),
+                format_decimal(round_half_up(Decimal(row["total_amount"] or 0) / 1_000_000, 1) + 0, 1),  # No -0.0
                 *averages(row),
                 percentage(row["with_passenger_count"], row["trips"], 1),
                 int(row["from_other_files"]),
