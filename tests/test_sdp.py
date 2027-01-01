@@ -8,40 +8,28 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from conftest import SOURCE_SCHEMAS, trip
+from conftest import SOURCE_SCHEMAS, staged, trip
 from pyspark.sql import functions as F
 
-from analysis.answers import monthly_average, monthly_totals, passengers_by_hour
-from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize_stream
-from sdp.config import Config, PublicationBlocked, load_config, load_manifest
+from sdp.approvals import APPROVALS_DDL, publish_approvals
+from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize
+from sdp.config import Config, PublicationBlocked, load_config
+from sdp.contracts import CONTRACTS, contract_for
 from sdp.gold import build_gold, build_monthly_trips
-from sdp.landing import stage_approved_files, version_path
-from sdp.quality import expected_batches_df, publication_gate, validate_batches
+from sdp.landing import stage_approved_files
+from sdp.quality import publication_gate, validate_batches
 from sdp.silver import build_silver
-from sdp.versions import ExpectedBatch, expected_batches, staged_versions
+from validation.reference import GOLD_CONTRACT, MONTHLY_CONTRACT
 
 pytestmark = pytest.mark.spark
+DEC = "yellow_tripdata_2022-12.parquet"
 JAN, FEB, MAR, APR = (f"yellow_tripdata_2023-{m:02d}.parquet" for m in (1, 2, 3, 4))
-NO_HASH = "0" * 64
-GOLD_CONTRACT = [
-    ("VendorID", "bigint"),
-    ("passenger_count", "bigint"),
-    ("total_amount", "double"),
-    ("tpep_pickup_datetime", "timestamp_ntz"),
-    ("tpep_dropoff_datetime", "timestamp_ntz"),
-]
-MONTHLY_CONTRACT = [
-    ("pickup_month", "string"),
-    ("channel", "string"),
-    ("trips", "bigint"),
-    ("total_amount", "decimal(38,6)"),
-    ("trips_without_passenger_count", "bigint"),
-]
+VERSION = "0" * 64
 
 
 def _sha(path: Path) -> str:
@@ -66,79 +54,64 @@ def _time_zone(spark, tz_name: str):
 # Unit tests
 
 
-# 1. Both source schemas produce the same Bronze contract.
+# 1. Every delivered schema becomes the same Bronze schema.
 
 
-@pytest.mark.parametrize("style", ["january", "standard"])
-def test_normalization_yields_the_bronze_contract(spark, test_env, style):
-    month = "2023-01" if style == "january" else "2023-02"
-    path = test_env.source(
-        month,
-        [
-            trip(f"{month}-05 10:00:00", 10.0, passengers=2, ratecode=1, airport_fee=1.25),
-            trip(f"{month}-06 11:00:00", 7.0, passengers=None, ratecode=None),
-        ],
-        style=style,
-    )
-    source = spark.read.parquet(str(path)).drop("trip_distance")
-    file_name = f"yellow_tripdata_{month}.parquet"
-
-    bronze = normalize_stream(source, file_name, NO_HASH)
-    assert bronze.dtypes == spark.createDataFrame([], bronze_schema_ddl()).dtypes
-    columns = ("passenger_count", "RatecodeID", "airport_fee", "trip_distance", "source_file", "sha256")
-    rows = bronze.orderBy("tpep_pickup_datetime").select(*columns).collect()
-    assert [tuple(r) for r in rows] == [
-        (2.0, 1.0, 1.25, None, file_name, NO_HASH),  # The source has no trip_distance.
-        (None, None, 0.0, None, file_name, NO_HASH),
-    ]
+def read(spark, source: Path, rescued: str | None = None):
+    """Store a file as staging does and read it with the schema of its contract."""
+    stored = source.parent / f"sha256_{VERSION}" / source.name
+    stored.parent.mkdir(exist_ok=True)
+    stored.write_bytes(source.read_bytes())
+    contract = contract_for(source.name)
+    files = spark.read.schema(contract.ddl).parquet(str(stored))
+    return normalize(files.withColumn(RESCUED_COLUMN, F.lit(rescued).cast("string")), contract)
 
 
-def test_sdp_rejects_inexact_integer_and_rescued_data(spark, test_env):
-    inexact = test_env.source("2023-02", [trip("2023-02-05 10:00:00", 1.0, passengers=2**53 + 1)])
-    with pytest.raises(Exception, match="passenger_count without an exact"):
-        normalize_stream(spark.read.parquet(str(inexact)), FEB, NO_HASH).collect()
-
-    # Auto Loader adds the rescued data column.
-    source = spark.read.parquet(str(test_env.source("2023-03", [trip("2023-03-05 10:00:00", 1.0)])))
-    empty = source.withColumn(RESCUED_COLUMN, F.lit(None).cast("string"))
-    assert normalize_stream(empty, MAR, NO_HASH).count() == 1
-    rescued = source.withColumn(RESCUED_COLUMN, F.lit('{"new_column": 1}'))
-    with pytest.raises(Exception, match="data outside the inferred schema"):
-        normalize_stream(rescued, MAR, NO_HASH).collect()
-
-
-# 2. Silver rejects fractional counts and keeps every other value.
-
-
-def test_sdp_silver_rejects_fractional_values(spark, test_env):
-    cfg = test_env.config("2023-01-01", "2023-02-01")
-    path = test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5)], style="january")
-    bronze = normalize_stream(spark.read.parquet(str(path)), JAN, NO_HASH)
-    with pytest.raises(Exception, match="passenger_count: non-integer value"):
-        build_silver(bronze, [(JAN, NO_HASH)], cfg).collect()
-
-
-@pytest.mark.parametrize("style", ["january", "standard"])
-def test_every_source_value_reaches_silver(spark, test_env, style):
+@pytest.mark.parametrize("contract", CONTRACTS, ids=lambda contract: contract.first_month)
+def test_every_source_value_reaches_bronze_and_silver(spark, test_env, contract):
     """The publication checks read only total_amount and pickup time. They miss a change in other columns."""
-    month = "2023-01" if style == "january" else "2023-02"
-    cfg = test_env.config("2023-01-01", "2023-03-01")
-    times = {
-        "tpep_pickup_datetime": datetime(2023, 1, 5, 10),
-        "tpep_dropoff_datetime": datetime(2023, 1, 5, 11),
-    }
+    month = contract.first_month
+    day = datetime.fromisoformat(f"{month}-05 10:00:00")
+    times = {"tpep_pickup_datetime": day, "tpep_dropoff_datetime": day.replace(hour=11)}
     # A different number in each column exposes a swap. Negative tenths expose a lost sign, cents or precision.
     full = {
-        "airport_fee" if name == "Airport_fee" else name: -number - 0.1 if str(dtype) == "double" else number
-        for number, (name, dtype) in enumerate(SOURCE_SCHEMAS[style], 1)
+        "airport_fee" if name == "Airport_fee" else name: -number - 0.1 if str(kind) == "double" else number
+        for number, (name, kind) in enumerate(SOURCE_SCHEMAS[month], 1)
     }
     full |= times | {"passenger_count": 4, "RatecodeID": 6, "store_and_fwd_flag": "Y"}
+    if "request_source" in full:
+        full["request_source"] = "HV0003"
     empty = dict.fromkeys(full) | times
-    path = test_env.source(month, [full, empty], style=style)
-    bronze = normalize_stream(spark.read.parquet(str(path)), path.name, NO_HASH)
-    for layer in (bronze, build_silver(bronze, [(path.name, NO_HASH)], cfg)):
+    path = test_env.source(month, [full, empty])
+    bronze = read(spark, path)
+    assert bronze.dtypes == spark.createDataFrame([], bronze_schema_ddl()).dtypes
+    approvals = spark.createDataFrame([(path.name, VERSION, 2, month)], APPROVALS_DDL)
+    for layer in (bronze, build_silver(bronze, approvals)):
         rows = layer.orderBy(F.desc("VendorID")).collect()
         assert [{name: row[name] for name in full} for row in rows] == [full, empty]
+        assert {(row["source_file"], row["sha256"]) for row in rows} == {(path.name, VERSION)}
+
+
+def test_bronze_rejects_an_inexact_integer_and_rescued_data(spark, test_env):
+    inexact = test_env.source("2023-02", [trip("2023-02-05 10:00:00", 1.0, passengers=2**53 + 1)])
+    with pytest.raises(Exception, match="2023-02.parquet: passenger_count without an exact"):
+        read(spark, inexact).collect()
+
+    # Auto Loader adds the rescued data column. It is NULL when everything fits the contract.
+    march = test_env.source("2023-03", [trip("2023-03-05 10:00:00", 1.0)])
+    assert read(spark, march).count() == 1
+    with pytest.raises(Exception, match="2023-03.parquet: data outside the contract"):
+        read(spark, march, rescued='{"new_column": 1}').collect()
+
+
+# 2. Silver rejects fractional counts.
+
+
+def test_silver_rejects_fractional_values(spark, test_env):
+    bronze = read(spark, test_env.source("2023-01", [trip("2023-01-10 08:00:00", 10.0, passengers=1.5)]))
+    approvals = spark.createDataFrame([(JAN, VERSION, 1, "2023-01")], APPROVALS_DDL)
+    with pytest.raises(Exception, match="passenger_count: non-integer value"):
+        build_silver(bronze, approvals).collect()
 
 
 # 3. Per-batch checks
@@ -146,41 +119,31 @@ def test_every_source_value_reaches_silver(spark, test_env, style):
 BATCH_SCHEMA = (
     "source_file STRING, sha256 STRING, VendorID BIGINT, passenger_count BIGINT, total_amount DOUBLE, "
     "tpep_pickup_datetime TIMESTAMP_NTZ, tpep_dropoff_datetime TIMESTAMP_NTZ, ingested_at TIMESTAMP, "
-    "payment_type BIGINT"
+    "payment_type BIGINT, PULocationID BIGINT, DOLocationID BIGINT, trip_distance DOUBLE, request_source STRING, "
+    "pickup_month STRING"
 )
 H1, H2, H3 = "1" * 64, "2" * 64, "3" * 64
 LOAD_TIME, SECOND_LOAD_TIME = datetime(2024, 1, 1, 12, 0), datetime(2024, 1, 2, 12, 0)
-WINDOW = Config(
-    manifest="",
-    landing="",
-    bronze="",
-    silver="",
-    gold="",
-    gold_monthly="",
-    publications="",
-    rejections="",
-    start=date(2023, 1, 1),
-    end=date(2023, 3, 1),
-)
 
 
 def _row(file_name, sha, pickup, total, load_time=LOAD_TIME, passengers=1, payment=1):
     p = datetime.fromisoformat(pickup)
-    return (file_name, sha, 1, passengers, total, p, p, load_time, payment)
+    return (file_name, sha, 1, passengers, total, p, p, load_time, payment, 1, 2, 1.5, None, pickup[:7])
 
 
 BRONZE = [
     _row(JAN, H1, "2023-01-05 10:00:00", 10.0),
     _row(JAN, H1, "2023-01-06 11:00:00", 7.0),
-    _row(JAN, H1, "2022-12-31 23:00:00", 100.0),  # Outside the window
+    _row(JAN, H1, "2022-12-31 23:00:00", 100.0),  # Before the first published month
     _row(FEB, H2, "2023-02-05 10:00:00", 5.0),
 ]
-EXPECTED = [ExpectedBatch(JAN, H1, f"/l/{JAN}", 3), ExpectedBatch(FEB, H2, f"/l/{FEB}", 1)]
-NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1)  # Missing pickup
+APPROVED = [(JAN, H1, 3, "2023-01"), (FEB, H2, 1, "2023-02")]
+# Silver claims that this trip without a pickup belongs to January.
+NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1, 1, 2, 1.5, None, "2023-01")
 
 
 def _window(rows):
-    return [row for row in rows if date(2023, 1, 1) <= row[5].date() < date(2023, 3, 1)]
+    return [row for row in rows if row[5].strftime("%Y-%m") in ("2023-01", "2023-02")]
 
 
 def _replace(rows, original_amount, new_amount):
@@ -188,30 +151,17 @@ def _replace(rows, original_amount, new_amount):
 
 
 VALIDATION_CASES = {
-    "all_valid": (BRONZE, _window(BRONZE), EXPECTED, {}),
+    "all_valid": (BRONZE, _window(BRONZE), APPROVED, {}),
     "missing_batch": (
         BRONZE[:3],
         _window(BRONZE[:3]),
-        [EXPECTED[0], ExpectedBatch(FEB, H2, f"/l/{FEB}", None)],
+        APPROVED,
         {(FEB, H2): ["batch_in_bronze", "one_load_per_batch", "bronze_matches_parquet"]},
-    ),
-    "no_approved_version": (
-        BRONZE,
-        _window(BRONZE[:3]),
-        [EXPECTED[0], ExpectedBatch(FEB, None, None, None)],
-        {
-            (FEB, None): [
-                "version_approved_in_manifest",
-                "batch_in_bronze",
-                "one_load_per_batch",
-                "bronze_matches_parquet",
-            ]
-        },
     ),
     "silver_with_unapproved_version": (
         BRONZE + [_row(FEB, H3, "2023-02-05 10:00:00", 6.0)],
         _window(BRONZE),
-        [EXPECTED[0], ExpectedBatch(FEB, H3, f"/l/{FEB}", 1)],
+        [APPROVED[0], (FEB, H3, 1, "2023-02")],
         {
             (FEB, H3): ["bronze_silver_count", "bronze_silver_sum"],
             (FEB, H2): ["version_approved_in_manifest", "bronze_matches_parquet"],
@@ -220,45 +170,45 @@ VALIDATION_CASES = {
     "two_loads": (
         BRONZE + [_row(FEB, H2, "2023-02-05 10:00:00", 5.0, SECOND_LOAD_TIME)],
         _window(BRONZE + [_row(FEB, H2, "2023-02-05 10:00:00", 5.0, SECOND_LOAD_TIME)]),
-        EXPECTED,
+        APPROVED,
         {(FEB, H2): ["one_load_per_batch", "bronze_matches_parquet"]},
     ),
     "only_sum_differs": (
         BRONZE,
         _replace(_window(BRONZE), 7.0, 8.0),
-        EXPECTED,
+        APPROVED,
         {(JAN, H1): ["bronze_silver_sum"]},
     ),
     "count_differs": (
         BRONZE,
         [row for row in _window(BRONZE) if row[4] != 7.0],
-        EXPECTED,
+        APPROVED,
         {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum"]},
     ),
     # An extra row changes the count.
     "silver_without_window_filter": (
         BRONZE,
         BRONZE,
-        EXPECTED,
+        APPROVED,
         {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum", "silver_in_window"]},
     ),
     "silver_with_null_pickup": (
         BRONZE + [NO_PICKUP],
         _window(BRONZE) + [NO_PICKUP],
-        [ExpectedBatch(JAN, H1, f"/l/{JAN}", 4), EXPECTED[1]],
+        [(JAN, H1, 4, "2023-01"), APPROVED[1]],
         {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum", "silver_in_window"]},
     ),
     # January retains the same number of rows.
     "silver_same_sum_date_outside": (
         BRONZE,
         [BRONZE[0], _row(JAN, H1, "1999-12-31 10:00:00", 7.0), BRONZE[3]],
-        EXPECTED,
+        APPROVED,
         {(JAN, H1): ["silver_in_window"]},
     ),
     "silver_same_sum_null_date": (
         BRONZE,
         [BRONZE[0], NO_PICKUP, BRONZE[3]],
-        EXPECTED,
+        APPROVED,
         {(JAN, H1): ["silver_in_window"]},
     ),
 }
@@ -266,10 +216,10 @@ VALIDATION_CASES = {
 
 @pytest.mark.parametrize("case", list(VALIDATION_CASES))
 def test_batch_validation_and_gold_gate(spark, case):
-    bronze, silver, expected, failed = VALIDATION_CASES[case]
+    bronze, silver, approved, failed = VALIDATION_CASES[case]
     bronze_df = spark.createDataFrame(bronze, BATCH_SCHEMA)
     silver_df = spark.createDataFrame(silver, BATCH_SCHEMA)
-    validation = validate_batches(bronze_df, silver_df, expected_batches_df(spark, expected), WINDOW)
+    validation = validate_batches(bronze_df, silver_df, spark.createDataFrame(approved, APPROVALS_DDL))
     assert "silver_window_rows" not in validation.columns
 
     reasons = {(r["source_file"], r["sha256"]): list(r["reasons"]) for r in validation.collect()}
@@ -280,9 +230,9 @@ def test_batch_validation_and_gold_gate(spark, case):
     monthly = build_monthly_trips(silver_df, publication_gate(validation))
     if not failed:
         assert gold.count() == len(silver)
-        assert gold.dtypes == GOLD_CONTRACT
+        assert dict(gold.dtypes) == GOLD_CONTRACT
         assert sum(row["trips"] for row in monthly.collect()) == len(silver)
-        assert monthly.dtypes == MONTHLY_CONTRACT
+        assert dict(monthly.dtypes) == MONTHLY_CONTRACT
         return
     for table in (gold, monthly):
         with pytest.raises(Exception, match="blocked by validation") as error:
@@ -295,35 +245,30 @@ def test_batch_validation_and_gold_gate(spark, case):
 def test_gold_gate_fails_even_with_empty_silver(spark, build):
     """The publication gate must run even if the optimizer detects an empty Silver."""
     empty = spark.createDataFrame([], BATCH_SCHEMA)
-    missing = [ExpectedBatch(JAN, H1, f"/l/{JAN}", None)]
-    validation = validate_batches(empty, empty, expected_batches_df(spark, missing), WINDOW)
-    gold = build(empty, publication_gate(validation))
-    with pytest.raises(Exception, match="blocked by validation"):
-        gold.collect()
-    with pytest.raises(Exception, match="blocked by validation"):
-        gold.count()
-
-    # No expected batches
-    none_found = validate_batches(empty, empty, expected_batches_df(spark, []), WINDOW)
-    with pytest.raises(Exception, match="blocked by validation"):
-        build(empty, publication_gate(none_found)).collect()
+    for approved in (APPROVED, []):  # A missing file, and then no approval at all
+        validation = validate_batches(empty, empty, spark.createDataFrame(approved, APPROVALS_DDL))
+        gold = build(empty, publication_gate(validation))
+        with pytest.raises(Exception, match="blocked by validation"):
+            gold.collect()
+        with pytest.raises(Exception, match="blocked by validation"):
+            gold.count()
 
 
-def test_monthly_trips_separate_app_requests_and_count_unusable_passenger_counts(spark):
+def test_monthly_trips_separate_fares_and_count_passengers_above_zero(spark):
     silver = [
         _row(JAN, H1, "2023-01-31 23:59:59", 0.1, passengers=None, payment=0),
         _row(FEB, H2, "2023-01-31 23:59:59", 0.2, passengers=None, payment=0),  # Late delivery
-        _row(JAN, H1, "2023-01-05 10:00:00", 10.0),
-        _row(JAN, H1, "2023-01-05 10:00:00", 10.0),  # An identical trip is still a trip.
+        _row(JAN, H1, "2023-01-05 10:00:00", 10.0, passengers=2),
+        _row(JAN, H1, "2023-01-05 10:00:00", 10.0, passengers=2),  # An identical trip is still a trip.
         _row(JAN, H1, "2023-01-06 10:00:00", -2.5, passengers=0),
         _row(FEB, H2, "2023-02-01 00:00:00", None, payment=None),  # Without a payment code or a charge
     ]
     released = spark.createDataFrame([(True,)], "released BOOLEAN")
     monthly = build_monthly_trips(spark.createDataFrame(silver, BATCH_SCHEMA), released)
     assert sorted(tuple(row) for row in monthly.collect()) == [
-        ("2023-01", "flex_fare", 2, Decimal("0.3"), 2),  # DOUBLE would add up to 0.30000000000000004.
-        ("2023-01", "other", 3, Decimal("17.5"), 1),
-        ("2023-02", "other", 1, None, 0),
+        ("2023-01", "flex_fare", 2, Decimal("0.3"), 0, 0, 1),  # DOUBLE would give 0.30000000000000004.
+        ("2023-01", "other", 3, Decimal("17.5"), 2, 4, 0),
+        ("2023-02", "other", 1, None, 1, 1, 0),
     ]
 
 
@@ -332,14 +277,13 @@ def test_monthly_trips_separate_app_requests_and_count_unusable_passenger_counts
 
 def test_sdp_stages_only_approved_versions(spark, test_env):
     cfg = test_env.config("2023-01-01", "2023-04-01")
-    jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", 10.0)], style="january")
+    jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", 10.0)])
     feb = test_env.source("2023-02", [trip("2023-02-05 10:00:00", 5.0)])
     mar = test_env.source("2023-03", [trip("2023-03-05 10:00:00", 3.0)])
     test_env.write_manifest({"2023-01": jan, "2023-03": mar}, pending={"2023-02": feb})
     approved_jan_hash = _sha(jan)
-    test_env.source("2023-01", [trip("2023-01-05 10:00:00", 12.0)], style="january")  # Changed at the source
+    test_env.source("2023-01", [trip("2023-01-05 10:00:00", 12.0)])  # Changed at the source
     received_jan_hash = _sha(jan)
-    march_hash = _sha(mar)
     mar.unlink()  # Source unavailable
 
     with pytest.raises(PublicationBlocked) as error:
@@ -350,8 +294,7 @@ def test_sdp_stages_only_approved_versions(spark, test_env):
     assert any(m.startswith(f"{MAR}: missing batch: unavailable at the source") for m in reasons)
     assert len(reasons) == 3
 
-    for file_name, sha in ((JAN, received_jan_hash), (JAN, approved_jan_hash), (FEB, _sha(feb))):
-        assert not os.path.exists(os.path.dirname(version_path(cfg.landing, file_name, sha)))
+    assert staged(cfg) == []
     rejections = sorted(
         (r["file_name"], r["manifest_status"], r["expected_sha256"], r["received_sha256"])
         for r in spark.table(cfg.rejections).collect()
@@ -362,29 +305,20 @@ def test_sdp_stages_only_approved_versions(spark, test_env):
     ]
     assert not spark.catalog.tableExists(cfg.bronze)
 
-    # Missing files cannot create new flows.
-    batches = expected_batches(cfg, load_manifest(cfg.manifest))
-    assert [(row.file_name, row.sha256, row.parquet_rows) for row in batches] == [
-        (JAN, approved_jan_hash, None),
-        (FEB, None, None),
-        (MAR, march_hash, None),
-    ]
-    assert staged_versions(cfg) == []
-
 
 def test_sdp_records_rejection_when_another_file_fails(spark, test_env, truncate_download):
     """Keep a rejection from an earlier file if a later download fails."""
     cfg = test_env.config("2023-01-01", "2023-03-01")
-    jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", 10.0)], style="january")
+    jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", 10.0)])
     feb = test_env.source("2023-02", [trip("2023-02-05 10:00:00", 5.0)])
     test_env.write_manifest({"2023-01": jan, "2023-02": feb})
     stage_approved_files(spark, cfg)
     old_hash, feb_hash = _sha(jan), _sha(feb)
-    staged = [(row.file_name, row.sha256) for row in staged_versions(cfg)]
-    assert staged == [(JAN, old_hash), (FEB, feb_hash)]
+    before = staged(cfg)
+    assert before == [(JAN, old_hash), (FEB, feb_hash)]
 
     # January differs from the approved file.
-    test_env.source("2023-01", [trip("2023-01-05 10:00:00", 12.0)], style="january")
+    test_env.source("2023-01", [trip("2023-01-05 10:00:00", 12.0)])
     new_hash = _sha(jan)
     truncate_download(feb)
     with pytest.raises(OSError, match="Incomplete download"):
@@ -396,8 +330,7 @@ def test_sdp_records_rejection_when_another_file_fails(spark, test_env, truncate
     ]
     assert rejections == [(JAN, "approved", old_hash, new_hash)]
     # Only previously staged versions remain.
-    assert [(row.file_name, row.sha256) for row in staged_versions(cfg)] == staged
-    assert not os.path.exists(os.path.dirname(version_path(cfg.landing, JAN, new_hash)))
+    assert staged(cfg) == before
     assert os.listdir(os.path.join(cfg.landing, "_tmp")) == []  # No temporary files left
 
 
@@ -411,6 +344,7 @@ class PipelineUpdate:
     id: str
     state: str
     flows: dict[str, str]  # Latest status for each flow
+    techniques: dict[str, str]  # How Databricks refreshed each view, for example NO_OP
     errors: list[str]
     seconds: float
 
@@ -433,17 +367,18 @@ class ScenarioPipeline:
         self.schema = f"{spec.catalog}.{spec.schema}"
         self.events = f"{spec.event_log.catalog}.{spec.event_log.schema}.{spec.event_log.name}"
 
-    def configure(self, test_env, start: str, end: str) -> Config:
+    def configure(self, test_env, **window: str) -> Config:
         """Write the test pipeline settings for the current test environment.
 
-        The pipeline owns its tables. The test only removes its separate rejection table."""
-        rejections = f"{test_env.schema}.t{test_env.suffix}_sdp_rejections"
-        test_env.created_tables.append(rejections)
+        The pipeline owns its tables. The test only removes the ones that staging writes."""
+        approvals, rejections = (f"{test_env.schema}.t{test_env.suffix}_sdp_{t}" for t in ("approvals", "rejections"))
+        test_env.created_tables += [approvals, rejections]
         data = {
             "manifest": str(test_env.manifest),
             "landing": str(test_env.base / "landing_sdp"),
-            "window": {"start": start, "end": end},
+            "window": window,
             "tables": {
+                "approvals": approvals,
                 "bronze": f"{self.schema}.t{test_env.suffix}_sdp_bronze",
                 "silver": f"{self.schema}.t{test_env.suffix}_sdp_silver",
                 "gold": f"{self.schema}.t{test_env.suffix}_sdp_gold",
@@ -468,13 +403,13 @@ class ScenarioPipeline:
                 raise TimeoutError(f"update {update_id} exceeded {timeout_s} s")
             time.sleep(10)
         seconds = time.time() - start
-        flows, errors = self._events(update_id)
-        print(f"update {update_id}: {state} in {seconds:.0f} s; flows {flows}")
+        flows, techniques, errors = self._events(update_id)
+        print(f"{state} in {seconds:.0f} s; flows {flows}; techniques {techniques}")
         for e in errors:
             print("   error:", e[:500])
-        return PipelineUpdate(update_id, state, flows, errors, seconds)
+        return PipelineUpdate(update_id, state, flows, techniques, errors, seconds)
 
-    def _events(self, update_id: str) -> tuple[dict[str, str], list[str]]:
+    def _events(self, update_id: str) -> tuple[dict[str, str], dict[str, str], list[str]]:
         filter_expr = f"origin.update_id = '{update_id}'"
         deadline = time.time() + 180
         while time.time() < deadline:  # Events can arrive after the final update status.
@@ -492,6 +427,11 @@ class ScenarioPipeline:
             "ORDER BY timestamp"
         ).collect():
             flows[_short_name(r["flow_name"])] = r["status"]
+        planned = self.spark.sql(
+            f"SELECT origin.flow_name AS flow_name, regexp_extract(message, 'executed as ([A-Z_]+)', 1) AS technique "
+            f"FROM {self.events} WHERE {filter_expr} AND event_type = 'planning_information' ORDER BY timestamp"
+        ).collect()
+        techniques = {_short_name(r["flow_name"]): r["technique"] for r in planned}
         errors = [
             f"{_short_name(r['flow_name'])}: {r['message']} {r['error_text']}"
             for r in self.spark.sql(
@@ -499,7 +439,7 @@ class ScenarioPipeline:
                 f"WHERE {filter_expr} AND level = 'ERROR' ORDER BY timestamp"
             ).collect()
         ]
-        return flows, errors
+        return flows, techniques, errors
 
 
 @pytest.fixture(scope="module")
@@ -509,162 +449,88 @@ def sdp_pipeline(spark):
     return ScenarioPipeline(spark, TEST_PIPELINE_ID)
 
 
-# 5. Process and replay five small input months.
+def _approve(spark, cfg) -> int:
+    """Stage the files of the manifest and publish their versions, as the first task of the job does."""
+    return publish_approvals(spark, cfg, stage_approved_files(spark, cfg))
 
 
-def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
-    sources = {
-        "2023-01": test_env.source(
-            "2023-01",
-            [
-                trip("2023-01-01 00:00:00", 1.0, airport_fee=1.25),  # Inclusive start
-                trip("2022-12-31 23:59:59", 100.0, airport_fee=1.25),  # Before the start
-                trip("2023-01-15 12:00:00", 2.0, passengers=1.0, ratecode=99.0),
-                trip("2023-01-03 10:00:00", 10.0),
-                trip("2023-01-03 10:00:00", 10.0),  # Duplicate retained
-            ],
-            style="january",
-        ),
-        "2023-02": test_env.source(
-            "2023-02",
-            [
-                trip("2023-02-15 12:00:00", 3.0, airport_fee=2.5),
-                trip("2023-01-31 23:50:00", 3.0),  # January pickup in the February file
-            ],
-        ),
-        "2023-03": test_env.source(
-            "2023-03",
-            [
-                trip("2023-03-12 02:30:00", 2.0),  # Nonexistent local time
-                trip("2023-03-31 23:59:59", 3.0),
-            ],
-        ),
-        "2023-04": test_env.source(
-            "2023-04",
-            [
-                trip("2023-04-10 10:00:00", 40.0),
-                trip("2023-03-31 23:00:00", 10.0),  # March pickup in the April file
-                trip("2023-04-04 10:00:00", -2.5),  # Keep the negative amount.
-            ],
-        ),
-        "2023-05": test_env.source(
-            "2023-05",
-            [
-                trip("2023-05-01 08:10:00", 1.0, passengers=2),
-                trip("2023-05-01 08:40:00", 2.0, passengers=0),
-                trip("2023-05-02 08:05:00", 3.0, passengers=None) | {"payment_type": 0},  # Flex Fare
-                trip("2023-05-03 08:30:00", 4.0, passengers=4),
-                trip("2023-05-04 08:50:00", 0.0, passengers=8),  # Include counts above six.
-                trip("2023-05-03 17:00:00", 5.0, passengers=1),
-                trip("2023-05-31 23:59:59", 6.0, airport_fee=3.5),  # Last included second
-                trip("2023-06-01 00:00:00", 200.0, airport_fee=3.5),  # Exclusive end
-            ],
-        ),
-    }
+# 5. Load all 43 files of four schemas, replay them and add a month.
+
+
+def test_sdp_end_to_end_replay_and_new_month(spark, test_env, sdp_pipeline):
+    months = [f"{year}-{number:02d}" for year in range(2023, 2027) for number in range(1, 13)][:42]
+    rows = {month: [trip(f"{month}-10 10:00:00", 10.0)] for month in months}
+    rows["2022-12"] = [
+        trip("2023-01-01 00:00:00", 1.0),  # The December file holds the first second of the window.
+        trip("2022-12-31 23:59:59", 100.0),
+    ]
+    rows["2023-01"] += [
+        trip("2023-01-03 10:00:00", 2.0, passengers=3.0, ratecode=99.0, airport_fee=1.25),
+        trip("2023-01-03 10:00:00", 2.0, passengers=3.0, ratecode=99.0, airport_fee=1.25),  # Duplicate retained
+    ]
+    rows["2023-03"] += [trip("2023-03-12 02:30:00", 2.0)]  # Nonexistent local time
+    rows["2023-04"] += [trip("2023-03-31 23:59:59", 3.0), trip("2023-04-04 10:00:00", -2.5)]
+    rows["2025-01"] += [trip("2025-01-31 23:59:59", 1.0) | {"cbd_congestion_fee": 0.75}]
+    app = {"payment_type": 0, "passenger_count": None, "request_source": "HV0003"}
+    rows["2026-06"] += [trip("2026-06-30 23:59:59", 4.0) | app, trip("2026-07-01 00:00:00", 200.0)]
+    sources = {month: test_env.source(month, content) for month, content in sorted(rows.items())}
+
+    # Start without June 2026, the first file of the fourth schema.
+    june = sources.pop("2026-06")
     test_env.write_manifest(sources)
-    cfg = sdp_pipeline.configure(test_env, "2023-01-01", "2023-06-01")
-
-    assert len(stage_approved_files(spark, cfg)) == 5
+    cfg = sdp_pipeline.configure(test_env, start="2023-01-01", end="2026-06-01", first_delivery="2022-12-01")
+    assert _approve(spark, cfg) == 42
     u1 = sdp_pipeline.refresh()
     assert u1.state == "COMPLETED", u1.errors
-    for table in (cfg.gold, cfg.gold_monthly):
-        assert u1.flows.get(_short_name(table)) == "COMPLETED", u1.flows
-    assert sorted(s for f, s in u1.flows.items() if f.startswith("bronze_2023_")) == ["COMPLETED"] * 5
+    # One stream per schema, not per file.
+    streams = {name: status for name, status in u1.flows.items() if name.startswith("bronze_from_")}
+    assert len(streams) == len(CONTRACTS) and set(streams.values()) == {"COMPLETED"}
 
     bronze, silver, gold = (spark.table(t) for t in (cfg.bronze, cfg.silver, cfg.gold))
-    assert bronze.count() == 20
-    loads = {
-        (r[0], r[1]): r[2]
-        for r in bronze.groupBy("source_file", "sha256").agg(F.countDistinct("ingested_at")).collect()
+    assert bronze.count() == 41 + 2 + 2 + 1 + 2 + 1
+    loads = bronze.groupBy("source_file", "sha256").agg(F.countDistinct("ingested_at").alias("loads")).collect()
+    assert {(row["source_file"], row["sha256"]) for row in loads} == {
+        (path.name, _sha(path)) for path in sources.values()
     }
-    assert loads == {
-        (filename, _sha(path)): 1
-        for filename, path in ((f"yellow_tripdata_{m}.parquet", c) for m, c in sources.items())
-    }
-    assert gold.count() == 18
-    assert gold.dtypes == GOLD_CONTRACT
-    assert monthly_totals(gold, cfg) == {
-        "2023-01": Decimal("26"),
-        "2023-02": Decimal("3"),
-        "2023-03": Decimal("15"),
-        "2023-04": Decimal("37.5"),
-        "2023-05": Decimal("21"),
-    }
-    assert monthly_average(gold, cfg) == Decimal("20.5")
-    monthly = spark.table(cfg.gold_monthly)
-    assert monthly.dtypes == MONTHLY_CONTRACT
-    assert sorted(tuple(row) for row in monthly.collect()) == [
-        ("2023-01", "other", 5, Decimal("26"), 0),
-        ("2023-02", "other", 1, Decimal("3"), 0),
-        ("2023-03", "other", 3, Decimal("15"), 0),
-        ("2023-04", "other", 2, Decimal("37.5"), 0),
-        ("2023-05", "flex_fare", 1, Decimal("3"), 1),
-        ("2023-05", "other", 6, Decimal("18"), 1),
-    ]
-    per_hour = [r.asDict() for r in passengers_by_hour(gold, date(2023, 5, 1), date(2023, 6, 1)).collect()]
-    assert per_hour == [
-        {
-            "pickup_hour": 8,
-            "trips": 5,
-            "nulls": 1,
-            "zeros": 1,
-            "eligible": 3,
-            "avg_passengers": pytest.approx((2 + 4 + 8) / 3),
-            "recorded_passengers_per_day": pytest.approx(14 / 31),
-            "coverage": pytest.approx(0.6),
-        },
-        {
-            "pickup_hour": 17,
-            "trips": 1,
-            "nulls": 0,
-            "zeros": 0,
-            "eligible": 1,
-            "avg_passengers": 1.0,
-            "recorded_passengers_per_day": pytest.approx(1 / 31),
-            "coverage": 1.0,
-        },
-        {
-            "pickup_hour": 23,
-            "trips": 1,
-            "nulls": 0,
-            "zeros": 0,
-            "eligible": 1,
-            "avg_passengers": 1.0,
-            "recorded_passengers_per_day": pytest.approx(1 / 31),
-            "coverage": 1.0,
-        },
-    ]
-    assert silver.where(f"source_file = '{APR}' AND month(tpep_pickup_datetime) = 3").count() == 1
-    assert silver.where(f"source_file = '{FEB}' AND month(tpep_pickup_datetime) = 1").count() == 1
-    silver_types = dict(silver.dtypes)
-    for column in (
-        "VendorID",
-        "passenger_count",
-        "RatecodeID",
-        "PULocationID",
-        "DOLocationID",
-        "payment_type",
-    ):
-        assert silver_types[column] == "bigint", column
-    assert sorted(r[0] for r in silver.select("RatecodeID").distinct().collect()) == [1, 99]
+    assert {row["loads"] for row in loads} == {1}
+    assert gold.count() == bronze.count() - 1 and dict(gold.dtypes) == GOLD_CONTRACT
+    monthly = {row["pickup_month"]: tuple(row)[2:] for row in spark.table(cfg.gold_monthly).collect()}
+    assert dict(spark.table(cfg.gold_monthly).dtypes) == MONTHLY_CONTRACT
+    assert list(sorted(monthly)) == months[:-1]
+    assert monthly["2023-01"] == (4, Decimal("15"), 4, 8, 1)
+    assert monthly["2023-03"] == (3, Decimal("15"), 3, 3, 1)
+    assert monthly["2023-04"] == (2, Decimal("7.5"), 2, 2, 0)
+    assert silver.where("cbd_congestion_fee IS NOT NULL").count() == 1
     with _time_zone(spark, "America/New_York"):
-        march = sorted(
-            (r[0], r[1])
-            for r in gold.where("month(tpep_pickup_datetime) = 3")
-            .selectExpr("CAST(tpep_pickup_datetime AS STRING)", "hour(tpep_pickup_datetime)")
-            .collect()
-        )
-        assert march == [("2023-03-12 02:30:00", 2), ("2023-03-31 23:00:00", 23), ("2023-03-31 23:59:59", 23)]
-    validation = spark.table(f"{sdp_pipeline.schema}.batch_validation")
-    assert validation.count() == 5 and validation.where("ok").count() == 5
+        march = gold.where("month(tpep_pickup_datetime) = 3 AND year(tpep_pickup_datetime) = 2023")
+        hours = march.selectExpr("CAST(tpep_pickup_datetime AS STRING) AS pickup").orderBy("pickup").collect()
+        assert [row["pickup"][5:16] for row in hours] == ["03-10 10:00", "03-12 02:30", "03-31 23:59"]
+    assert spark.table(f"{sdp_pipeline.schema}.batch_validation").where("ok").count() == 42
 
-    # Refresh the same inputs again.
-    before = {t: _rows(spark, t) for t in (cfg.bronze, cfg.silver, cfg.gold, cfg.gold_monthly)}
-    assert len(stage_approved_files(spark, cfg)) == 5
+    # The same files again. Nothing may be written, and no view may be computed again.
+    tables = (cfg.bronze, cfg.silver, cfg.gold, cfg.gold_monthly)
+    before = {table: _rows(spark, table) for table in tables}
+    assert _approve(spark, cfg) == 0
     u2 = sdp_pipeline.refresh()
     assert u2.state == "COMPLETED", u2.errors
-    for table, content in before.items():
-        assert _rows(spark, table) == content, table
+    assert {table: _rows(spark, table) for table in tables} == before
+    views = [_short_name(table) for table in (cfg.silver, cfg.gold, cfg.gold_monthly)]
+    assert {u2.techniques.get(view) for view in views} == {"NO_OP"}, u2.techniques
+
+    # June brings another schema, a Flex Fare trip and one trip of a month that is not published yet.
+    test_env.write_manifest(sources | {"2026-06": june})
+    cfg = sdp_pipeline.configure(test_env, start="2023-01-01", end="2026-07-01", first_delivery="2022-12-01")
+    assert _approve(spark, cfg) == 1
+    u3 = sdp_pipeline.refresh()
+    assert u3.state == "COMPLETED", u3.errors
+    assert spark.table(cfg.bronze).count() == len(before[cfg.bronze]) + 3
+    assert spark.table(cfg.gold).count() == len(before[cfg.gold]) + 2
+    june_rows = spark.table(cfg.gold_monthly).where("pickup_month = '2026-06'").collect()
+    assert sorted(tuple(row)[1:6] for row in june_rows) == [
+        ("flex_fare", 1, Decimal("4"), 0, 0),
+        ("other", 1, Decimal("10"), 1, 1),
+    ]
+    assert [row[0] for row in spark.table(cfg.gold).select("request_source").distinct().collect() if row[0]] == ["HV0003"]
 
     # Bronze cannot be reset.
     properties = {r["key"]: r["value"] for r in spark.sql(f"SHOW TBLPROPERTIES {cfg.bronze}").collect()}
@@ -672,92 +538,81 @@ def test_sdp_end_to_end_and_replay(spark, test_env, sdp_pipeline):
     with pytest.raises(Exception) as error:
         spark.sql(f"DELETE FROM {cfg.bronze}").collect()
     print("DELETE on the SDP Bronze refused:", str(error.value)[:300])
-    assert spark.table(cfg.bronze).count() == 20
 
 
-# 6. Corrections, missing batches and invalid types
+# 6. Correction, missing file, invalid value and rollback
 
 
-def test_sdp_correction_and_failures_preserve_last_good_gold(spark, test_env, sdp_pipeline):
-    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
-    apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 10.0)])
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    cfg = sdp_pipeline.configure(test_env, "2023-03-01", "2023-05-01")
-    gold_name, silver_name = _short_name(cfg.gold), _short_name(cfg.silver)
-    monthly_name = _short_name(cfg.gold_monthly)
-    stage_approved_files(spark, cfg)
+def test_sdp_correction_failures_and_rollback_preserve_gold(spark, test_env, sdp_pipeline):
+    jan = test_env.source("2023-01", [trip("2023-01-10 10:00:00", 30.0)])
+    feb = test_env.source("2023-02", [trip("2023-02-10 10:00:00", 40.0), trip("2023-01-31 23:00:00", 10.0)])
+    test_env.write_manifest({"2023-01": jan, "2023-02": feb})
+    first_manifest = test_env.manifest.read_text(encoding="utf-8")
+    cfg = sdp_pipeline.configure(test_env, start="2023-01-01", end="2023-03-01")
+    silver_name, gold_name, monthly_name = (_short_name(t) for t in (cfg.silver, cfg.gold, cfg.gold_monthly))
+
+    def totals() -> dict[str, Decimal]:
+        return {row["pickup_month"]: row["total_amount"] for row in spark.table(cfg.gold_monthly).collect()}
+
+    def published() -> tuple[list, list]:
+        return _rows(spark, cfg.gold), _rows(spark, cfg.gold_monthly)
+
+    def versions(table) -> list[str]:
+        february = spark.table(table).where(f"source_file = '{FEB}'")
+        return sorted(row[0] for row in february.select("sha256").distinct().collect())
+
+    assert _approve(spark, cfg) == 2
     u = sdp_pipeline.refresh()
     assert u.state == "COMPLETED", u.errors
-    assert spark.table(cfg.bronze).count() == 3
-    assert monthly_totals(spark.table(cfg.gold), cfg) == {"2023-03": Decimal("40"), "2023-04": Decimal("40")}
-    old_april_hash = _sha(apr)
+    assert totals() == {"2023-01": Decimal("40"), "2023-02": Decimal("40")}
+    first_publication, old_hash = published(), _sha(feb)
 
-    # The source corrects a March pickup in April.
-    # Fail staging until the new version is approved.
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-03-31 23:00:00", 12.0)])
-    new_april_hash = _sha(apr)
-    with pytest.raises(PublicationBlocked, match=f"{APR}: received hash {new_april_hash}.*differs"):
-        stage_approved_files(spark, cfg)
-    assert not os.path.exists(os.path.dirname(version_path(cfg.landing, APR, new_april_hash)))
-    assert [
-        (r["file_name"], r["expected_sha256"], r["received_sha256"])
-        for r in spark.table(cfg.rejections).collect()
-    ] == [(APR, old_april_hash, new_april_hash)]
+    # The source corrects a January pickup in the February file. Staging stops until someone approves it.
+    test_env.source("2023-02", [trip("2023-02-10 10:00:00", 40.0), trip("2023-01-31 23:00:00", 12.0)])
+    new_hash = _sha(feb)
+    with pytest.raises(PublicationBlocked, match=f"{FEB}: received hash {new_hash}.*differs"):
+        _approve(spark, cfg)
+    assert (FEB, new_hash) not in staged(cfg)
+    rejections = spark.table(cfg.rejections).select("file_name", "expected_sha256", "received_sha256").collect()
+    assert [tuple(row) for row in rejections] == [(FEB, old_hash, new_hash)]
 
-    # The approved correction affects March only.
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    approved_april_bytes = apr.read_bytes()
-    stage_approved_files(spark, cfg)
+    # The approved correction affects January only.
+    test_env.write_manifest({"2023-01": jan, "2023-02": feb})
+    assert _approve(spark, cfg) == 1
     u = sdp_pipeline.refresh()
     assert u.state == "COMPLETED", u.errors
-    assert monthly_totals(spark.table(cfg.gold), cfg) == {"2023-03": Decimal("42"), "2023-04": Decimal("40")}
-    assert monthly_average(spark.table(cfg.gold), cfg) == Decimal("41")
+    assert totals() == {"2023-01": Decimal("42"), "2023-02": Decimal("40")}
+    assert versions(cfg.bronze) == sorted([old_hash, new_hash]) and versions(cfg.silver) == [new_hash]
+    corrected_publication = published()
 
-    def versions(table):
-        april = spark.table(table).where(f"source_file = '{APR}'")
-        return sorted(row[0] for row in april.select("sha256").distinct().collect())
-
-    assert versions(cfg.bronze) == sorted([old_april_hash, new_april_hash])
-    assert versions(cfg.silver) == [new_april_hash]
-    published_gold = _rows(spark, cfg.gold)
-    published_monthly = _rows(spark, cfg.gold_monthly)
-
-    # Approve a new April version without staging the file.
-    # Trigger the pipeline directly to exercise the missing input guard.
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 99.0)])
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
+    # Approve a version that is not in Bronze. Silver loses the month, and Gold must not follow.
+    spark.sql(f"UPDATE {cfg.approvals} SET sha256 = '{'0' * 64}' WHERE source_file = '{FEB}'")
     u = sdp_pipeline.refresh()
     assert u.state == "FAILED"
-    assert u.flows.get(gold_name) == u.flows.get(monthly_name) == "FAILED", u.flows
     assert u.flows.get("batch_validation") == "FAILED", u.flows
+    assert u.flows.get(gold_name) == u.flows.get(monthly_name) == "FAILED", u.flows
     assert any("blocked by validation" in e and "batch_in_bronze" in e for e in u.errors), u.errors
-    assert _rows(spark, cfg.gold) == published_gold
-    assert _rows(spark, cfg.gold_monthly) == published_monthly
-    # Silver may change when the staging job is bypassed.
-    # Gold must still contain the previous publication.
-    assert u.flows.get(silver_name) == "COMPLETED", u.flows
-    assert sorted(
-        (r[0], r[1]) for r in spark.table(cfg.silver).groupBy("source_file").count().collect()
-    ) == [(MAR, 1)]
+    assert published() == corrected_publication
 
-    # A fractional passenger count must fail before the cast.
-
-    apr.write_bytes(approved_april_bytes)
-    test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0, passengers=1.5)], style="january")
-    test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    stage_approved_files(spark, cfg)
+    # A fractional passenger count must fail before the cast. Only the oldest schema can hold one.
+    january_bytes = jan.read_bytes()
+    test_env.source("2023-01", [trip("2023-01-10 10:00:00", 30.0, passengers=1.5)])
+    test_env.write_manifest({"2023-01": jan, "2023-02": feb})
+    assert _approve(spark, cfg) == 2
     u = sdp_pipeline.refresh()
     assert u.state == "FAILED"
     assert u.flows.get(silver_name) == "FAILED", u.flows
     assert u.flows.get(gold_name) != "COMPLETED", u.flows
     assert any("passenger_count: non-integer value" in e for e in u.errors), u.errors
-    assert _rows(spark, cfg.gold) == published_gold
-    assert _rows(spark, cfg.gold_monthly) == published_monthly
-    # Reapproving an existing April version must reuse the checkpoint.
-    # Three initial rows, two corrected April rows and one new March row.
-    # Eight rows would indicate duplicate ingestion.
+    assert published() == corrected_publication
+
+    # Roll both files back, although the source still serves the corrected February.
+    jan.write_bytes(january_bytes)
+    test_env.restore_manifest(first_manifest, retained=("2023-02",))
+    assert _approve(spark, cfg) == 2
+    u = sdp_pipeline.refresh()
+    assert u.state == "COMPLETED", u.errors
+    assert published() == first_publication
+    assert versions(cfg.silver) == [old_hash]
+    # Three first rows, two corrected February rows and one January row. Eight would be a second load.
     assert spark.table(cfg.bronze).count() == 6
-    assert (
-        spark.table(cfg.bronze).where(f"sha256 = '{new_april_hash}'").select("ingested_at").distinct().count()
-        == 1
-    )

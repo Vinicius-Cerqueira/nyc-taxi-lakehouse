@@ -1,16 +1,13 @@
 """Reconcile every approved file version before Gold is released.
 
-Compare Bronze with the Parquet row counts, then Silver with Bronze inside the pickup window."""
+Compare Bronze with the Parquet row counts, then Silver with Bronze inside the open months."""
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
-from pyspark.sql import types as T
 
-from sdp.config import Config
-from sdp.silver import pickup_window
-from sdp.versions import ExpectedBatch
+from sdp.silver import VERSION, open_months, pickup_month
 
 SUM_TYPE = "DECIMAL(38,6)"
 
@@ -26,40 +23,29 @@ RULES = {
     "silver_in_window": "coalesce(silver_window_rows, 0) = coalesce(silver_rows, 0)",
 }
 
-_EXPECTED_SCHEMA = T.StructType(
-    [
-        T.StructField("source_file", T.StringType()),
-        T.StructField("sha256", T.StringType()),
-        T.StructField("parquet_rows", T.LongType()),
-    ]
-)
 
-
-def expected_batches_df(spark: SparkSession, batches: list[ExpectedBatch]) -> DataFrame:
-    rows = [(batch.file_name, batch.sha256, batch.parquet_rows) for batch in batches]
-    return spark.createDataFrame(rows, _EXPECTED_SCHEMA)
-
-
-def validate_batches(bronze: DataFrame, silver: DataFrame, expected: DataFrame, cfg: Config) -> DataFrame:
-    """Reconcile expected versions, Bronze loads, Parquet counts and Silver totals.
+def validate_batches(bronze: DataFrame, silver: DataFrame, approvals: DataFrame) -> DataFrame:
+    """Reconcile approved versions, Bronze loads, Parquet counts and Silver totals.
 
     Keep unexpected Silver rows and missing inputs visible by joining on file and hash."""
-    in_window = pickup_window(cfg)
-    key = ["source_file", "sha256"]
-    bronze_stats = bronze.groupBy(*key).agg(
+    months = open_months(approvals).withColumnRenamed("pickup_month", "open_month")
+    in_window = F.col("open_month").isNotNull()
+    # Read the month from the pickup again. A wrong month stored in Silver must not approve itself.
+    bronze_rows = bronze.join(months, pickup_month() == F.col("open_month"), "left")
+    silver_rows = silver.join(months, pickup_month() == F.col("open_month"), "left")
+    bronze_stats = bronze_rows.groupBy(*VERSION).agg(
         F.count(F.lit(1)).alias("bronze_rows"),
         F.countDistinct("ingested_at").alias("loads"),
         F.sum(F.when(in_window, 1).otherwise(0)).cast("bigint").alias("bronze_window_rows"),
         F.sum(F.when(in_window, F.col("total_amount").cast(SUM_TYPE))).alias("bronze_window_sum"),
     )
-    silver_stats = silver.groupBy(*key).agg(
+    silver_stats = silver_rows.groupBy(*VERSION).agg(
         F.count(F.lit(1)).alias("silver_rows"),
         F.count(F.when(in_window, 1)).alias("silver_window_rows"),
         F.sum(F.col("total_amount").cast(SUM_TYPE)).alias("silver_sum"),
     )
-    expected_rows = expected.withColumn("approved", F.col("sha256").isNotNull())
-    # Missing approvals have a null hash and cannot match a loaded version.
-    batches = expected_rows.join(silver_stats, key, "full_outer").join(bronze_stats, key, "left")
+    approved = approvals.select(*VERSION, "parquet_rows", F.lit(True).alias("approved"))
+    batches = approved.join(silver_stats, VERSION, "full_outer").join(bronze_stats, VERSION, "left")
     reasons = F.filter(
         F.array(*[F.when(~F.expr(rule), F.lit(name)) for name, rule in RULES.items()]),
         lambda m: m.isNotNull(),
@@ -85,7 +71,7 @@ def publication_gate(validation: DataFrame) -> DataFrame:
     detail = F.concat_ws(
         " ",
         F.col("source_file"),
-        F.coalesce(F.col("sha256"), F.lit("(no approved version)")),
+        F.col("sha256"),
         F.concat_ws(",", F.col("reasons")),
     )
     failures = F.collect_list(F.when(~F.col("ok"), detail))

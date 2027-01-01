@@ -5,17 +5,32 @@ from __future__ import annotations
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from sdp.bronze import REQUIRED_COLUMNS
 from sdp.quality import SUM_TYPE
 from sdp.silver import SILVER_COLUMNS
 
-GOLD_COLUMNS = {name: SILVER_COLUMNS[name] for name in REQUIRED_COLUMNS}
+GOLD_COLUMNS = {
+    name: SILVER_COLUMNS[name]
+    for name in (
+        "VendorID",
+        "tpep_pickup_datetime",
+        "tpep_dropoff_datetime",
+        "PULocationID",
+        "DOLocationID",
+        "passenger_count",
+        "trip_distance",
+        "payment_type",
+        "request_source",
+        "total_amount",
+    )
+}
 MONTHLY_COLUMNS = {
     "pickup_month": "STRING",
-    "channel": "STRING",
+    "fare_type": "STRING",
     "trips": "BIGINT",
     "total_amount": SUM_TYPE,
-    "trips_without_passenger_count": "BIGINT",
+    "trips_with_passenger_count": "BIGINT",
+    "passengers": "BIGINT",
+    "trips_from_other_files": "BIGINT",
 }
 
 
@@ -31,22 +46,25 @@ def release(rows: DataFrame, columns: dict[str, str], released: DataFrame) -> Da
 
 
 def build_gold(silver: DataFrame, released: DataFrame) -> DataFrame:
-    """Project the five consumer columns, one row per trip."""
+    """Project the consumer columns, one row per trip."""
     return release(silver, GOLD_COLUMNS, released)
 
 
 def build_monthly_trips(silver: DataFrame, released: DataFrame) -> DataFrame:
-    """Count trips by pickup month and by how the passenger asked for them.
+    """Count trips by pickup month and type of fare.
 
-    payment_type 0 is Flex Fare, an upfront price requested in an app. A passenger count of zero is
-    as unusable as a missing one, so both lower the coverage of the occupancy metric."""
-    unusable = F.coalesce("passenger_count", F.lit(0)) == 0
+    payment_type 0 is Flex Fare, a price agreed before the trip. Most of those requests come from apps. A trip
+    without a passenger count still counts as a trip. Only the occupancy columns leave it out, and a count of
+    zero is as unusable as a missing one."""
+    counted = F.col("passenger_count") > 0
+    delivered_late_or_early = ~F.col("source_file").contains(F.col("pickup_month"))
     monthly = silver.groupBy(
-        F.date_format("tpep_pickup_datetime", "yyyy-MM").alias("pickup_month"),
-        F.when(F.col("payment_type") == 0, "flex_fare").otherwise("other").alias("channel"),
+        "pickup_month", F.when(F.col("payment_type") == 0, "flex_fare").otherwise("other").alias("fare_type")
     ).agg(
         F.count(F.lit(1)).alias("trips"),
         F.sum(F.col("total_amount").cast(SUM_TYPE)).alias("total_amount"),
-        F.count(F.when(unusable, 1)).alias("trips_without_passenger_count"),
+        F.count(F.when(counted, 1)).alias("trips_with_passenger_count"),
+        F.sum(F.when(counted, F.col("passenger_count")).otherwise(0)).alias("passengers"),
+        F.count(F.when(delivered_late_or_early, 1)).alias("trips_from_other_files"),
     )
     return release(monthly, MONTHLY_COLUMNS, released)
