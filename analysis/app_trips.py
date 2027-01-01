@@ -15,19 +15,31 @@ from urllib.request import Request, urlopen
 
 import duckdb
 
-from analysis.report import change, format_decimal, load_queries, markdown, percentage, round_half_up
+from analysis.report import (
+    change,
+    format_decimal,
+    load_queries,
+    markdown,
+    months_from_january,
+    percentage,
+    round_half_up,
+)
 from sdp.config import load_manifest
+from sdp.contracts import CONTRACTS
 
 PAGE = Path(__file__).with_suffix(".md")
 QUERIES = load_queries(Path(__file__).with_suffix(".sql"))
 # TLC's server started to refuse requests after about 250 in five minutes.
 BATCH = 15  # Files
 PAUSE = 300  # Seconds
+FIRST_WITH_SOURCE = next(c.first_month for c in CONTRACTS if "request_source" in c.columns)
 # request_source codes in TLC's yellow taxi and high-volume dictionaries. See app_trips.md.
 SOURCES = {
     "HV0003": "Uber",
+    "HV0005": "Lyft",
     "A": "Company's own app",
     "EH0004": "Another e-hail company",
+    "EH0010": "Another e-hail company",
     "CC": "Call center",
     None: "Not recorded",
 }
@@ -42,7 +54,7 @@ class PublicFile:
     etag: str
 
 
-# The versions approved for the lakehouse, without the file that only brings late trips to January 2023.
+# The versions approved for the lakehouse, without the file that only brings early trips of January 2023.
 FILES = tuple(
     PublicFile(entry.file_name[-15:-8], entry.url, entry.rows, entry.bytes, entry.etag)
     for entry in load_manifest(Path(__file__).parents[1] / "config/manifest.json")
@@ -99,12 +111,15 @@ def count_months(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> 
         raise ValueError(f"passenger_count is no longer missing on exactly the Flex Fare trips in {months}")
 
 
-def study_june(db: duckdb.DuckDBPyConnection, file: PublicFile) -> None:
-    select(db, [file])
-    db.execute(QUERIES["june"])
-    others = db.sql("SELECT sum(others) FROM request_sources WHERE source IS NOT NULL").fetchone()[0]
+def study_requests(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
+    """Count who sent the requests in every file, then look for rides recorded twice in the last one."""
+    select(db, files)
+    db.execute(QUERIES["requests"])
+    others = db.sql("SELECT sum(others) FROM requests WHERE source IS NOT NULL").fetchone()[0]
     if others:
         raise ValueError(f"request_source is filled in on {others:,} trip(s) outside Flex Fare")
+    select(db, files[-1:])
+    db.execute(QUERIES["look_alikes"])
 
 
 def study_rows(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
@@ -113,12 +128,13 @@ def study_rows(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> No
         db.execute(QUERIES["row_checks"])
 
 
-def first_half_table(db: duckdb.DuckDBPyConnection) -> list[str]:
-    rows = db.sql("SELECT year, trips, flex_fare, others, with_passengers FROM first_halves ORDER BY year").fetchall()
+def year_table(db: duckdb.DuckDBPyConnection) -> list[str]:
+    rows = db.sql("SELECT year, trips, flex_fare, others, with_passengers FROM same_months ORDER BY year").fetchall()
     first, last = rows[0], rows[-1]
     growth = format_decimal(round_half_up(Decimal(last[2]) / first[2], 1), 1)
+    period = months_from_january(db.sql("SELECT max(month) FROM months").fetchone()[0])
     return markdown(
-        ["January–June", "All trips", "Flex Fare", "Share", "Outside Flex Fare", "With a passenger count"],
+        [period, "All trips", "Flex Fare", "Share", "Outside Flex Fare", "With a passenger count"],
         [
             *(
                 (year, trips, flex, percentage(flex, trips, 1), others, counted)
@@ -149,19 +165,24 @@ def month_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def source_table(db: duckdb.DuckDBPyConnection) -> list[str]:
-    rows = db.sql("SELECT source, trips, sum(trips) OVER () FROM request_sources ORDER BY trips DESC")
+    """One column per month, and the largest senders of the last one first."""
+    months = [month for (month,) in db.sql("SELECT DISTINCT month FROM requests ORDER BY 1").fetchall()]
+    counts = {(month, source): trips for month, source, trips, _ in db.sql("FROM requests").fetchall()}
+    total = sum(trips for (month, _), trips in counts.items() if month == months[-1])
+    rows = [[source, *(counts.get((month, source), 0) for month in months)] for source in {s for _, s in counts}]
+    rows.sort(key=lambda row: (-row[-1], str(row[0])))
     return markdown(
-        ["`request_source`", "Meaning", "Flex Fare trips", "Share"],
+        ["`request_source`", "Meaning", *months, f"Share in {months[-1]}"],
         [
-            (source or "empty", SOURCES.get(source, "Unknown code"), trips, percentage(trips, total, 1))
-            for source, trips, total in rows.fetchall()
+            (source or "empty", SOURCES.get(source, "Unknown code"), *trips, percentage(trips[-1], total, 1))
+            for source, *trips in rows
         ],
         text_columns=2,
     )
 
 
 def look_alike_table(db: duckdb.DuckDBPyConnection) -> list[str]:
-    flex = db.sql("SELECT sum(trips) FROM request_sources").fetchone()[0]
+    flex = db.sql("SELECT count(*) FROM rides WHERE flex_fare").fetchone()[0]
     rows = []
     for shift, pickup, both in db.sql("FROM look_alikes ORDER BY abs(shift), shift").fetchall():
         clock = f"{abs(shift)} minutes {'later' if shift > 0 else 'earlier'}" if shift else "As recorded"
@@ -184,7 +205,7 @@ def row_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     first, last = rows[0], rows[-1]
     changes = [f"**{change(first[column], last[column])}**" for column in (5, 6)]
     return markdown(
-        ["First half", "Flex Fare refunds", "Other refunds", "Flex Fare repeats", "Other repeats"]
+        ["Year", "Flex Fare refunds", "Other refunds", "Flex Fare repeats", "Other repeats"]
         + ["All trips left", "Left outside Flex Fare"],
         [*rows, (f"**{first[0]} to {last[0]}**", "", "", "", "", *changes)],
     )
@@ -192,21 +213,22 @@ def row_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true", help="count all 42 months (11 minutes, two pauses)")
-    parser.add_argument("--rows", action="store_true", help="look for refunds and repeated rows (620 MB)")
+    parser.add_argument("--all", action="store_true", help="count every month (11 minutes, two pauses)")
+    parser.add_argument("--rows", action="store_true", help="look for refunds and repeated rows (1 GB)")
     args = parser.parse_args(argv)
-    compared = [file for file in FILES if file.month[:4] in ("2023", "2026") and file.month[5:] <= "06"]
+    first, last = FILES[0].month[:4], FILES[-1].month
+    compared = [file for file in FILES if file.month[:4] in (first, last[:4]) and file.month[5:] <= last[5:]]
     others = [file for file in FILES if file not in compared] if args.all else []
     try:
         with connect() as db:
             check_versions(compared)
             count_months(db, compared)
-            study_june(db, compared[-1])
+            study_requests(db, [file for file in compared if file.month >= FIRST_WITH_SOURCE])
             for batch in batched(others, BATCH):
                 time.sleep(PAUSE)
                 check_versions(batch)
                 count_months(db, batch)
-            tables = [first_half_table(db), source_table(db), look_alike_table(db), month_table(db)]
+            tables = [year_table(db), source_table(db), look_alike_table(db), month_table(db)]
             if args.rows:
                 study_rows(db, compared)
                 tables.append(row_table(db))

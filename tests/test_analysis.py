@@ -15,12 +15,13 @@ from analysis.run_analysis import run_queries, utc
 from sdp.config import Config, load_config
 
 ROOT = Path(__file__).resolve().parents[1]
-LIMIT = load_config(ROOT / "config/sdp.json").min_passenger_coverage
+CFG = load_config(ROOT / "config/sdp.json")
 
 
 def month(name, trips, counted, **other):
     """Write one row of the months query."""
-    row = {"flex_fare": trips - counted, "total_amount": Decimal(10), "passengers": counted, "from_other_files": 0}
+    row = {"flex_fare": trips - counted, "total_amount": Decimal(10), "flex_fare_amount": None}
+    row |= {"passengers": counted, "from_other_files": 0}
     return {"pickup_month": name, "trips": trips, "with_passenger_count": counted, **row, **other}
 
 
@@ -56,8 +57,8 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
 
     assert all(report.check_results(results).values())
     page = report.render(results, report.check_results(results))
-    assert "| 2023-01 | 2 | 50.0% | 10.30 | 50.0% | 2.000 | 1 |" in page
-    assert "| 2023-02 | 1 | 0.0% | -5.00 | 0.0% | no count | 0 |" in page
+    assert "| 2023-01 | 2 | 50.0% | 10.30 | 0.20 | 10.10 | 50.0% | 2.000 | 1 |" in page
+    assert "| 2023-02 | 1 | 0.0% | -5.00 | no trips | -5.00 | 0.0% | no count | 0 |" in page
     assert "\n".join(page).count("[OK]") == 2 and "2023-03" not in "\n".join(page)
 
 
@@ -69,14 +70,32 @@ def test_low_passenger_coverage_names_the_first_month_and_the_worst():
         month("2026-02", 1000, 695),
         month("2026-06", 1000, 733),
     ]
-    [note] = report.coverage_note(months, LIMIT)
+    [note] = report.coverage_note(months, CFG.min_passenger_coverage)
     assert "3 of 5 months are below 90%, from 2024-03 (87.0%) on" in note
     assert "The lowest is 2026-02 (69.5%)" in note
     assert report.coverage_note(months, 0.6) == []
 
 
+def test_a_jump_in_the_average_charge_names_the_fare_and_both_values():
+    """In December 2025 the recorded charge of a Flex Fare trip more than doubled, in files with the same schema."""
+
+    def charges(name, flex, other):
+        """Write ten Flex Fare trips and 20 others with these average charges."""
+        flex_amount = 10 * Decimal(flex)
+        total = flex_amount + 20 * Decimal(other)
+        return month(name, 30, 20, flex_fare=10, flex_fare_amount=flex_amount, total_amount=total)
+
+    months = [charges("2025-10", "20", "29"), charges("2025-11", "15", "29"), charges("2025-12", "34.16", "30")]
+    [note] = report.charge_note(months, CFG.max_charge_change)
+    assert "Flex Fare from US$ 15.00 to US$ 34.16 in 2025-12" in note
+    assert "2025-11" not in note  # A fall of exactly 25% is within the limit.
+    assert "Other fares" not in note
+    assert report.charge_note(months[:2], CFG.max_charge_change) == []
+    assert report.charge_note([month("2023-01", 9, 9), months[0]], 0.25) != []  # Only one fare has an average.
+
+
 def test_late_trips_keep_the_last_two_months_open():
-    page = "\n".join(report.render_answers({"half_years": [], "months": [month(f"2023-0{m}", 9, 9) for m in range(1, 6)]}))
+    page = "\n".join(report.render_answers({"same_months": [], "months": [month(f"2023-0{m}", 9, 9) for m in range(1, 6)]}))
     assert "so 2023-04 and 2023-05 can still change" in page
 
 
@@ -87,17 +106,18 @@ def test_changes_are_rounded_once_and_said_in_words():
     assert report.movement(1000, 909) == "fell 9.1%" and report.movement(1000, 1171) == "rose 17.1%"
 
 
+@pytest.mark.parametrize("name", ["min_passenger_coverage", "max_charge_change"])
 @pytest.mark.parametrize("limit", [90, -0.1])
-def test_coverage_limit_is_a_share_between_zero_and_one(limit):
-    """90 instead of 0.9 would make every report warn."""
+def test_warning_limits_are_shares_between_zero_and_one(name, limit):
+    """90 instead of 0.9 would make every report warn, or none."""
     names = ("approvals", "replaced", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
-    with pytest.raises(ValueError, match="min_passenger_coverage"):
+    with pytest.raises(ValueError, match=name):
         Config(
             manifest="",
             landing="",
             start=date(2023, 1, 1),
             end=date(2023, 6, 1),
-            min_passenger_coverage=limit,
+            **{name: limit},
             **dict.fromkeys(names, ""),
         )
 

@@ -25,7 +25,7 @@ import sys
 from decimal import Decimal
 from validation.acceptance import AcceptanceReport
 c = AcceptanceReport()
-c.check("trips in the published months (Gold)", 151038929, 151038929)
+c.check("trips in the delivered months (Gold)", 151038929, 151038929)
 c.check(%r, Decimal("4234080975.49"), Decimal(sys.argv[2]))
 c.finish(sys.argv[1])
 print("after finish")

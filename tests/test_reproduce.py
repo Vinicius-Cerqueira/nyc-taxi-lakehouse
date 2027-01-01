@@ -15,7 +15,7 @@ from conftest import trip
 
 pytest.importorskip("duckdb")
 from analysis import reproduce
-from analysis.report import check_results, render_answers
+from analysis.report import check_results, months_from_january, render_answers
 from sdp.config import load_config, load_manifest
 from validation.reference import REFERENCE, REFERENCE_VERSIONS, versions_digest
 
@@ -60,16 +60,17 @@ def results(tmp_path):
 
 
 def test_months_follow_the_pickup_and_occupancy_needs_a_count_above_zero(results):
-    columns = ("pickup_month", "trips", "flex_fare", "total_amount", "with_passenger_count", "passengers")
-    assert [tuple(row[c] for c in (*columns, "from_other_files")) for row in results["months"]] == [
+    columns = ("pickup_month", "trips", "flex_fare", "total_amount", "flex_fare_amount")
+    columns += ("with_passenger_count", "passengers", "from_other_files")
+    assert [tuple(row[column] for column in columns) for row in results["months"]] == [
         # 10.1 from the December file, then 1 + 2 + 3 + 3 + 4. Counts of 1, 2 and 4 passengers.
-        ("2023-01", 6, 2, Decimal("23.1"), 3, 7, 1),
-        ("2023-02", 2, 0, Decimal("15.2"), 2, 2, 1),
+        ("2023-01", 6, 2, Decimal("23.1"), Decimal(6), 3, 7, 1),
+        ("2023-02", 2, 0, Decimal("15.2"), None, 2, 2, 1),
     ]
     assert all(check_results(results).values())
     page = render_answers(results)
-    assert "| 2023-01 | 6 | 33.3% | 23.10 | 50.0% | 2.333 | 1 |" in page
-    assert not any("January–June" in line for line in page)  # Two months cannot compare half years.
+    assert "| 2023-01 | 6 | 33.3% | 23.10 | 3.00 | 4.28 | 50.0% | 2.333 | 1 |" in page
+    assert not any("January–" in line for line in page)  # A single year has nothing to be compared with.
 
 
 def test_tables_that_disagree_or_skip_a_month_are_named(results):
@@ -80,22 +81,21 @@ def test_tables_that_disagree_or_skip_a_month_are_named(results):
     assert check_results(results | {"months": later, "recount": later}) == {both: True, gap: False}
 
 
-def test_half_years_compare_three_populations_and_only_complete_years(tmp_path):
+def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path):
     env = Environment(tmp_path, "default", "local")
-    cfg = env.config("2023-01-01", "2024-08-01")
+    cfg = env.config("2023-02-01", "2025-04-01")
     metered, app = (lambda m: trip(f"{m}-10 10:00:00", 10.0)), (lambda m: trip(f"{m}-10 10:00:00", 9.0) | APP)
     unknown = lambda m: trip(f"{m}-10 10:00:00", 8.0, passengers=0)  # noqa: E731
-    months = [f"{year}-{month:02d}" for year in (2023, 2024) for month in range(1, 13) if (year, month) < (2024, 8)]
-    # In 2024 every month loses one counted trip and gains two others. July is never compared.
-    rows = {m: [metered(m)] * 4 if m < "2024" else [metered(m)] * 3 + [app(m), unknown(m)] for m in months}
-    results = reproduce.run_queries([env.source(m, rows[m]) for m in months], cfg)
+    # In 2025 every month loses one counted trip and gains two others. 2023 has no January to compare.
+    rows = {m: [metered(m)] * 4 if m < "2025" else [metered(m)] * 3 + [app(m), unknown(m)] for m in cfg.months()}
+    results = reproduce.run_queries([env.source(month, rows[month]) for month in rows], cfg)
     page = render_answers(results)
     assert page[4:10] == [
-        "| January–June | 2023 | 2024 | 2023 to 2024 |",
+        "| January–March | 2024 | 2025 | 2024 to 2025 |",
         "| --- | ---: | ---: | ---: |",
-        "| All trips | 24 | 30 | **+25.0%** |",
-        "| Outside Flex Fare | 24 | 24 | **+0.0%** |",
-        "| With a passenger count | 24 | 18 | **−25.0%** |",
+        "| All trips | 12 | 15 | **+25.0%** |",
+        "| Outside Flex Fare | 12 | 12 | **+0.0%** |",
+        "| With a passenger count | 12 | 9 | **−25.0%** |",
         "| Passenger coverage | 100.00% | 60.00% | |",
     ]
     assert "recorded trips rose 25.0%" in page[2] and "say that trips fell 25.0%" in page[2]
@@ -117,26 +117,29 @@ def test_fixed_totals_add_up_the_published_page_and_name_the_approved_files():
     assert [row[0] for row in months] == cfg.months()
     assert sum(int(row[1]) for row in months) == REFERENCE["trips"]
     assert sum(Decimal(row[3]) for row in months) == REFERENCE["total_amount"]
-    assert sum(int(row[6]) for row in months) == REFERENCE["trips_from_other_files"]
+    assert sum(int(row[8]) for row in months) == REFERENCE["trips_from_other_files"]
     assert sum(entry.rows for entry in entries) == REFERENCE["file_rows"]
     assert [entry.file_name for entry in entries] == cfg.expected_files()
     assert versions_digest((entry.file_name, entry.sha256) for entry in entries) == REFERENCE_VERSIONS
 
 
-def test_half_years_of_the_page_add_up_its_months():
+def test_years_of_the_page_add_up_its_months():
     lines = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
-    [header] = [line for line in lines if line.startswith("| January–June |")]
+    months = published_months()
+    last = months[-1][0]
+    [header] = [line for line in lines if line.startswith(f"| {months_from_january(last)} |")]
     years = [cell.strip() for cell in header.split("|")[2:-2]]
+    assert years == ["2023", "2024", "2025", "2026"]
     [total] = [line for line in lines if line.startswith("| All trips |")]
-    trips = {}
-    for month, count, *_ in published_months():
-        if month[5:] <= "06":
-            trips[month[:4]] = trips.get(month[:4], 0) + int(count)
+    trips = dict.fromkeys(years, 0)
+    for month, count, *_ in months:
+        if month[5:] <= last[5:]:
+            trips[month[:4]] += int(count)
     assert [cell.strip() for cell in total.split("|")[2:-2]] == [f"{trips[year]:,}" for year in years]
 
 
 def test_command_recomputes_the_page_from_the_cached_files():
-    """Every line of the page, from 2.6 GB of files, in about a minute."""
+    """Every line of the page, from 2.9 GB of files, in about a minute."""
     names = [f["file_name"] for f in json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))["files"]]
     if not all((ROOT / "data" / name).exists() for name in names):
         pytest.skip("Run python -m analysis.reproduce to cache the TLC files")

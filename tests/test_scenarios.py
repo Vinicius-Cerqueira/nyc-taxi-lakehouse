@@ -536,7 +536,7 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     # A month that disappears from the monthly table stops the report.
     march = corrected.gold_monthly.where("pickup_month = '2023-03'")
     config = publish(cfg, replace(corrected, gold_monthly=march))
-    assert accept(config)["mismatches"] == [same_months, "every published month has trips"]
+    assert accept(config)["mismatches"] == [same_months, "every delivered month has trips"]
     with pytest.raises(PublicationBlocked, match="month without trips in Gold: 2023-04"):
         report(config)
 

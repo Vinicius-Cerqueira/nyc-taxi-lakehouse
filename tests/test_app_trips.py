@@ -104,7 +104,7 @@ def test_file_with_other_rows_than_its_pin_is_named(db, publish):
         app_trips.count_months(db, [january, replace(february, rows=7)])
 
 
-def test_first_halves_stop_before_july_and_add_up_across_batches(db, publish):
+def test_years_are_compared_up_to_the_last_month_and_add_up_across_batches(db, publish):
     metered, app = trip("2023-06-01 10:00:00", 10.0), flex("2023-06-01 10:00:00")
     files = publish(
         {
@@ -117,25 +117,34 @@ def test_first_halves_stop_before_july_and_add_up_across_batches(db, publish):
     )
     app_trips.count_months(db, files[:2])
     app_trips.count_months(db, files[2:])
-    assert db.sql("FROM first_halves ORDER BY year").fetchall() == [("2023", 4, 1, 3, 3), ("2026", 4, 3, 1, 1)]
+    assert db.sql("FROM same_months ORDER BY year").fetchall() == [("2023", 4, 1, 3, 3), ("2026", 4, 3, 1, 1)]
 
 
-def test_request_sources_keep_call_centers_and_missing_values(db, publish):
-    day = "2026-06-10 10:00:00"
-    [june] = publish({"2026-06": [flex(day), flex(day), flex(day, "CC"), flex(day, None), trip(day, 10.0)]})
-    app_trips.study_june(db, june)
-    assert db.sql("SELECT source, trips FROM request_sources ORDER BY trips DESC, source").fetchall() == [
-        ("HV0003", 2),
-        ("CC", 1),
-        (None, 1),
+def test_requests_are_counted_by_sender_in_every_month(db, publish):
+    """A company can start to send requests later. Call centers and missing values stay visible."""
+    june, july = "2026-06-10 10:00:00", "2026-07-10 10:00:00"
+    files = publish(
+        {
+            "2026-06": [flex(june), flex(june), flex(june, "CC"), flex(june, None), trip(june, 10.0)],
+            "2026-07": [flex(july), *[flex(july, "HV0005")] * 3],
+        }
+    )
+    app_trips.study_requests(db, files)
+    assert app_trips.source_table(db) == [
+        "| `request_source` | Meaning | 2026-06 | 2026-07 | Share in 2026-07 |",
+        "| --- | --- | ---: | ---: | ---: |",
+        "| HV0005 | Lyft | 0 | 3 | 75.0% |",
+        "| HV0003 | Uber | 2 | 1 | 25.0% |",
+        "| CC | Call center | 1 | 0 | 0.0% |",
+        "| empty | Not recorded | 1 | 0 | 0.0% |",
     ]
 
 
 def test_request_source_on_a_metered_trip_contradicts_the_page(db, publish):
     day = "2026-06-10 10:00:00"
-    [june] = publish({"2026-06": [flex(day), trip(day, 10.0) | {"request_source": "HV0003"}]})
+    files = publish({"2026-06": [flex(day), trip(day, 10.0) | {"request_source": "HV0003"}]})
     with pytest.raises(ValueError, match="request_source.*1 trip"):
-        app_trips.study_june(db, june)
+        app_trips.study_requests(db, files)
 
 
 def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
@@ -159,7 +168,7 @@ def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
         flex("2026-06-10 12:00:00", PULocationID=7),
         flex("2026-06-10 12:00:00", PULocationID=7),
     ]
-    app_trips.study_june(db, publish({"2026-06": rows})[0])
+    app_trips.study_requests(db, publish({"2026-06": rows}))
     assert db.sql(
         "SELECT shift, same_pickup, same_trip FROM look_alikes ORDER BY abs(shift), shift"
     ).fetchall() == [
@@ -259,7 +268,7 @@ def test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows(db, p
     )
     app_trips.count_months(db, files)
     app_trips.study_rows(db, files)
-    assert app_trips.first_half_table(db)[2:] == [
+    assert app_trips.year_table(db)[2:] == [
         "| 2023 | 10 | 1 | 10.0% | 9 | 9 |",
         "| 2026 | 12 | 4 | 33.3% | 8 | 7 |",
         "| **2023 to 2026** | **+20.0%** | **4.0x** | | **−11.1%** | **−22.2%** |",
@@ -331,10 +340,11 @@ def published(first_header):
     return [[int(c.replace(",", "")) if re.fullmatch(r"[\d,]+", c) else c for c in row] for row in rows]
 
 
-def first_half(year):
-    """Add up all trips, Flex Fare, the others and the counted ones from January to June."""
-    months = [row for row in published("File") if row[0][:4] == year and row[0][5:] <= "06"]
-    assert len(months) == 6
+def same_months(year):
+    """Add up all trips, Flex Fare, the others and the counted ones up to the last month of the page."""
+    table = published("File")
+    months = [row for row in table if row[0][:4] == year and row[0][5:] <= table[-1][0][5:]]
+    assert len(months) == int(table[-1][0][5:])
     return [sum(row[column] for row in months) for column in (1, 2, 4, 5)]
 
 
@@ -345,30 +355,30 @@ def percent(value, places=1):
 def test_monthly_table_covers_every_pinned_file():
     rows = published("File")
     assert [(row[0], row[1]) for row in rows] == [(file.month, file.rows) for file in app_trips.FILES]
-    assert len(rows) == 42 and rows[0][0] == "2023-01" and rows[-1][0] == "2026-06"
+    assert len(rows) == 46 and rows[0][0] == "2023-01" and rows[-1][0] == "2026-10"
     for _, trips, app, share, others, counted, coverage in rows:
         assert app + others == trips
         assert share == percent(100 * app / trips)
         assert coverage == percent(100 * counted / trips)
 
 
-def test_first_halves_add_up_the_monthly_table():
-    *years, last = published("January–June")
+def test_years_add_up_the_monthly_table():
+    *years, last = published("January–October")
     assert [row[0] for row in years] == [2023, 2024, 2025, 2026]
     for year, trips, app, share, others, counted in years:
-        assert [trips, app, others, counted] == first_half(str(year))
+        assert [trips, app, others, counted] == same_months(str(year))
         assert share == percent(100 * app / trips)
-    (old, old_app, *old_rest), (new, new_app, *new_rest) = first_half("2023"), first_half("2026")
+    (old, old_app, *old_rest), (new, new_app, *new_rest) = same_months("2023"), same_months("2026")
     fallen = [f"**−{percent(100 - 100 * b / a)}**" for a, b in zip(old_rest, new_rest, strict=True)]
     assert last[1:] == [f"**+{percent(100 * new / old - 100)}**", f"**{new_app / old_app:.1f}x**", "", *fallen]
-    assert date(2023, 7, 1) - date(2023, 1, 1) == date(2026, 7, 1) - date(2026, 1, 1)
+    assert date(2023, 11, 1) - date(2023, 1, 1) == date(2026, 11, 1) - date(2026, 1, 1)
 
 
 def test_every_number_in_the_text_comes_from_a_table():
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8")
     text = "\n".join(line for line in page.splitlines() if not line.startswith("|"))
     months = {row[0]: row for row in published("File")}
-    (old, _, old_others, old_counted), (new, _, new_others, new_counted) = first_half("2023"), first_half("2026")
+    (old, _, old_others, old_counted), (new, _, new_others, new_counted) = same_months("2023"), same_months("2026")
     pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 7)]
     sources = {row[0]: row[2] for row in published("`request_source`")}
     clocks = published("Flex Fare clock")
@@ -416,12 +426,12 @@ def test_charts_draw_the_published_counts_to_scale(name):
     assert root.attrib["role"] == "img"
     description = root.findtext("svg:desc", namespaces=ns)
     labels = {text.text for text in root.iterfind(".//svg:text", ns)}
-    (old, _, old_others, _), (new, _, new_others, _) = first_half("2023"), first_half("2026")
+    (old, _, old_others, _), (new, _, new_others, _) = same_months("2023"), same_months("2026")
     for change in (f"+{percent(100 * new / old - 100)}", f"−{percent(100 - 100 * new_others / old_others)}"):
         assert change in labels and change in description
     scales = set()
     for year in ("2023", "2026"):
-        trips, app, others, _ = first_half(year)
+        trips, app, others, _ = same_months(year)
         assert f"{year}: {trips / 1e6:.1f} million trips" in labels or year in labels
         assert f"{trips / 1e6:.1f} " in description
         for group, count in (("app", app), ("others", others)):
@@ -455,8 +465,8 @@ needs_tlc_files = pytest.mark.skipif(
 def test_cached_files_give_the_published_lines(db):
     files = [cached(file) for file in app_trips.FILES]
     app_trips.count_months(db, files)
-    app_trips.study_june(db, files[-1])
-    computed = app_trips.first_half_table(db) + app_trips.month_table(db)
+    app_trips.study_requests(db, [file for file in files if file.month >= app_trips.FIRST_WITH_SOURCE])
+    computed = app_trips.year_table(db) + app_trips.month_table(db)
     computed += app_trips.source_table(db) + app_trips.look_alike_table(db)
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
     assert [line for line in computed if line not in page] == []
@@ -464,7 +474,8 @@ def test_cached_files_give_the_published_lines(db):
 
 @needs_tlc_files
 def test_repeated_week_in_may_2026_is_what_the_page_describes(db):
-    app_trips.study_rows(db, [cached(app_trips.FILES[-2])])
+    [may] = [cached(file) for file in app_trips.FILES if file.month == "2026-05"]
+    app_trips.study_rows(db, [may])
     assert db.sql("SELECT repeats FROM row_checks WHERE flex_fare").fetchall() == [(16086,)]
     # Pair the copies. They have the same fare, and one has twice the total.
     assert db.sql("""

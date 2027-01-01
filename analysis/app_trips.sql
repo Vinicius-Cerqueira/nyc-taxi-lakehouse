@@ -22,22 +22,35 @@ SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1),
 FROM trips
 GROUP BY 1;
 
-CREATE TEMP VIEW IF NOT EXISTS first_halves AS
+-- Compare the years on the same months, from January to the last one that TLC delivered.
+CREATE TEMP VIEW IF NOT EXISTS same_months AS
 SELECT month[:4]                    AS year,
        sum(trips)::BIGINT           AS trips,
        sum(flex_fare)::BIGINT       AS flex_fare,
        sum(others)::BIGINT          AS others,
        sum(with_passengers)::BIGINT AS with_passengers
 FROM months
-WHERE month[6:] <= '06'
+WHERE month[6:] <= (SELECT max(month)[6:] FROM months)
 GROUP BY 1;
 
--- name: june
--- The June 2026 file is the first with request_source, which says who sent each Flex Fare request.
+-- name: requests
+-- The files say who sent each Flex Fare request since June 2026.
+CREATE TEMP TABLE requests AS
+SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS month,
+       request_source                                                         AS source,
+       count(*) FILTER (payment_type = 0)                                     AS flex_fare,
+       count(*) FILTER (payment_type IS DISTINCT FROM 0)                      AS others
+FROM trips
+GROUP BY 1, 2;
+
+-- name: look_alikes
+-- Could one ride appear twice, once as Flex Fare and once from the meter? Look for a trip outside
+-- Flex Fare with the same zones, a distance within 0.1 mile and a pickup within 60 seconds. Moving the
+-- Flex Fare clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many
+-- look-alikes chance produces.
 CREATE TEMP TABLE rides AS
 SELECT row_number() OVER ()                    AS ride,
        payment_type IS NOT DISTINCT FROM 0     AS flex_fare,
-       request_source                          AS source,
        PULocationID                            AS origin,
        DOLocationID                            AS destination,
        trip_distance                           AS miles,
@@ -45,15 +58,6 @@ SELECT row_number() OVER ()                    AS ride,
        epoch_ms(tpep_dropoff_datetime) // 1000 AS dropoff
 FROM trips;
 
-CREATE TEMP VIEW request_sources AS
-SELECT source, count(*) FILTER (flex_fare) AS trips, count(*) FILTER (NOT flex_fare) AS others
-FROM rides
-GROUP BY 1;
-
--- Could one ride appear twice, once as Flex Fare and once from the meter? Look for a trip outside
--- Flex Fare with the same zones, a distance within 0.1 mile and a pickup within 60 seconds. Moving the
--- Flex Fare clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many
--- look-alikes chance produces.
 CREATE TEMP TABLE look_alikes AS
 WITH shifts(shift) AS (
     VALUES (0), (-10), (10), (-30), (30)
@@ -111,4 +115,4 @@ WITH doubtful AS (
 SELECT year, flex_refunds, other_refunds, flex_repeats, other_repeats,
        trips - flex_refunds - other_refunds - flex_repeats - other_repeats AS trips_left,
        others - other_refunds - other_repeats                              AS others_left
-FROM first_halves JOIN doubtful USING (year);
+FROM same_months JOIN doubtful USING (year);
