@@ -22,3 +22,62 @@ The columns and types of the files never said that anything was wrong. The value
 | July 2026 | One provider sends some app rides twice, as two different trips. | 387,200 rides count twice. |
 
 All the growth is in trips with a price agreed before the ride, which the city calls Flex Fare. In October 2026, **28.3% of the taxi trips were requested in Uber or Lyft**. [46 months of results](analysis/answers.md) · [The study, its sources and its limits](analysis/app_trips.md)
+
+## When a file is wrong
+
+TLC, the city's taxi commission, publishes one file per month. Its April 2023 file also holds 41 trips that began in March. **If that file is corrected, March has to change too, and there must be a way back.**
+
+On Databricks, next to the other 46 files, a copy of that file with US$ 2 more on a trip of March 31 was approved, and then the original again:
+
+| Approved file for April | March 2023 | April 2023 |
+| --- | ---: | ---: |
+| From TLC | US$ 94,634,027.66 | US$ 92,956,843.11 |
+| Copy with one charge changed | **US$ 94,634,029.66** | US$ 92,956,843.11 |
+| From TLC again | US$ 94,634,027.66 | US$ 92,956,843.11 |
+
+A reviewed manifest decides which version counts. Bronze keeps all of them, and nobody edits a table by hand. [Run a small version on your computer](docs/demo.md), without a Databricks account.
+
+## On Databricks
+
+[![PLACE_ALT](docs/evidence/new-month.svg)](docs/evidence/README.md)
+
+PLACE_TABLE
+
+[Every run, its logs and what went wrong on the way](docs/evidence/README.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml) · [Layers and table contracts](docs/architecture.md)
+
+## What makes it hard
+
+- **Read only what changed.** The first incremental design was slower than computing everything again, 184 seconds against 52 in Silver. [Inverting one join](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one) brought it to 12.
+- **A check can see half of a change.** In an incremental refresh, a validation rejected a correct month because it saw the new trips in one table and not yet in the other. [The checks no longer join tables](docs/decisions.md#2-a-check-that-saw-half-of-a-change).
+- **Nothing is deleted as a duplicate.** TLC publishes no trip ID. `DISTINCT` would delete real trips and still miss the 387,200 rides that were recorded twice.
+- **A failed check publishes nothing.** Gold compares its rows with the verdict about them, because a failed update can leave an old verdict behind.
+
+[Each decision, its cost and what would reopen it](docs/decisions.md).
+
+## Run it
+
+**The study**, with Python 3.12 and DuckDB. It reads the public files over HTTP, took PLACE_STUDY here and saves nothing.
+
+```bash
+python -m pip install duckdb==1.5.5 && python -m analysis.app_trips
+```
+
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install.
+
+```bash
+python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
+```
+
+[Rebuild all the results from the 47 files](analysis/answers.md#reproduce-these-results) · [Deploy to Databricks and add a month](docs/operations.md)
+
+## Limits
+
+- **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
+- **Gold is published before the last comparison with the source.** If that comparison failed, the job would stop and send an email, but a direct query could read the wrong rows until someone acts.
+- **No cost was measured.** The times come from single runs on shared serverless compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
+
+## More
+
+[What the 47 files look like](analysis/exploration.md) · [When taxi flow reverses in Midtown](analysis/midtown.md) · [Operations](docs/operations.md)
+
+AI assistants contributed to implementation, test design, analysis and documentation. The repository includes the input manifest, executable checks and known limitations so reviewers can verify the results.
