@@ -1,0 +1,22 @@
+month,rule,rank,zone_id,zone,borough,day_type,hours,usable,over_10_min,days,per_day
+2026-10,Every usable interval,1,138,LaGuardia Airport,Queens,weekday,20-24,95499,58165,22,2643.9
+2026-10,Every usable interval,2,132,JFK Airport,Queens,weekend,20-24,31415,10731,9,1192.3
+2026-10,Every usable interval,3,39,Canarsie,Brooklyn,weekday,06-10,29154,8137,22,369.9
+2026-10,No request on a full five minutes,1,138,LaGuardia Airport,Queens,weekday,20-24,94438,57431,22,2610.5
+2026-10,No request on a full five minutes,2,132,JFK Airport,Queens,weekend,20-24,31101,10512,9,1168.0
+2026-10,No request on a full five minutes,3,39,Canarsie,Brooklyn,weekday,06-10,28937,8111,22,368.7
+2026-10,No driver there before the request,1,138,LaGuardia Airport,Queens,weekday,20-24,92726,55978,22,2544.5
+2026-10,No driver there before the request,2,132,JFK Airport,Queens,weekend,20-24,30681,10078,9,1119.8
+2026-10,No driver there before the request,3,39,Canarsie,Brooklyn,weekday,06-10,29005,8132,22,369.6
+2026-10,Neither of them,1,138,LaGuardia Airport,Queens,weekday,20-24,92258,55693,22,2531.5
+2026-10,Neither of them,2,132,JFK Airport,Queens,weekend,20-24,30526,10000,9,1111.1
+2026-10,Neither of them,3,39,Canarsie,Brooklyn,weekday,06-10,28902,8109,22,368.6
+2026-10,Negative intervals stay in the order,1,138,LaGuardia Airport,Queens,weekday,20-24,96325,58165,22,2643.9
+2026-10,Negative intervals stay in the order,2,132,JFK Airport,Queens,weekend,20-24,31611,10731,9,1192.3
+2026-10,Negative intervals stay in the order,3,39,Canarsie,Brooklyn,weekday,06-10,29836,8137,22,369.9
+2026-10,"No shared, wheelchair or MTA request",1,138,LaGuardia Airport,Queens,weekday,20-24,92983,56185,22,2553.9
+2026-10,"No shared, wheelchair or MTA request",2,132,JFK Airport,Queens,weekend,20-24,30553,10196,9,1132.9
+2026-10,"No shared, wheelchair or MTA request",3,39,Canarsie,Brooklyn,weekday,06-10,28915,8044,22,365.6
+2026-10,Hours and days of the request,1,138,LaGuardia Airport,Queens,weekday,20-24,96109,58998,22,2681.7
+2026-10,Hours and days of the request,2,132,JFK Airport,Queens,weekend,20-24,31638,10971,9,1219.0
+2026-10,Hours and days of the request,3,39,Canarsie,Brooklyn,weekday,06-10,29007,7926,22,360.3

@@ -241,6 +241,41 @@ GREEN_SCHEMAS = {
 GREEN_SCHEMAS["2025-01"] = [*GREEN_SCHEMAS["2023-02"], ("cbd_congestion_fee", pa.float64())]
 GREEN_SCHEMAS["2026-06"] = [*GREEN_SCHEMAS["2025-01"], ("request_source", pa.large_string())]
 SCHEMAS = {"yellow": SOURCE_SCHEMAS, "green": GREEN_SCHEMAS}
+# The high-volume file of October 2026. A study reads it, and the lakehouse does not.
+HVFHV_SCHEMA = [
+    *[(name, pa.string()) for name in ("hvfhs_license_num", "dispatching_base_num", "originating_base_num")],
+    *[(f"{name}_datetime", _TS) for name in ("request", "on_scene", "pickup", "dropoff")],
+    ("PULocationID", pa.int32()),
+    ("DOLocationID", pa.int32()),
+    ("trip_miles", pa.float64()),
+    ("trip_time", pa.int64()),
+    *[(name, pa.float64()) for name in ("base_passenger_fare", "tolls", "bcf", "sales_tax", "congestion_surcharge")],
+    *[(name, pa.float64()) for name in ("airport_fee", "tips", "driver_pay")],
+    *[(f"{name}_flag", pa.string()) for name in ("shared_request", "shared_match", "access_a_ride", "wav_request", "wav_match")],
+    ("cbd_congestion_fee", pa.float64()),
+]
+
+
+def ride(pickup: str, seconds: int | None, company="HV0003", zone=236, **other) -> dict:
+    """Write an Uber record by default, requested this many seconds before the pickup. The driver arrives at the pickup."""
+    start = datetime.fromisoformat(pickup)
+    return {
+        "hvfhs_license_num": company,
+        "request_datetime": None if seconds is None else start - timedelta(seconds=seconds),
+        "on_scene_datetime": start,
+        "pickup_datetime": start,
+        "dropoff_datetime": start + timedelta(minutes=20),
+        "PULocationID": zone,
+        "DOLocationID": 237,
+        "trip_miles": 3.0,
+        "trip_time": 1200,
+    } | dict.fromkeys(("shared_request_flag", "access_a_ride_flag", "wav_request_flag"), "N") | other
+
+
+def write_rides(path: Path, rows: list[dict], schema: list[tuple] = HVFHV_SCHEMA) -> Path:
+    """Write these records as TLC delivers them. Columns that ride() leaves out are present and NULL."""
+    pq.write_table(pa.table({n: [row.get(n) for row in rows] for n, _ in schema}, schema=pa.schema(schema)), path)
+    return path
 
 
 @dataclass

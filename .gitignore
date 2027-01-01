@@ -1,6 +1,8 @@
 # Data: never commit data files or run outputs
 *.parquet
 *.csv
+# The small published tables of the Uber and Lyft study, without records
+!docs/uber-lyft/*.csv
 *.json.gz
 *.zip
 data/
