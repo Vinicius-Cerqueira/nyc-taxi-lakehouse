@@ -127,6 +127,9 @@ def test_one_run_can_stop_at_a_month_or_use_another_manifest():
     assert configured(manifest="/Volumes/x/drill.json").manifest == "/Volumes/x/drill.json"
     with pytest.raises(ValueError, match="2031-01 is after the configured window"):
         configured(until="2031-01")
+    with pytest.raises(ValueError, match="only the reviewed manifest"):
+        configured(manifest="/Volumes/x/drill.json", target="prod")
+    assert configured(target="prod") == default
     parameters = {item["name"]: item["default"] for item in resources(PROD)["jobs"]["sdp_workflow"]["parameters"]}
     assert parameters == {"until": "", "manifest": ""}
 

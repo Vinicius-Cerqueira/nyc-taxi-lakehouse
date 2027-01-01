@@ -131,7 +131,8 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", default="config/sdp.json")
     parser.add_argument("--schema", help="catalog.schema of the target, instead of the one in the config")
     parser.add_argument("--until", help="last month to publish, as 2026-03. The default is the whole window.")
-    parser.add_argument("--manifest", help="another manifest, for a recovery drill")
+    parser.add_argument("--manifest", help="another manifest, for a recovery drill. Never in prod.")
+    parser.add_argument("--target", default="", help="target of the bundle that runs the task")
 
 
 def config_from(args: argparse.Namespace) -> Config:
@@ -143,6 +144,8 @@ def config_from(args: argparse.Namespace) -> Config:
         if end > cfg.end:
             raise ValueError(f"--until {args.until} is after the configured window")
         cfg = replace(cfg, end=end)
+    if args.manifest and args.target == "prod":
+        raise ValueError("prod publishes only the reviewed manifest of the repository")
     return replace(cfg, manifest=args.manifest) if args.manifest else cfg
 
 

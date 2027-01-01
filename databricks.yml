@@ -79,6 +79,7 @@ resources:
       email_notifications:
         on_failure: ${var.failure_emails}
       # Publish only until a month such as 2026-03, or use another manifest in a recovery drill. Empty by default.
+      # The tasks refuse another manifest in prod, because nobody reviewed it.
       parameters:
         - name: until
           default: ""
@@ -100,6 +101,8 @@ resources:
               - "{{job.parameters.until}}"
               - --manifest
               - "{{job.parameters.manifest}}"
+              - --target
+              - ${bundle.target}
         - task_key: refresh_tables
           max_retries: 0
           depends_on:
@@ -124,6 +127,8 @@ resources:
               - "{{job.parameters.until}}"
               - --manifest
               - "{{job.parameters.manifest}}"
+              - --target
+              - ${bundle.target}
               - --output
               - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_{{job.run_id}}.json
         - task_key: write_report
@@ -143,6 +148,8 @@ resources:
               - "{{job.parameters.until}}"
               - --manifest
               - "{{job.parameters.manifest}}"
+              - --target
+              - ${bundle.target}
               - --run-id
               - "{{job.run_id}}"
       environments:
