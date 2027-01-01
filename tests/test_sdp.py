@@ -15,7 +15,7 @@ from io import StringIO
 from pathlib import Path
 
 import pytest
-from conftest import SOURCE_SCHEMAS, staged, trip
+from conftest import SCHEMAS, green_trip, staged, trip
 from pyspark.sql import functions as F
 
 from sdp.approvals import APPROVALS, REPLACED, ddl, publish_approvals
@@ -25,6 +25,7 @@ from sdp.contracts import CONTRACTS, contract_for
 from sdp.gold import build_gold, build_monthly_trips
 from sdp.landing import stage_approved_files
 from sdp.quality import publication_gate, validate_batches
+from sdp.services import GREEN, SERVICES, YELLOW
 from sdp.silver import build_silver, whole_counts
 from validation.reference import GOLD_CONTRACT, MONTHLY_CONTRACT
 
@@ -70,26 +71,30 @@ def read(spark, source: Path, rescued: str | None = None):
     return normalize(files.withColumn(RESCUED_COLUMN, F.lit(rescued).cast("string")), contract)
 
 
-@pytest.mark.parametrize("contract", CONTRACTS, ids=lambda contract: contract.first_month)
+@pytest.mark.parametrize(
+    "contract", [*YELLOW.contracts, *GREEN.contracts], ids=lambda contract: f"{contract.service}-{contract.first_month}"
+)
 def test_every_source_value_reaches_bronze_and_silver(spark, test_env, contract):
     """The publication checks read only total_amount and pickup time. They miss a change in other columns."""
-    month = contract.first_month
+    month, service = contract.first_month, SERVICES[contract.service]
     day = datetime.fromisoformat(f"{month}-05 10:00:00")
-    times = {"tpep_pickup_datetime": day, "tpep_dropoff_datetime": day.replace(hour=11)}
+    times = {service.pickup: day, service.dropoff: day.replace(hour=11)}
     # A different number in each column exposes a swap. Negative tenths expose a lost sign, cents or precision.
     full = {
         "airport_fee" if name == "Airport_fee" else name: -number - 0.1 if str(kind) == "double" else number
-        for number, (name, kind) in enumerate(SOURCE_SCHEMAS[month], 1)
+        for number, (name, kind) in enumerate(SCHEMAS[service.name][month], 1)
     }
-    full |= times | {"passenger_count": 4, "RatecodeID": 6, "store_and_fwd_flag": "Y"}
+    full |= times | {"store_and_fwd_flag": "Y"} | {name: number for number, name in enumerate(service.counts, 4)}
     if "request_source" in full:
         full["request_source"] = "HV0003"
+    if contract.columns.get("ehail_fee") == "VOID":
+        full["ehail_fee"] = None  # A column of this type cannot hold a value.
     empty = dict.fromkeys(full) | times
-    path = test_env.source(month, [full, empty])
+    path = test_env.source(month, [full, empty], service=service.name)
     bronze = read(spark, path)
-    assert bronze.dtypes == spark.createDataFrame([], bronze_schema_ddl()).dtypes
+    assert bronze.dtypes == spark.createDataFrame([], bronze_schema_ddl(service)).dtypes
     nothing_replaced = spark.createDataFrame([], ddl(REPLACED))
-    for layer in (bronze, build_silver(bronze, nothing_replaced, date(2022, 12, 1))):
+    for layer in (bronze, build_silver(bronze, nothing_replaced, date(2022, 12, 1), service)):
         rows = layer.orderBy(F.desc("VendorID")).collect()
         assert [{name: row[name] for name in full} for row in rows] == [full, empty]
         assert {(row["source_file"], row["sha256"]) for row in rows} == {(path.name, VERSION)}
@@ -126,6 +131,16 @@ def test_count_that_is_not_whole_blocks_the_file_until_it_is_replaced(spark, tes
     # The cast would turn 1.5 passengers into one. Silver leaves the value out, and Bronze keeps it.
     assert verdict([], approved) == ([None, 1], [["whole_counts"]])
     assert verdict([(JAN, VERSION)], approved.limit(0)) == ([], [])
+
+
+def test_green_payment_type_that_is_not_whole_blocks_its_file(spark, test_env):
+    """The oldest green files store it as a decimal. The yellow rules would not look at it."""
+    january = test_env.source("2023-01", [green_trip("2023-01-10 08:00:00", 10.0, payment=1.5)], service="green")
+    bronze = read(spark, january)
+    silver = build_silver(bronze, spark.createDataFrame([], ddl(REPLACED)), START, GREEN)
+    approved = spark.createDataFrame([(january.name, VERSION, 1)], ddl(APPROVALS))
+    [verdict] = validate_batches(bronze, silver, approved, START, GREEN).collect()
+    assert list(verdict["reasons"]) == ["whole_counts"]
 
 
 @pytest.mark.parametrize("value", [1.5, float("nan"), float("inf"), 2.0**63, -0.5])
@@ -329,7 +344,7 @@ def test_monthly_trips_separate_fares_and_count_passengers_above_zero(spark):
 
 
 def test_ride_counts_once_whatever_its_records(spark):
-    """A refund reverses a charge. Any other record after the first one is a ride recorded twice."""
+    """A refund reverses a charge. Any other record after the first one is a probable duplicate."""
     flex = {"passengers": None, "payment": 0}
     silver = [
         _row(JAN, H1, "2023-01-10 12:00:00", 30.0, **flex),
@@ -346,6 +361,12 @@ def test_ride_counts_once_whatever_its_records(spark):
         ("2023-01", "flex_fare", 3, 2, Decimal("90"), 0, 0, 0, 2, Decimal("65")),  # 25, and the larger of 40 and 20
         ("2023-01", "other", 6, 3, Decimal("28"), 6, 6, 0, 1, Decimal("5")),
     ]
+
+
+def test_missing_fields_of_the_key_are_equal_to_each_other(spark):
+    """Two records without a drop-off zone can be one ride. A join would take them as two."""
+    unknown = [row[:10] + (None,) + row[11:] for row in (_row(JAN, H1, "2023-01-10 12:00:00", total) for total in (9.0, -9.0))]
+    assert [(row[2], row[3], row[8]) for row in monthly_rows(spark, unknown)] == [(2, 1, 0)]
 
 
 def test_another_time_zone_distance_provider_or_file_is_another_ride(spark):

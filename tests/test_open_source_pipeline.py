@@ -13,12 +13,13 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
-from conftest import ON_DATABRICKS, trip
+from conftest import ON_DATABRICKS, green_trip, trip
 from pyspark.sql import functions as F
 
 from sdp.approvals import publish_approvals
 from sdp.contracts import CONTRACTS
 from sdp.landing import stage_approved_files
+from sdp.services import GREEN
 
 pytestmark = pytest.mark.spark
 pytest.importorskip("grpc", reason="Install the pipelines extra to run spark-pipelines")
@@ -52,7 +53,8 @@ def refresh(test_env, tmp_path):
         defaults.writelines(f"\n{key} {value}" for key, value in DELTA.items())
 
     def run(cfg) -> dict[str, str]:
-        settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
+        name = "green.json" if cfg.service is GREEN else "sdp.json"
+        settings = json.loads((ROOT / "config" / name).read_text(encoding="utf-8"))
         settings |= {"manifest": cfg.manifest, "landing": cfg.landing}
         settings["window"] = {"start": str(cfg.start), "end": str(cfg.end)}
         settings["tables"] |= {"approvals": cfg.approvals, "replaced": cfg.replaced}
@@ -130,3 +132,19 @@ def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_p
         ("2025-01", 2, 12),  # One of them came in the December file.
     ]
     assert gold.count() == 3
+
+
+def test_green_files_run_through_the_same_module(spark, test_env, refresh, tmp_path):
+    """A file of the oldest schema, where ehail_fee has the null type, and one with the sender of each request."""
+    shared = {name: f"delta.`{tmp_path}/{name}`" for name in ("approvals", "replaced")}
+    cfg = replace(test_env.config("2022-12-01", "2023-02-01", service="green"), **shared)
+    rows = {month: [green_trip(f"{month}-10 10:00:00", 9.0, trip_type=2)] for month in ("2022-12", "2023-01")}
+    files = {month: test_env.source(month, trips, service="green") for month, trips in rows.items()}
+    test_env.write_manifest(files, service="green")
+    assert publish_approvals(spark, cfg, stage_approved_files(None, cfg)) == 2
+    flows = refresh(cfg)
+    assert set(flows.values()) == {"COMPLETED"}
+    assert sum(name.startswith("bronze_from_green_") for name in flows) == len(GREEN.contracts)
+    assert set(flows) - {name for name in flows if name.startswith("bronze_from_")} == {"silver_trips", "batch_validation"}
+    silver = spark.read.format("delta").load(str(refresh.tables / "silver_trips"))
+    assert sorted(tuple(row) for row in silver.select("trip_type", "ehail_fee", "total_amount").collect()) == [(2, None, 9.0)] * 2

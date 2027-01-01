@@ -68,6 +68,8 @@ def spark():
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
         .config("spark.sql.shuffle.partitions", "2")
+        # Delta reads the state of a table in 50 parts by default. These tables have a few rows.
+        .config("spark.databricks.delta.snapshotPartitions", "2")
     )
     return configure_spark_with_delta_pip(builder).getOrCreate()
 
@@ -122,6 +124,27 @@ def trip(pickup: str, total: float, passengers=1, vendor=1, ratecode=1, airport_
     }
 
 
+def green_trip(pickup: str, total: float, passengers=1, vendor=2, payment=1, trip_type=1, **other) -> dict:
+    """Write a green taxi record. A street hail by default."""
+    start = datetime.fromisoformat(pickup)
+    return {
+        "VendorID": vendor,
+        "lpep_pickup_datetime": start,
+        "lpep_dropoff_datetime": start + timedelta(minutes=10),
+        "RatecodeID": 1,
+        "PULocationID": 74,
+        "DOLocationID": 75,
+        "passenger_count": passengers,
+        "trip_distance": 1.5,
+        "total_amount": total,
+        "payment_type": payment,
+        "trip_type": trip_type,
+    } | other
+
+
+# A green trip that someone requested comes without six fields. A yellow one comes with payment_type 0.
+REQUESTED = dict.fromkeys(("passengers", "payment", "trip_type", "RatecodeID"))
+
 # Write each contract again as Parquet types, as TLC delivers it. Two copies cannot share a mistake.
 
 _TS = pa.timestamp("us")  # Local timestamps without time zone
@@ -167,6 +190,57 @@ SOURCE_SCHEMAS = {
 }
 SOURCE_SCHEMAS["2025-01"] = [*SOURCE_SCHEMAS["2023-02"], ("cbd_congestion_fee", pa.float64())]
 SOURCE_SCHEMAS["2026-06"] = [*SOURCE_SCHEMAS["2025-01"], ("request_source", pa.large_string())]
+# Green files change in the same months, and have other columns. TLC never filled ehail_fee in, so the oldest files
+# give it the null type of Parquet.
+GREEN_SCHEMAS = {
+    "2022-12": [
+        ("VendorID", pa.int64()),
+        ("lpep_pickup_datetime", _TS),
+        ("lpep_dropoff_datetime", _TS),
+        ("store_and_fwd_flag", pa.string()),
+        ("RatecodeID", pa.float64()),
+        ("PULocationID", pa.int64()),
+        ("DOLocationID", pa.int64()),
+        ("passenger_count", pa.float64()),
+        ("trip_distance", pa.float64()),
+        ("fare_amount", pa.float64()),
+        ("extra", pa.float64()),
+        ("mta_tax", pa.float64()),
+        ("tip_amount", pa.float64()),
+        ("tolls_amount", pa.float64()),
+        ("ehail_fee", pa.null()),
+        ("improvement_surcharge", pa.float64()),
+        ("total_amount", pa.float64()),
+        ("payment_type", pa.float64()),
+        ("trip_type", pa.float64()),
+        ("congestion_surcharge", pa.float64()),
+    ],
+    "2023-02": [
+        ("VendorID", pa.int32()),
+        ("lpep_pickup_datetime", _TS),
+        ("lpep_dropoff_datetime", _TS),
+        ("store_and_fwd_flag", pa.large_string()),
+        ("RatecodeID", pa.int64()),
+        ("PULocationID", pa.int32()),
+        ("DOLocationID", pa.int32()),
+        ("passenger_count", pa.int64()),
+        ("trip_distance", pa.float64()),
+        ("fare_amount", pa.float64()),
+        ("extra", pa.float64()),
+        ("mta_tax", pa.float64()),
+        ("tip_amount", pa.float64()),
+        ("tolls_amount", pa.float64()),
+        ("ehail_fee", pa.float64()),
+        ("improvement_surcharge", pa.float64()),
+        ("total_amount", pa.float64()),
+        ("payment_type", pa.int64()),
+        ("trip_type", pa.int64()),
+        ("congestion_surcharge", pa.float64()),
+    ],
+}
+GREEN_SCHEMAS["2025-01"] = [*GREEN_SCHEMAS["2023-02"], ("cbd_congestion_fee", pa.float64())]
+GREEN_SCHEMAS["2026-06"] = [*GREEN_SCHEMAS["2025-01"], ("request_source", pa.large_string())]
+SCHEMAS = {"yellow": SOURCE_SCHEMAS, "green": GREEN_SCHEMAS}
 
 
 @dataclass
@@ -179,36 +253,44 @@ class TestEnvironment:
     def __post_init__(self):
         self.source_dir = self.base / "source"
         self.source_dir.mkdir(parents=True, exist_ok=True)
-        self.manifest = self.base / "manifest.json"
+        self.manifest = self.base / "manifest.json"  # Of the yellow files
 
-    def config(self, start: str, end: str, first_delivery: str | None = None) -> Config:
-        names = {
-            c: f"{self.schema}.t{self.suffix}_{c}"
-            for c in ("approvals", "replaced", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
-        }
-        self.created_tables = list(names.values())
+    def manifest_of(self, service: str) -> Path:
+        return self.manifest if service == "yellow" else self.base / f"{service}_manifest.json"
+
+    def config(self, start: str, end: str, first_delivery: str | None = None, service: str = "yellow") -> Config:
+        """Both services use one landing folder here, so that only their own folders keep them apart."""
+        tables = ["approvals", "replaced", "bronze", "silver", "publications", "rejections"]
+        tables += ["gold", "gold_monthly"] if service == "yellow" else []
+        prefix = f"{self.schema}.t{self.suffix}_" + ("" if service == "yellow" else f"{service}_")
+        names = {table: prefix + table for table in tables}
+        self.created_tables += names.values()
         return Config(
-            manifest=str(self.manifest),
+            manifest=str(self.manifest_of(service)),
             landing=str(self.base / "landing"),
+            file_prefix=f"{service}_tripdata_",
             start=date.fromisoformat(start),
             end=date.fromisoformat(end),
             first_delivery=date.fromisoformat(first_delivery) if first_delivery else None,
             **names,
         )
 
-    def source(self, month: str, rows: list[dict], schema: str | None = None) -> Path:
+    def source(self, month: str, rows: list[dict], schema: str | None = None, service: str = "yellow") -> Path:
         """Write a synthetic monthly Parquet file with the schema that TLC used that month.
 
         Columns that trip() leaves out are present and NULL."""
-        fields = SOURCE_SCHEMAS[schema or contract_for(month).first_month]
+        name = f"{service}_tripdata_{month}.parquet"
+        fields = SCHEMAS[service][schema or contract_for(name).first_month]
         names = [n for n, _ in fields]
         data = {n: [row.get("airport_fee" if n == "Airport_fee" else n) for row in rows] for n in names}
         table = pa.table(data, schema=pa.schema(fields))
-        path = self.source_dir / f"yellow_tripdata_{month}.parquet"
+        path = self.source_dir / name
         pq.write_table(table, path)
         return path
 
-    def write_manifest(self, approved_files: dict[str, Path], pending: dict[str, Path] | None = None) -> None:
+    def write_manifest(
+        self, approved_files: dict[str, Path], pending: dict[str, Path] | None = None, service: str = "yellow"
+    ) -> None:
         """Pin the current bytes of each test input in a temporary manifest."""
         entries = []
         for status, group in (("approved", approved_files), ("pending", pending or {})):
@@ -216,16 +298,16 @@ class TestEnvironment:
                 content = Path(path).read_bytes()
                 entries.append(
                     {
-                        "file_name": f"yellow_tripdata_{month}.parquet",
+                        "file_name": f"{service}_tripdata_{month}.parquet",
                         "url": Path(path).resolve().as_uri(),
                         "bytes": len(content),
                         "sha256": hashlib.sha256(content).hexdigest(),
                         "status": status,
                     }
                 )
-        self.manifest.write_text(json.dumps({"files": entries}), encoding="utf-8")
+        self.manifest_of(service).write_text(json.dumps({"files": entries}), encoding="utf-8")
 
-    def restore_manifest(self, previous: str, retained: tuple[str, ...] = ()) -> None:
+    def restore_manifest(self, previous: str, retained: tuple[str, ...] = (), service: str = "yellow") -> None:
         """Approve an earlier manifest again without touching the source files.
 
         Months in retained use the copy already in landing, as a reviewed rollback does."""
@@ -233,11 +315,11 @@ class TestEnvironment:
         for entry in data["files"]:
             if any(month in entry["file_name"] for month in retained):
                 entry["use_retained_copy"] = True
-        self.manifest.write_text(json.dumps(data), encoding="utf-8")
+        self.manifest_of(service).write_text(json.dumps(data), encoding="utf-8")
 
 
 def staged(cfg: Config) -> list[tuple[str, str]]:
-    return sorted(stored_versions(Path(cfg.landing)))
+    return sorted(stored_versions(Path(cfg.landing), cfg.service))
 
 
 @pytest.fixture

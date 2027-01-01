@@ -11,7 +11,12 @@ from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
+from sdp.services import SERVICES, Service
+
 VALID_STATUSES = {"pending", "approved"}
+# Tables that only one of the services has
+OPTIONAL_TABLES = ("gold", "gold_monthly", "published", "published_monthly", "approved_publications", "public")
+OPTIONAL_TABLES += ("public_monthly", "service_months")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -47,12 +52,18 @@ class Config:
     replaced: str
     bronze: str
     silver: str
-    gold: str
-    gold_monthly: str
     publications: str
     rejections: str
     start: date  # Publish pickups from this day
     end: date  # until the day before this one.
+    gold: str = ""  # Only the yellow service has public Gold tables.
+    gold_monthly: str = ""
+    published: str = ""  # Copies of both Gold tables, with the number of their publication
+    published_monthly: str = ""
+    approved_publications: str = ""
+    public: str = ""  # The views that show the last approved publication
+    public_monthly: str = ""
+    service_months: str = ""  # The comparison of both services, published by the green job
     first_delivery: date | None = None  # An older file can hold the first trips of the window.
     file_prefix: str = "yellow_tripdata_"
     min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
@@ -67,6 +78,14 @@ class Config:
             raise ValueError("The window must start and end on the first day of a month, with start < end.")
         if self.first_delivery and (self.first_delivery.day != 1 or self.first_delivery > self.start):
             raise ValueError("first_delivery must be the first day of a month, up to the start of the window.")
+
+    @property
+    def service(self) -> Service:
+        """The prefix of the files says which taxi service these settings are for."""
+        for service in SERVICES.values():
+            if service.file_prefix == self.file_prefix:
+                return service
+        raise ValueError(f"file_prefix {self.file_prefix!r} belongs to no known service")
 
     def months(self) -> list[str]:
         """Return the published pickup months in [start, end) as YYYY-MM strings."""
@@ -113,8 +132,7 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
         replaced=tables["replaced"],
         bronze=tables["bronze"],
         silver=tables["silver"],
-        gold=tables["gold"],
-        gold_monthly=tables["gold_monthly"],
+        **{name: tables.get(name, "") for name in OPTIONAL_TABLES},
         publications=tables["publications"],
         rejections=tables["rejections"],
         start=date.fromisoformat(data["window"]["start"]),

@@ -44,6 +44,6 @@ def synchronize(spark: SparkSession, table: str, columns: dict[str, str], rows: 
 def publish_approvals(spark: SparkSession, cfg: Config, staged: list[StagedFile]) -> int:
     """Publish both tables and return the number of files whose approved version changed."""
     approved = {(file.file_name, file.sha256, file.file_rows) for file in staged}
-    replaced = stored_versions(Path(cfg.landing)) - {row[:2] for row in approved}
+    replaced = stored_versions(Path(cfg.landing), cfg.service) - {row[:2] for row in approved}
     synchronize(spark, cfg.replaced, REPLACED, replaced)
     return synchronize(spark, cfg.approvals, APPROVALS, approved)
