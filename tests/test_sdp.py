@@ -240,6 +240,20 @@ def test_batch_validation_and_gold_gate(spark, case):
         assert any(file_name in str(error.value) for file_name, _ in failed)
 
 
+def test_the_checks_never_join(spark):
+    """An incremental refresh computes the change of a join in parts, and runs the checks between the parts.
+
+    On Databricks, the validation once rejected June 2026 because it saw the new file in Silver and not yet in
+    Bronze. One aggregate over all the rows gives each version a single verdict."""
+    bronze = spark.createDataFrame(BRONZE, BATCH_SCHEMA)
+    silver = spark.createDataFrame(_window(BRONZE), BATCH_SCHEMA)
+    approvals = spark.createDataFrame(APPROVED, ddl(APPROVALS))
+    validation = validate_batches(bronze, silver, approvals, START)
+    for check in (validation, publication_gate(silver, validation, approvals)):
+        plan = check._jdf.queryExecution().analyzed().toString()
+        assert "Aggregate" in plan and "Join" not in plan
+
+
 STALE_CASES = {
     # The last update failed and left the verdict about BRONZE. Gold alone is refreshed after it.
     "loaded_twice": (_window(BRONZE + [BRONZE[3]]), APPROVED, FEB),
