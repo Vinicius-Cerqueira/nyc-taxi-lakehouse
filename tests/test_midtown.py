@@ -276,8 +276,8 @@ def test_file_replaced_after_its_hash_cannot_back_the_result(db, tmp_path, monke
 def test_cached_daily_recount_and_published_counts(
     db, inputs, strip, weekdays, weekends, medians, exceptions, weekend_months
 ):
-    if not inputs.directory.exists():
-        pytest.skip(f"Optional local sample, see analysis/midtown.md ({inputs.directory.name})")
+    if not all((inputs.directory / name).exists() for name in inputs.versions):
+        pytest.skip("Run python -m analysis.reproduce to cache the TLC files")
     midtown.analyze(db, inputs)
     assert db.sql("SELECT count(*) FROM summary WHERE paired != dates").fetchone() == (0,)
     results = db.sql("""

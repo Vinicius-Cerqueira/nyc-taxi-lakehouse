@@ -1,132 +1,83 @@
-# NYC Yellow Taxi trips, January to May 2023
+# Yellow taxi trips, January 2023 to June 2026
 
-All analyses cover **Yellow taxis only**. Months and hours use local New York pickup time.
+[Overview](../README.md) · [Flex Fare study](app_trips.md) · [SQL](answers.sql) · [Reproduce these results](#reproduce-these-results)
 
-These are reference results from the [five pinned Parquets](../config/manifest.json). The [local runner](reproduce.py) checks every table with DuckDB. The [local Spark test](../tests/test_sdp_snapshot.py) reproduces the six checks below using the SDP transformations. The [SDP report job](run_analysis.py) computes the same metrics against the live Gold tables.
+The report job writes this page from the two Gold tables. They hold 151,038,929 trips and US$ 4.23 billion in recorded charges, from 43 files with four different schemas.
 
-[SQL](answers.sql) · [PySpark](answers.py) · [Reproduce these results](#reproduce-these-results) · [Data exploration](exploration.md)
+## Did yellow taxis grow?
 
-## At a glance
+**It depends on which rows you keep.** Between the first halves of 2023 and 2026, recorded trips rose 17.1%. Outside Flex Fare they fell 10.3%. Drop the rows without a passenger count, as a routine cleaning step would, and the same files say that trips fell 9.1%.
 
-![Average monthly charges and passengers per eligible trip by pickup hour.](../docs/trip-metrics.svg)
+| January–June | 2023 | 2024 | 2025 | 2026 | 2023 to 2026 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All trips | 19,493,565 | 20,332,075 | 24,083,371 | 22,836,517 | **+17.1%** |
+| Outside Flex Fare | 18,965,013 | 18,356,090 | 18,664,770 | 17,010,737 | **−10.3%** |
+| With a passenger count | 18,637,301 | 18,134,981 | 18,525,789 | 16,935,458 | **−9.1%** |
+| Passenger coverage | 95.61% | 89.19% | 76.92% | 74.16% | |
 
-- **Charges** averaged **$90,120,269.65 per month**, weighting the five monthly totals equally. The [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines `total_amount` as the amount charged to passengers. Cash tips are excluded.
-- **Passenger volume** peaked at **18:00** in May, with **10,722.35 recorded passengers per day** in that hour. The denominator is all 31 calendar days.
-- **Occupancy** peaked at **02:00**, with **1.4541 passengers per eligible trip**. Counts were positive on 95.40% of May trips. Dropping trips with zero reported passengers from Gold would remove **$1,534,041.40** in May charges.
+## Month by month
 
-## 1. Average of the monthly `total_amount` totals
+A trip counts in its local pickup month, even when TLC delivered it in the file of another month. Late trips came up to 2 files after their month, so 2026-05 and 2026-06 can still change.
 
-**Answer: US$ 90,120,269.65 per month** (average of the 5 monthly totals, US$ 90,120,269.646 with three decimal places).
+| Pickup month | Trips | Flex Fare | Charges (US$) | Passenger coverage | Passengers per covered trip | From other files |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2023-01 | 3,066,731 | 2.3% | 82,863,705.31 | 96.0% | 1.386 | 13 |
+| 2023-02 | 2,914,003 | 2.6% | 78,381,600.43 | 95.7% | 1.376 | 103 |
+| 2023-03 | 3,403,660 | 2.6% | 94,634,027.66 | 95.7% | 1.376 | 83 |
+| 2023-04 | 3,288,248 | 2.8% | 92,956,843.11 | 95.5% | 1.408 | 93 |
+| 2023-05 | 3,513,664 | 2.9% | 101,766,021.28 | 95.4% | 1.383 | 65 |
+| 2023-06 | 3,307,259 | 3.0% | 96,137,360.23 | 95.3% | 1.393 | 66 |
+| 2023-07 | 2,907,093 | 2.9% | 83,050,030.30 | 95.6% | 1.424 | 44 |
+| 2023-08 | 2,824,201 | 3.1% | 80,851,309.60 | 95.4% | 1.409 | 26 |
+| 2023-09 | 2,846,741 | 4.9% | 84,781,396.93 | 93.7% | 1.376 | 51 |
+| 2023-10 | 3,522,269 | 4.4% | 102,749,077.92 | 94.3% | 1.379 | 37 |
+| 2023-11 | 3,339,731 | 4.0% | 95,836,227.29 | 94.8% | 1.376 | 47 |
+| 2023-12 | 3,376,537 | 5.3% | 96,371,447.87 | 93.4% | 1.427 | 13 |
+| 2024-01 | 2,964,623 | 4.7% | 79,456,638.76 | 94.2% | 1.354 | 17 |
+| 2024-02 | 3,007,533 | 6.2% | 80,073,797.21 | 92.7% | 1.342 | 22 |
+| 2024-03 | 3,582,611 | 11.9% | 97,162,539.11 | 87.0% | 1.355 | 6 |
+| 2024-04 | 3,514,295 | 11.6% | 96,620,076.26 | 87.2% | 1.351 | 15 |
+| 2024-05 | 3,723,843 | 10.9% | 105,662,491.74 | 88.1% | 1.339 | 43 |
+| 2024-06 | 3,539,170 | 11.6% | 98,854,290.75 | 87.4% | 1.353 | 28 |
+| 2024-07 | 3,076,876 | 9.1% | 86,417,596.46 | 90.0% | 1.369 | 20 |
+| 2024-08 | 2,979,192 | 8.7% | 84,225,308.56 | 90.4% | 1.373 | 60 |
+| 2024-09 | 3,633,025 | 13.3% | 103,683,171.72 | 85.8% | 1.316 | 44 |
+| 2024-10 | 3,833,780 | 10.3% | 108,992,892.43 | 88.8% | 1.322 | 49 |
+| 2024-11 | 3,646,372 | 10.2% | 100,829,501.83 | 89.0% | 1.340 | 53 |
+| 2024-12 | 3,668,371 | 8.9% | 103,889,576.09 | 90.3% | 1.375 | 34 |
+| 2025-01 | 3,475,236 | 15.5% | 89,005,350.57 | 83.7% | 1.309 | 32 |
+| 2025-02 | 3,577,543 | 22.6% | 89,547,719.11 | 76.8% | 1.286 | 31 |
+| 2025-03 | 4,145,231 | 22.1% | 108,878,221.10 | 77.3% | 1.300 | 7 |
+| 2025-04 | 3,970,568 | 18.8% | 105,596,876.87 | 80.6% | 1.318 | 22 |
+| 2025-05 | 4,591,844 | 26.1% | 123,430,419.10 | 73.4% | 1.304 | 23 |
+| 2025-06 | 4,322,949 | 28.1% | 118,393,545.05 | 71.4% | 1.308 | 9 |
+| 2025-07 | 3,898,971 | 26.6% | 104,599,459.73 | 72.8% | 1.325 | 15 |
+| 2025-08 | 3,574,080 | 24.8% | 94,315,391.11 | 74.7% | 1.339 | 6 |
+| 2025-09 | 4,251,019 | 25.1% | 117,809,613.95 | 74.4% | 1.273 | 11 |
+| 2025-10 | 4,428,708 | 22.4% | 119,458,159.20 | 77.1% | 1.283 | 22 |
+| 2025-11 | 4,181,432 | 24.3% | 107,107,185.24 | 75.3% | 1.295 | 12 |
+| 2025-12 | 4,305,003 | 27.8% | 132,924,243.91 | 71.8% | 1.322 | 6 |
+| 2026-01 | 3,724,894 | 29.2% | 108,686,740.19 | 70.4% | 1.263 | 12 |
+| 2026-02 | 3,399,866 | 30.1% | 102,381,111.95 | 69.5% | 1.237 | 16 |
+| 2026-03 | 3,952,443 | 23.9% | 118,958,209.78 | 75.7% | 1.236 | 11 |
+| 2026-04 | 3,831,256 | 20.9% | 114,939,056.75 | 78.8% | 1.251 | 28 |
+| 2026-05 | 4,090,824 | 23.4% | 124,709,178.77 | 76.3% | 1.248 | 2 |
+| 2026-06 | 3,837,234 | 26.4% | 117,093,564.26 | 73.3% | 1.262 | 3 |
 
-Each trip counts in its pickup month. Sums use `DECIMAL(38,6)`, and negative and large amounts are kept to preserve the charges exactly as recorded.
+## How to read these numbers
 
-The mean charge per trip divides each month's total by the number of trips in that month.
-
-| Pickup month | Trips | Total (US$) | US$ per trip | Trips below US$0 | Negative sum (US$) | Maximum (US$) |
-|---|---:|---:|---:|---:|---:|---:|
-| 2023-01 | 3,066,726 | 82,863,594.11 | 27.02 | 25,204 | -604,996.84 | 1,169.40 |
-| 2023-02 | 2,914,003 | 78,381,600.43 | 26.90 | 24,903 | -593,324.65 | 2,208.10 |
-| 2023-03 | 3,403,660 | 94,634,027.66 | 27.80 | 29,760 | -729,063.73 | 2,100.00 |
-| 2023-04 | 3,288,248 | 92,956,843.11 | 28.27 | 29,763 | -752,790.49 | 2,451.00 |
-| 2023-05 | 3,513,645 | 101,765,282.92 | 28.96 | 31,777 | -808,129.06 | 6,304.90 |
-| **Sum** | 16,186,282 | 450,601,348.23 | | 141,407 | -3,488,304.77 | |
-| **Average of 5 months** | | 90,120,269.646 | | | | |
-
-With trips as the denominator, the average amount would be US$ 27.84 per trip (450,601,348.23 / 16,186,282). In the main answer, every month has the same weight.
-
-## 2. Passenger volume and occupancy by pickup hour in May 2023
-
-The table shows the averages per pickup hour. For the whole month, 1.3830 passengers per eligible trip.
-
-The average includes trips from any file with a May pickup and a non-null, non-zero `passenger_count`. Coverage is the share of the hour's trips that enter the average.
-
-The last two columns divide the recorded passengers in each hour by eligible trips and by all 31 calendar days, respectively. The May row combines all hours. These counts measure recorded boardings. They cannot identify unique riders or unmet demand.
-
-| Hour | Trips | Nulls | Zeros | Eligible | Coverage | Passengers | Per eligible trip | Per day |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 00 | 94,074 | 3,275 | 1,017 | 89,782 | 95.44% | 128,112 | 1.4269 | 4,132.65 |
-| 01 | 61,343 | 2,306 | 647 | 58,390 | 95.19% | 83,857 | 1.4362 | 2,705.06 |
-| 02 | 39,692 | 1,620 | 458 | 37,614 | 94.76% | 54,693 | 1.4541 | 1,764.29 |
-| 03 | 26,083 | 1,250 | 262 | 24,571 | 94.20% | 35,650 | 1.4509 | 1,150.00 |
-| 04 | 18,024 | 1,717 | 176 | 16,131 | 89.50% | 22,646 | 1.4039 | 730.52 |
-| 05 | 20,303 | 1,549 | 273 | 18,481 | 91.03% | 23,719 | 1.2834 | 765.13 |
-| 06 | 49,490 | 2,624 | 979 | 45,887 | 92.72% | 57,865 | 1.2610 | 1,866.61 |
-| 07 | 99,582 | 5,109 | 2,148 | 92,325 | 92.71% | 118,318 | 1.2815 | 3,816.71 |
-| 08 | 135,525 | 6,367 | 2,950 | 126,208 | 93.13% | 163,493 | 1.2954 | 5,273.97 |
-| 09 | 150,172 | 5,207 | 3,158 | 141,807 | 94.43% | 186,022 | 1.3118 | 6,000.71 |
-| 10 | 162,487 | 4,383 | 3,355 | 154,749 | 95.24% | 208,480 | 1.3472 | 6,725.16 |
-| 11 | 176,555 | 4,359 | 3,576 | 168,620 | 95.51% | 229,629 | 1.3618 | 7,407.39 |
-| 12 | 190,263 | 4,639 | 3,701 | 181,923 | 95.62% | 250,255 | 1.3756 | 8,072.74 |
-| 13 | 194,824 | 4,669 | 3,958 | 186,197 | 95.57% | 257,838 | 1.3848 | 8,317.35 |
-| 14 | 211,942 | 5,175 | 4,251 | 202,516 | 95.55% | 281,460 | 1.3898 | 9,079.35 |
-| 15 | 216,567 | 5,383 | 4,257 | 206,927 | 95.55% | 290,038 | 1.4016 | 9,356.06 |
-| 16 | 216,398 | 5,364 | 3,985 | 207,049 | 95.68% | 289,587 | 1.3986 | 9,341.52 |
-| 17 | 236,207 | 5,986 | 4,110 | 226,111 | 95.73% | 314,258 | 1.3898 | 10,137.35 |
-| 18 | 250,490 | 6,137 | 4,128 | 240,225 | 95.90% | 332,393 | 1.3837 | 10,722.35 |
-| 19 | 224,290 | 5,002 | 3,489 | 215,799 | 96.21% | 300,485 | 1.3924 | 9,693.06 |
-| 20 | 198,821 | 4,257 | 2,723 | 191,841 | 96.49% | 268,770 | 1.4010 | 8,670.00 |
-| 21 | 203,316 | 4,868 | 2,458 | 195,990 | 96.40% | 278,204 | 1.4195 | 8,974.32 |
-| 22 | 189,027 | 5,595 | 2,100 | 181,332 | 95.93% | 258,812 | 1.4273 | 8,348.77 |
-| 23 | 148,170 | 4,955 | 1,566 | 141,649 | 95.60% | 201,439 | 1.4221 | 6,498.03 |
-| **May** | 3,513,645 | 101,796 | 59,725 | 3,352,124 | 95.40% | 4,636,023 | 1.3830 | 149,549.13 |
-
-Coverage per hour: lowest at 04h (89.50%) and highest at 20h (96.49%). The difference in coverage limits how far the averages generalize. The number of passengers in the excluded trips is unknown.
-
-Counting zeros as zero passengers and keeping nulls out, the May average would be 1.3588 (3,411,849 trips with `passenger_count` filled in), versus 1.3830 under the adopted rule.
-
-### Distribution of `passenger_count` in May
-
-| passenger_count | Trips |
-|---:|---:|
-| null | 101,796 |
-| 0 | 59,725 |
-| 1 | 2,568,165 |
-| 2 | 521,903 |
-| 3 | 125,505 |
-| 4 | 63,671 |
-| 5 | 44,480 |
-| 6 | 28,370 |
-| 7 | 10 |
-| 8 | 17 |
-| 9 | 3 |
-
-The 30 trips with 7 or more passengers were kept. The monthly average was 1.383011. With only 1 to 6 passengers, it would be 1.382953 (difference of 0.000057).
-
-## 3. App trips and passenger coverage by month
-
-**Answer: 2.65% of the trips were Flex Fare**, requested in an app at an upfront price. They arrive without a passenger count, so the averages above leave them out. [Three years later](app_trips.md) they were about a quarter of the trips.
-
-Eligible trips have a non-null, non-zero `passenger_count`. Coverage is their share. The report job adds a warning when a month falls below the limit in the configuration.
-
-| Pickup month | Trips | Flex Fare | Share | Flex Fare charges (US$) | Eligible | Coverage |
-|---|---:|---:|---:|---:|---:|---:|
-| 2023-01 | 3,066,726 | 71,743 | 2.34% | 2,090,131.14 | 2,943,819 | 95.99% |
-| 2023-02 | 2,914,003 | 76,817 | 2.64% | 2,154,932.35 | 2,789,908 | 95.74% |
-| 2023-03 | 3,403,660 | 87,619 | 2.57% | 2,595,633.57 | 3,257,677 | 95.71% |
-| 2023-04 | 3,288,248 | 90,690 | 2.76% | 2,738,268.57 | 3,140,608 | 95.51% |
-| 2023-05 | 3,513,645 | 101,796 | 2.90% | 3,257,262.93 | 3,352,124 | 95.40% |
-
-## Internal cross-check
-
-SQL and PySpark use the same input rows. For passenger averages, daily volume and coverage, differences below 1e-12 or nulls in both calculations are accepted.
-
-- [OK] Trips, total charges and mean charge per trip by month
-- [OK] Period sum and average of the monthly totals
-- [OK] Trip count and average amount per trip (difference < 0.000001)
-- [OK] Counts, passengers per trip, daily volume and coverage per hour in May
-- [OK] May daily volume and passenger average counting zeros
-- [OK] Trips and total charges by month in both Gold tables
-
-For the original five files, the [acceptance checks](../validation/check_acceptance.py) compare the primary metrics with fixed values. The [DuckDB queries](exploration.md#reproduce-locally) also cover the two additional measures.
+- **A trip is a record.** TLC publishes no trip ID, so nothing is deduplicated. [The study](app_trips.md#is-any-ride-counted-twice) measures refunds and repeated rows apart.
+- **Flex Fare is a price agreed before the trip.** Most of these requests come from apps, and they arrive without a passenger count. "Outside Flex Fare" can still include metered trips that someone requested in an app.
+- **Coverage is the share of trips with a passenger count above zero.** Passengers per trip describe only those trips. In June 2026 they leave out one trip in four.
+- **Charges are `total_amount`,** including negative values and without cash tips, as the [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines it.
 
 ## Reproduce these results
 
-From the project root, use a Python 3.12 virtual environment. The first line installs this project and DuckDB, without Spark.
+DuckDB rebuilds both tables from the 43 approved files, without any pipeline code, and compares them with this page. The first run downloads 2.6 GB into `data/`. With the files there, it takes about a minute.
 
 ```bash
 python -m pip install -e .
 python -m analysis.reproduce
-python -m analysis.midtown reference
 ```
 
-The first run downloads about 264 MB into `data/`. Each run verifies the file hashes, runs the report SQL on the Parquets and compares every table with this page at displayed precision. Open `results/local-answers.md`. The local report works offline once the verified files are cached.
+On Databricks, run `databricks bundle run analysis`. See [Operations](../docs/operations.md#run-and-inspect).
