@@ -39,15 +39,20 @@ A reviewed manifest decides which version counts. Bronze keeps all of them, and 
 
 ## On Databricks
 
-[![PLACE_ALT](docs/evidence/new-month.svg)](docs/evidence/README.md)
+[![A new month on Databricks. July 2026 arrives. One of four Auto Loader streams wrote 3,530,109 rows to Bronze. Silver read only those rows, in 10 seconds. Gold changed only what it had to. The job also verified the files before and compared every trip with them afterwards.](docs/evidence/new-month.svg)](docs/evidence/README.md)
 
-PLACE_TABLE
+| What arrived | Bronze wrote | Silver | `gold_trips` | Pipeline |
+| --- | ---: | --- | --- | ---: |
+| The first 40 files | 142,679,303 rows | everything, 52 s | everything, 40 s | 235 s |
+| July 2026 | 3,530,109 rows | new rows, 10 s | changed rows, 18 s | 123 s |
+| The same files again | nothing | skipped | skipped | 55 s |
+| April 2023, corrected | 3,288,250 rows | changed rows, 25 s | changed rows, 45 s | 166 s |
 
 [Every run, its logs and what went wrong on the way](docs/evidence/README.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml) · [Layers and table contracts](docs/architecture.md)
 
 ## What makes it hard
 
-- **Read only what changed.** The first incremental design was slower than computing everything again, 184 seconds against 52 in Silver. [Inverting one join](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one) brought it to 12.
+- **Read only what changed.** The first incremental design was slower than computing everything again, 184 seconds against 52 in Silver. [Inverting one join](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one) brought it to 10.
 - **A check can see half of a change.** In an incremental refresh, a validation rejected a correct month because it saw the new trips in one table and not yet in the other. [The checks no longer join tables](docs/decisions.md#2-a-check-that-saw-half-of-a-change).
 - **Nothing is deleted as a duplicate.** TLC publishes no trip ID. `DISTINCT` would delete real trips and still miss the 387,200 rides that were recorded twice.
 - **A failed check publishes nothing.** Gold compares its rows with the verdict about them, because a failed update can leave an old verdict behind.
@@ -56,13 +61,13 @@ PLACE_TABLE
 
 ## Run it
 
-**The study**, with Python 3.12 and DuckDB. It reads the public files over HTTP, took PLACE_STUDY here and saves nothing.
+**See the rides recorded twice**, with Python 3.12 and DuckDB. It reads six of the public files over HTTP, took 25 seconds here and saves nothing.
 
 ```bash
 python -m pip install duckdb==1.5.5 && python -m analysis.app_trips
 ```
 
-**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 75 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install.
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 85 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install.
 
 ```bash
 python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null

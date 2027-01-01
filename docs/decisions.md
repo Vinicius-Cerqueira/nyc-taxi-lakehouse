@@ -24,7 +24,7 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 | One verdict per file version | The checks are one aggregate over a union. | See [the join](#2-a-check-that-saw-half-of-a-change) | Less familiar than a join. | |
 | Never publish a failed check | Each Gold query compares its own Silver rows with the verdict about them. | Trusting the verdict alone. A failed update leaves the earlier one visible | One more aggregate in each Gold table. | |
 | One stream per schema | Auto Loader reads the folder of each contract. | See [one stream per file](#3-one-stream-per-file) | A file with another schema must go to another folder. | |
-| Trust the published rows | The same job reads the source files again and compares every trip with Gold. | A separate job that someone has to remember | It is more than a third of the run time, and it runs after the publication. | The run time matters more than finding out the same day |
+| Trust the published rows | The same job reads the source files again and compares every trip with Gold. | A separate job that someone has to remember | It takes half of the run time, and it runs after the publication. | The run time matters more than finding out the same day |
 | Do not report an old result as current | The report requires the approved versions and one completed update, before and after its queries. | Trusting the state of the last update | It blocks when an event is late. | False blocks become frequent |
 
 ## What the measurements changed
@@ -33,7 +33,7 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 
 The first design joined Silver with the table of approved files. Each new month was a new row in that table, and a new row could match anything in Bronze, so the engine read all of it. Adding April 2026 took 184 seconds in Silver. Computing everything again took 52.
 
-The [current design](../src/sdp/silver.py) inverts the question. Silver keeps every version that is not in `replaced_files`. A new month does not change that table, so the refresh reads the new file and nothing else. June 2026 took 12 seconds.
+The [current design](../src/sdp/silver.py) inverts the question. Silver keeps every version that is not in `replaced_files`. A new month does not change that table, so the refresh reads the new file and nothing else. June 2026 took 12 seconds and July took 10.
 
 ### 2. A check that saw half of a change
 

@@ -85,7 +85,7 @@ A negative charge usually reverses an earlier one, but no field links the two. T
 
 TLC publishes no trip ID, so a table with few columns shows repeated rows that are different trips. With all the columns, 14 rows repeat another one exactly.
 
-**`DISTINCT` misses the real problem.** Since July 2026 one provider sends some rides twice, and the two records differ in payment type, total and passenger count. [387,200 rides](app_trips.md#is-any-ride-counted-twice) have a second record that no `DISTINCT` finds.
+**`DISTINCT` misses the real problem.** Since July 2026 one provider sends some rides twice, and the two records differ in payment type and passenger count. [387,200 rides](app_trips.md#is-any-ride-counted-twice) have a second record that no `DISTINCT` finds.
 
 **Decision:** delete nothing, and count the second records apart.
 
