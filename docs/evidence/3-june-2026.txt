@@ -1,0 +1,55 @@
+# June 2026 arrives, and the validation rejects it by mistake
+
+Job sdp_workflow, 2027-01-01 01:16:04Z to 2027-01-01 01:21:38Z, 334 s, USER_CANCELED
+Parameters: none
+    verify_files         SUCCESS        40 s
+    refresh_tables       USER_CANCELED  293 s
+    compare_with_files   SKIPPED       
+    write_report         SKIPPED       
+
+## verify_files
+
+code identity: sha256=ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558 files=54
+01:16:23 spark.version=4.2.0
+01:16:42 Approved versions that changed: 1 of 43
+43 files with the approved SHA-256. The last one: yellow_tripdata_2026-06.parquet sha256=f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b rows=3837248
+
+## refresh_tables, from the pipeline event log
+
+<update 1> | 01:16:45Z to 01:18:32Z, 107 s | FAILED
+    batch_validation         FAILED                          20 s  ROW_BASED
+    bronze_from_2022_12      COMPLETED         no new file    4 s
+    bronze_from_2023_02      COMPLETED         no new file    3 s
+    bronze_from_2025_01      COMPLETED         no new file    4 s
+    bronze_from_2026_06      COMPLETED      3,837,248 rows   16 s
+    gold_monthly_trips       SKIPPED
+    gold_trips               SKIPPED
+    silver_trips             COMPLETED    151,038,929 rows   12 s  APPEND_ONLY
+<update 2> | 01:18:34Z to 01:19:42Z, 68 s | FAILED
+    batch_validation         FAILED                          14 s  ROW_BASED
+    bronze_from_2022_12      COMPLETED         no new file    3 s
+    bronze_from_2023_02      COMPLETED         no new file    3 s
+    bronze_from_2025_01      COMPLETED         no new file    3 s
+    bronze_from_2026_06      COMPLETED         no new file    3 s
+    gold_monthly_trips       SKIPPED
+    gold_trips               SKIPPED
+    silver_trips             COMPLETED    151,038,929 rows    1 s  NO_OP
+<update 3> | 01:19:45Z to 01:21:13Z, 88 s | FAILED
+    batch_validation         FAILED                          13 s  ROW_BASED
+    bronze_from_2022_12      COMPLETED         no new file    3 s
+    bronze_from_2023_02      COMPLETED         no new file    3 s
+    bronze_from_2025_01      COMPLETED         no new file    3 s
+    bronze_from_2026_06      COMPLETED         no new file    3 s
+    gold_monthly_trips       SKIPPED
+    gold_trips               SKIPPED
+    silver_trips             COMPLETED    151,038,929 rows    1 s  NO_OP
+<update 4> | 01:21:16Z to 01:21:32Z, 15 s | CANCELED
+
+    <update 1> Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' has FAILED.
+    [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet, bronze_silver_count, bronze_silver_sum'. Input data: 'Input could not be determined from the violating output record.'. Output record: '{"source_file":"yellow_tripdata_2026-06.parquet","sha256":"f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b","approved":true,"parquet_rows":3837248,"bronze_rows":null,"loads":null,"bronze_window_rows":null,"bronze_window_sum":null,"silver_rows":3837247,"silver_sum":1.1709387078E8,"reasons":["batch_in_bronze","one_load_per_batch","bronze_matches_parquet","bronze_silver_count","bronze_silver_sum"],"ok":false}'. Missing input data: true
+
+    <update 2> Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' has FAILED.
+    [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet, bronze_silver_count, bronze_silver_sum'. Input data: 'Input could not be determined from the violating output record.'. Output record: '{"source_file":"yellow_tripdata_2026-06.parquet","sha256":"f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b","approved":true,"parquet_rows":3837248,"bronze_rows":null,"loads":null,"bronze_window_rows":null,"bronze_window_sum":null,"silver_rows":3837247,"silver_sum":1.1709387078E8,"reasons":["batch_in_bronze","one_load_per_batch","bronze_matches_parquet","bronze_silver_count","bronze_silver_sum"],"ok":false}'. Missing input data: true
+
+    <update 3> Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' has FAILED.
+    [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet, bronze_silver_count, bronze_silver_sum'. Input data: 'Input could not be determined from the violating output record.'. Output record: '{"source_file":"yellow_tripdata_2026-06.parquet","sha256":"f340c62a18885c56176433c9db28e97d0a8a14e6e49869276ad8afb20ebf088b","approved":true,"parquet_rows":3837248,"bronze_rows":null,"loads":null,"bronze_window_rows":null,"bronze_window_sum":null,"silver_rows":3837247,"silver_sum":1.1709387078E8,"reasons":["batch_in_bronze","one_load_per_batch","bronze_matches_parquet","bronze_silver_count","bronze_silver_sum"],"ok":false}'. Missing input data: true
