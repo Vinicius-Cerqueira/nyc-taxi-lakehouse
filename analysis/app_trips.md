@@ -10,7 +10,7 @@ This study checks the [lakehouse](answers.md) from outside. DuckDB reads the pub
 
 ## The counts
 
-| January–October | All trips | Flex Fare | Share | Outside Flex Fare | With a passenger count |
+| January–October | All trips | Flex Fare | Share | Outside Flex Fare | Passenger count above zero |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 2023 | 31,593,944 | 996,678 | 3.2% | 30,597,266 | 30,098,154 |
 | 2024 | 33,854,980 | 3,391,267 | 10.0% | 30,463,713 | 30,121,126 |
@@ -91,7 +91,7 @@ Nearly every repeat comes from three weeks. In September and October 2024, 15,91
 
 The 46 files hold 166,148,041 trip records. In all of them, `passenger_count` is missing on every Flex Fare trip and on no other trip. The column is still there, with the same type, so a schema check passes. But the share of records with a passenger count above zero fell from 95.4% in May 2023 to 69.4% in October 2026.
 
-**A routine filter then reverses the trend.** Dropping the rows without a passenger count turns 20.1% more trips into 8.3% fewer. It also keeps the second record of a ride and drops the first.
+**A routine filter then reverses the trend.** Keeping only the rows with a passenger count above zero turns 20.1% more trips into 8.3% fewer. Dropping only the missing counts gives 9.4% fewer, because they are exactly the Flex Fare trips. Both filters also drop the Flex Fare record of a ride that was sent twice.
 
 The pipeline therefore keeps every row and measures what a consumer has to know. Its [`gold_monthly_trips`](../docs/architecture.md#what-a-consumer-can-rely-on) table has the coverage, the rides and the records that repeat one, by pickup month and type of fare, and the [report job](run_analysis.py) warns about them. The limit for the coverage is 90%. It was first crossed in March 2024, at 87.0%.
 
@@ -120,7 +120,7 @@ The [tests](../tests/test_app_trips.py) download nothing. They run the queries o
 
 Passenger coverage is the share of records with a passenger count above zero.
 
-| File | All trips | Flex Fare | Share | Outside Flex Fare | With a passenger count | Passenger coverage |
+| File | All trips | Flex Fare | Share | Outside Flex Fare | Passenger count above zero | Passenger coverage |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2023-01 | 3,066,766 | 71,743 | 2.3% | 2,995,023 | 2,943,859 | 96.0% |
 | 2023-02 | 2,913,955 | 76,817 | 2.6% | 2,837,138 | 2,789,861 | 95.7% |

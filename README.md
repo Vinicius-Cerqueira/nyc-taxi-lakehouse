@@ -11,7 +11,7 @@ Every New York yellow taxi trip since January 2023, **166 million records** from
 
 Did New York's yellow taxis grow? The same files say **+20.1%** or **−8.3%**. It depends on one cleaning step.
 
-[![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count each ride once, without refunds and double records: +19.3%. Drop the rows without a passenger count, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
+[![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count each ride once, without refunds and double records: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
 
 All the growth is in Flex Fare, a price agreed before the ride, mostly in an app. In October 2026, 28.3% of the trip records came from requests in **Uber or Lyft**.
 

@@ -150,7 +150,7 @@ def year_table(rows: list[dict], period: str) -> list[str]:
             line("Records", "trips"),
             line("Rides, each counted once", "rides"),
             line("Rides outside Flex Fare", "other_rides"),
-            line("Records with a passenger count", "with_passenger_count"),
+            line("Records with a passenger count above zero", "with_passenger_count"),
             ("Passenger coverage", *coverage, ""),
         ],
     )
@@ -196,8 +196,8 @@ def render_answers(results: dict) -> list[str]:
             "",
             f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, records "
             f"{records}. A ride can have more than one record, such as a refund. With each ride counted once, the "
-            f"total {rides}, and outside Flex Fare it {others}. Drop the rows without a passenger count, as a "
-            f"routine cleaning step would, and the same files say that trips {counted}.",
+            f"total {rides}, and outside Flex Fare it {others}. Keep only the rows with a passenger count above zero, "
+            f"as a routine cleaning step would, and the same files say that trips {counted}.",
             "",
             *year_table(years, period),
             "",

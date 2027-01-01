@@ -409,7 +409,7 @@ def test_every_number_in_the_text_comes_from_a_table():
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8")
     text = "\n".join(line for line in page.splitlines() if not line.startswith("|"))
     months = {row[0]: row for row in published("File")}
-    (old, _, _, old_counted), (new, _, _, new_counted) = same_months("2023"), same_months("2026")
+    (old, _, old_others, old_counted), (new, _, new_others, new_counted) = same_months("2023"), same_months("2026")
     pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 11)]
     last = months["2026-10"]
     limit = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))["min_passenger_coverage"]
@@ -448,6 +448,7 @@ def test_every_number_in_the_text_comes_from_a_table():
     expected = {
         percent(100 * new / old - 100),
         percent(100 - 100 * new_counted / old_counted),
+        percent(100 - 100 * new_others / old_others),  # Dropping only the missing counts drops the Flex Fare trips.
         percent(min(100 * b[1] / a[1] - 100 for a, b in pairs)),
         percent(min(100 - 100 * b[4] / a[4] for a, b in pairs)),
         f"{large:,}",
