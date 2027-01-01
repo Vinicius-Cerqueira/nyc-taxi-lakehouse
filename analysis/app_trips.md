@@ -6,7 +6,7 @@ From January to October, New York's yellow taxis had 20.1% more trip records in 
 
 ![New York yellow taxi rides, January to October 2026 against 2023, each counted once. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
 
-This study checks the [lakehouse](answers.md) from outside. DuckDB reads the public files directly, with its own queries, and counts each record in the month of its file. Only the list of files comes from the pipeline. The lakehouse counts it in its pickup month. The totals of a year differ by less than a hundred records, and the percentages are the same.
+This study checks the [lakehouse](answers.md) from outside. DuckDB reads the public files directly, with its own queries. Only the list of files comes from the pipeline. The study counts each record in the month of its file, and the lakehouse counts it in its pickup month. The totals of a year differ by less than a hundred records, and the percentages are the same.
 
 ## The counts
 

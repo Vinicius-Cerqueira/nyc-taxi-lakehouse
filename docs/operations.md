@@ -86,10 +86,10 @@ The changed trip began on March 31, so March must move and April must not. The f
 | Event | Gold afterwards | Report |
 | --- | --- | --- |
 | A file is missing, changed or has another schema | The previous result, which is still the approved one | Does not run |
-| An invalid value reaches Silver, or the validation fails | The previous result. Bronze and Silver may already be new | Does not run |
+| The validation fails, for example on a passenger count that is not a whole number | The previous result. Bronze and Silver may already be new | Does not run |
 | Someone refreshes only Gold after a failed validation | The previous result. Gold compares its Silver with the earlier verdict and refuses | Blocks |
 | One Gold table refreshes and the other does not | One new and one previous table | Blocks, and the comparison fails |
-| The comparison with the files finds a difference | The new result, which is wrong. Direct queries can read it until the next run | Does not run, and the job sends the email |
+| The comparison with the files finds a difference | The new result, which is wrong. Direct queries can read it until the next run | Does not run. If `failure_emails` has an address, the job writes to it |
 | The event log is late or incomplete | Possibly current | Blocks |
 
 **Nothing blocks a direct query.** Silver is published before the validation, and Gold before the comparison with the files. Consumers who need the comparison should read the report, or wait for the job to finish. There is no transaction across tables in a pipeline update, and the event log is delivered on a [best-effort basis](https://docs.databricks.com/aws/en/ldp/monitor-event-logs).

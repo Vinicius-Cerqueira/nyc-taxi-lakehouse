@@ -20,7 +20,7 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 | --- | --- | --- |
 | `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes two small tables](../src/sdp/approvals.py), the approved versions and the replaced ones. | Nothing is published. The message names the file and the column or hash. |
 | `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation and both Gold tables. | Gold keeps its previous rows. |
-| `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run, and the job sends the failure email. |
+| `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run. Anyone in `failure_emails` gets an email. |
 | `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns when the data changes its meaning. It also says when TLC has published a file that nobody has reviewed. | |
 
 ## Layers
