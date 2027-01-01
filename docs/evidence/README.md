@@ -2,7 +2,7 @@
 
 [Overview](../../README.md) · [Architecture](../architecture.md) · [Decisions](../decisions.md) · [Operations](../operations.md) · [Bundle](../../databricks.yml)
 
-The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with CLI 1.34.0 and Spark 4.2.0. At the end, Bronze had 169,547,590 rows from 47 files and Gold had 166,147,888 trips.
+The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with CLI 1.34.0 and Spark 4.2.0. With the 47 files in place, Bronze had 169,547,590 rows and Gold had 166,147,888 trips.
 
 **Every row matched the source.** With all the files in place, the [comparison with the files](5-august-to-october-2026.txt) passed its 21 criteria. Nine of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
 
@@ -42,8 +42,8 @@ The other 46 files were not loaded again. After each run, every published trip w
 ## What went wrong on the way
 
 - **April took longer than a full refresh.** The engine read all of Bronze to add one month. [The join was inverted](../decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), and July took 10 seconds.
-- **June was rejected by mistake.** The [record in the error](3-june-2026.txt) has the June trips of Silver and none of Bronze, although both tables were complete. Databricks tried three times with the same result, and Gold kept its previous rows. [The checks no longer join tables](../decisions.md#2-a-check-that-saw-half-of-a-change), and June was published in a later run.
-- **A stopped run left a file behind.** One attempt stored the May file and failed before approving it, on a control table with an outdated column. [The next update](stored-but-not-approved.txt) loaded its 4,090,836 rows into Bronze. Silver left them out, because nobody had approved the file yet, and published them only in the run that did.
+- **June was rejected by mistake.** The [record in the error](3-june-2026.txt) has the June trips of Silver and none of Bronze, although both tables were complete. Databricks tried three times with the same result, and Gold kept its previous rows. [The checks no longer join tables](../decisions.md#2-checks-that-ran-in-the-middle-of-a-change), and June was published in a later run.
+- **A stopped run left a file behind.** One attempt stored the May file and failed before approving it, on a control table with an outdated column. [The next update](stored-but-not-approved.txt) loaded its 4,090,836 rows into Bronze. Silver left them out, because that run asked only for the months until April, and published them in the run that included May.
 
 ## Check the code yourself
 
