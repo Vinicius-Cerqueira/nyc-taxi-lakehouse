@@ -1,35 +1,35 @@
 # NYC Taxi Lakehouse
 
-Every New York yellow taxi trip since January 2023, **166 million records** from 47 monthly files, in a lakehouse on **Databricks** with **Spark Declarative Pipelines**, **Auto Loader**, **Delta Lake** and **Unity Catalog**. Silver ties each trip to the exact version of its file, so a wrong file can be corrected or rolled back. Every run compares Gold with the source.
+**Did New York's yellow taxi trips grow or decline?** From January to October 2026, there were 20.1% more trip records than in the same months of 2023. A common cleaning rule, keeping only the rows with a passenger count above zero, turns that growth into an 8.3% fall. It drops every Flex Fare trip, a price agreed before the ride.
+
+This lakehouse on **Databricks** keeps the **166 million source records** and ties each one to the exact version of its file, so a wrong file can be corrected or rolled back. The rides behind them, an estimate, rose 19.3% since 2023 and fell 5.6% in the last year.
+
+[![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count estimated rides, without refunds and probable duplicates: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
+
+[The results and what they do not show](analysis/answers.md) · [A correction and the way back](#when-a-file-is-wrong) · [The logs of every run](docs/evidence/README.md)
 
 [![Checks](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab)
 ![Spark 4.2](https://img.shields.io/badge/Spark-4.2-e25a1c)
 
-## The finding
+## What changed in the data
 
-Did New York's yellow taxis grow? The same files say **+20.1%** or **−8.3%**. It depends on one cleaning step.
-
-[![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count each ride once, without refunds and double records: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
-
-All the growth is in Flex Fare, a price agreed before the ride, mostly in an app. In October 2026, 28.3% of the trip records came from requests in **Uber or Lyft**.
-
-No column and no type gave this away. What the values mean changed three times, and the pipeline warns about each one:
+All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came from **Uber or Lyft**. The columns stayed the same and their meaning did not. The pipeline warns about three changes:
 
 | Since | What changed | What it breaks |
 | --- | --- | --- |
 | March 2024 | The records without a passenger count passed 10%. In October 2026 they are three in ten. | A routine filter turns growth into a fall. |
 | December 2025 | The average charge of a Flex Fare trip went from US$ 15.03 to US$ 34.16 in one month. | Revenue is not comparable. |
-| July 2026 | One provider sends some Flex Fare rides twice, as two different trips. | 387,200 rides and US$ 9.7 million count twice. |
+| July 2026 | One provider seems to send some Flex Fare rides twice, as two different trips. | 387,200 probable duplicates hold US$ 9.7 million. |
 
-[46 months of results](analysis/answers.md) · [The study, its sources and its limits](analysis/app_trips.md)
+[The Flex Fare study](analysis/app_trips.md) · [Five ways to count rides, and none changes the direction](analysis/ride_key.md)
+
+**And green taxis?** In October 2026 they had 0.3% more trip records than a year before, or 13.5% fewer with the same filter. The yellow rule for Flex Fare finds nothing there. [Green taxi study](analysis/green.md)
 
 ## When a file is wrong
 
-TLC, the city's taxi commission, publishes one file per month. Its April 2023 file also holds 41 trips that began in March. **If that file is corrected, March has to change too, and there must be a way back.**
-
-On Databricks, next to the other 46 files, a copy of that file with US$ 2 more on a trip of March 31 was approved, and then the original again:
+The city's taxi commission, TLC, publishes one file per month. Its April 2023 file also holds 41 trips of March. **If that file is corrected, March has to change too, and there must be a way back.** On Databricks, a copy with US$ 2 more on a trip of March 31 was approved, and then the original again:
 
 | Approved file for April | March 2023 | April 2023 |
 | --- | ---: | ---: |
@@ -37,7 +37,7 @@ On Databricks, next to the other 46 files, a copy of that file with US$ 2 more o
 | Copy with one charge changed | **US$ 94,634,029.66** | US$ 92,956,843.11 |
 | From TLC again | US$ 94,634,027.66 | US$ 92,956,843.11 |
 
-A reviewed manifest decides which version counts. Bronze keeps all of them, and nobody edits a table by hand. [Run a small version on your computer](docs/demo.md), without a Databricks account.
+A reviewed manifest decides which version counts, and Bronze keeps all of them. [Run a small version on your computer](docs/demo.md).
 
 ## On Databricks
 
@@ -50,26 +50,26 @@ A reviewed manifest decides which version counts. Bronze keeps all of them, and 
 | The same files again | nothing | skipped | skipped | 55 s |
 | April 2023, corrected | 3,288,250 rows | changed rows, 25 s | changed rows, 45 s | 166 s |
 
-[Every run, its logs and what went wrong on the way](docs/evidence/README.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml) · [Layers and table contracts](docs/architecture.md)
+[Every run, its logs and what went wrong](docs/evidence/README.md) · [Pipeline code](src/sdp/pipeline.py) · [Databricks bundle](databricks.yml) · [Layers and table contracts](docs/architecture.md)
 
 ## What makes it hard
 
-- **Read only what changed.** The first incremental design took 184 seconds to add a month to Silver. Computing all of Silver again took 52. After [one join was inverted](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), a new month takes 10. In Gold, the same kind of refresh is [no faster at this size](docs/evidence/README.md#what-each-run-did).
-- **Where a check runs matters.** In an incremental refresh, a validation rejected a month that was right, and another check blocked the way back from a wrong file. [Both now run once, on the final numbers](docs/decisions.md#2-checks-that-ran-in-the-middle-of-a-change).
-- **Nothing is deleted as a duplicate.** TLC publishes no trip ID, and `DISTINCT` does not find the 387,200 rides recorded twice, because the two records differ. Gold keeps both and counts the second ones apart.
-- **A failed validation publishes nothing.** Gold also checks that its rows are the ones that were validated, because a failed update leaves the previous result of the validation in place.
+- **Read only what changed.** Adding a month to Silver once took longer than computing all of it. [One join was inverted](docs/decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), and a new month took 10 seconds.
+- **Where a check runs matters.** In an incremental refresh, a validation rejected a month that was right. [It now runs once, on the final numbers](docs/decisions.md#2-checks-that-ran-in-the-middle-of-a-change).
+- **Nothing is deleted as a duplicate.** TLC publishes no trip ID, and `DISTINCT` misses the probable duplicates. Gold keeps them and counts them apart.
+- **A second service shares the code and none of the tables.** [One object](src/sdp/services.py) holds what differs. The [comparison of both](docs/architecture.md#the-comparison-of-both-services) changes only when Spark and DuckDB count the same records in all 94 files.
 
 [Each decision, its cost and what would reopen it](docs/decisions.md).
 
 ## Run it
 
-**See the rides recorded twice**, with Python 3.12. It installs only DuckDB, reads six of the public files over HTTP, took 25 seconds here and saves nothing.
+**See the probable duplicates**, with Python 3.12 and DuckDB. It reads six public files over HTTP in 25 seconds and saves nothing.
 
 ```bash
 python -m pip install -e . && python -m analysis.app_trips
 ```
 
-**A correction, a rollback and a rejected file**, in local Spark on synthetic data. It took 85 seconds here, after a first download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse) with nothing to install.
+**A correction, a rollback and a rejected file**, in local Spark on synthetic data, in 85 seconds after a download of about 615 MB. It needs Linux or WSL and Java 21, or [GitHub Codespaces](https://codespaces.new/Vinicius-Cerqueira/nyc-taxi-lakehouse).
 
 ```bash
 python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
@@ -80,11 +80,10 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 ## Limits
 
 - **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
-- **Gold is published before the last comparison with the source.** If that comparison failed, the job would stop, but a direct query could read the wrong rows until someone acts.
-- **No cost was measured.** The times come from single runs on shared serverless compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
+- **Green taxis stop at Silver.** Their [comparison with yellow taxis](docs/evidence/README.md#green-taxis-and-the-comparison-of-both-services) is a candidate in `dev`.
+- **Gold changes before the last comparison with the source.** [Public views behind an approval](docs/decisions.md#gold-is-public-before-the-last-comparison) close this gap in `dev`.
+- **No cost was measured.** The times are single runs on shared compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 
-## More
+**More:** [what the 47 files look like](analysis/exploration.md) · [when taxi flow reverses in Midtown](analysis/midtown.md) · [a pilot design for Uber and Lyft rides](docs/hvfhv-pilot.md)
 
-[What the 47 files look like](analysis/exploration.md) · [When taxi flow reverses in Midtown](analysis/midtown.md) · [Operations](docs/operations.md)
-
-AI assistants contributed to implementation, test design, analysis and documentation. The repository includes the input manifest, executable checks and known limitations so reviewers can verify the results.
+AI assistants contributed to implementation, test design, analysis and documentation. Reviewers can verify the results with the manifest and the executable checks.

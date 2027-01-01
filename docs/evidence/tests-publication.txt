@@ -1,0 +1,388 @@
+# All the tests, with the code of runs 12 to 14 and of the last green runs
+
+code identity: sha256=ec12a664abf612a834843f12df348a68f58bca91b92b92e03a61ca21ceeeb38b files=72
+spark.version=4.2.0
+pyspark.__version__=4.1.0
+python=3.12.3 pytest=8.3.5
+databricks-sdk=0.67.0
+
+collected 351 items / 1 skipped
+tests/test_acceptance.py::test_acceptance_writes_json_before_failing[all_match] PASSED
+tests/test_acceptance.py::test_acceptance_writes_json_before_failing[one_cent] PASSED
+tests/test_acceptance.py::test_acceptance_job_ends_with_finish PASSED
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[match] PASSED
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[mismatch] PASSED
+tests/test_acceptance.py::test_fixed_reference_applies_only_to_the_versions_it_was_computed_on[other_versions] PASSED
+tests/test_acceptance.py::test_guard_keeps_the_reasons_and_stops_the_checks_after_it PASSED
+tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[replay] PASSED
+tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[correction] PASSED
+tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[loaded_twice] PASSED
+tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[version_lost] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'history': PermissionError('no access')}] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'history': []}] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'updates': 1}] PASSED
+tests/test_analysis.py::test_report_queries_run_on_spark_and_both_gold_tables_agree PASSED
+tests/test_analysis.py::test_low_passenger_coverage_names_the_first_month_and_the_worst PASSED
+tests/test_analysis.py::test_a_jump_in_the_average_charge_names_the_fare_and_both_values PASSED
+tests/test_analysis.py::test_probable_duplicates_are_reported_above_a_share_of_the_month PASSED
+tests/test_analysis.py::test_late_trips_keep_the_last_two_months_open PASSED
+tests/test_analysis.py::test_last_year_is_split_between_flex_fare_and_the_other_rides PASSED
+tests/test_analysis.py::test_year_before_that_is_incomplete_is_not_replaced_by_an_older_one PASSED
+tests/test_analysis.py::test_change_from_zero_has_no_percentage PASSED
+tests/test_analysis.py::test_rides_of_an_unknown_fare_type_fail_the_report PASSED
+tests/test_analysis.py::test_filter_on_the_passenger_count_is_explained_by_what_it_drops PASSED
+tests/test_analysis.py::test_changes_are_rounded_once_and_said_in_words PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[90-min_passenger_coverage] PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[90-max_charge_change] PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[90-max_recorded_twice] PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[-0.1-min_passenger_coverage] PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[-0.1-max_charge_change] PASSED
+tests/test_analysis.py::test_warning_limits_are_shares_between_zero_and_one[-0.1-max_recorded_twice] PASSED
+tests/test_analysis.py::test_report_times_are_converted_to_utc PASSED
+tests/test_app_trips.py::test_every_row_counts_once_in_the_month_of_its_file PASSED
+tests/test_app_trips.py::test_passenger_count_is_missing_exactly_on_flex_fare[missing_on_a_metered_trip] PASSED
+tests/test_app_trips.py::test_passenger_count_is_missing_exactly_on_flex_fare[missing_without_a_payment_type] PASSED
+tests/test_app_trips.py::test_passenger_count_is_missing_exactly_on_flex_fare[present_on_flex_fare] PASSED
+tests/test_app_trips.py::test_trip_without_a_payment_type_is_outside_flex_fare PASSED
+tests/test_app_trips.py::test_file_with_other_rows_than_its_pin_is_named PASSED
+tests/test_app_trips.py::test_years_are_compared_up_to_the_last_month_and_add_up_across_batches PASSED
+tests/test_app_trips.py::test_requests_are_counted_by_sender_in_every_month PASSED
+tests/test_app_trips.py::test_request_source_on_a_metered_trip_contradicts_the_page PASSED
+tests/test_app_trips.py::test_look_alikes_match_zones_distance_and_time_and_count_once PASSED
+tests/test_app_trips.py::test_ride_with_two_records_has_the_same_provider_times_zones_and_distance PASSED
+tests/test_app_trips.py::test_every_record_is_a_ride_or_has_a_reason PASSED
+tests/test_app_trips.py::test_republished_files_are_all_named PASSED
+tests/test_app_trips.py::test_served_version_reads_headers_without_quotes PASSED
+tests/test_app_trips.py::test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows PASSED
+tests/test_app_trips.py::test_command_compares_every_computed_line_with_the_page[arguments0] PASSED
+tests/test_app_trips.py::test_command_compares_every_computed_line_with_the_page[arguments1] PASSED
+tests/test_app_trips.py::test_refused_request_asks_the_reader_to_wait PASSED
+tests/test_app_trips.py::test_monthly_table_covers_every_pinned_file PASSED
+tests/test_app_trips.py::test_years_add_up_the_monthly_table PASSED
+tests/test_app_trips.py::test_every_number_in_the_text_comes_from_a_table PASSED
+tests/test_app_trips.py::test_cached_files_give_the_published_lines SKIPPED
+tests/test_app_trips.py::test_second_records_are_what_the_page_describes SKIPPED
+tests/test_app_trips.py::test_repeated_weeks_are_what_the_page_describes[2024-09-8885-8885-2-first0-last0] SKIPPED
+tests/test_app_trips.py::test_repeated_weeks_are_what_the_page_describes[2024-10-7028-7025-2-first1-last1] SKIPPED
+tests/test_app_trips.py::test_repeated_weeks_are_what_the_page_describes[2026-05-16086-16086-1-first2-last2] SKIPPED
+tests/test_bundle.py::test_dev_is_the_default_and_only_dev_has_the_tests_and_the_green_candidate PASSED
+tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[dev] PASSED
+tests/test_bundle.py::test_the_mode_of_the_target_decides_how_pipelines_run[prod] PASSED
+tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[dev] PASSED
+tests/test_bundle.py::test_references_point_to_declared_variables_and_resources[prod] PASSED
+tests/test_bundle.py::test_names_and_addresses_come_from_variables PASSED
+tests/test_bundle.py::test_jobs_are_paused_and_report_failures_to_the_variable PASSED
+tests/test_bundle.py::test_serverless_compute_never_repeats_a_failed_task PASSED
+tests/test_bundle.py::test_only_the_test_pipeline_drops_tables_that_left_its_definition PASSED
+tests/test_bundle.py::test_one_job_verifies_refreshes_compares_and_reports_in_this_order PASSED
+tests/test_bundle.py::test_dev_publishes_gold_after_the_comparison_of_the_same_run PASSED
+tests/test_bundle.py::test_green_job_loads_its_own_tables_and_then_publishes_the_comparison PASSED
+tests/test_bundle.py::test_every_task_starts_from_the_entry_point_with_its_schema PASSED
+tests/test_bundle.py::test_settings_follow_the_schema_of_the_target PASSED
+tests/test_bundle.py::test_one_run_can_stop_at_a_month_or_use_another_manifest PASSED
+tests/test_bundle.py::test_full_names_and_paths_are_kept PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[README.md0] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[architecture.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[decisions.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[demo.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[README.md1] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[hvfhv-pilot.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[operations.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[answers.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[app_trips.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[exploration.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[green.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[midtown.md] PASSED
+tests/test_docs.py::test_every_internal_link_reaches_a_file_a_heading_or_a_line[ride_key.md] PASSED
+tests/test_docs.py::test_every_number_in_the_readme_comes_from_a_results_page PASSED
+tests/test_docs.py::test_every_number_in_the_run_page_comes_from_its_logs PASSED
+tests/test_docs.py::test_every_number_in_the_answers_comes_from_their_tables PASSED
+tests/test_docs.py::test_every_number_in_the_text_of_a_study_comes_from_its_tables[analysis/ride_key.md-others0] PASSED
+tests/test_docs.py::test_every_number_in_the_text_of_a_study_comes_from_its_tables[analysis/green.md-others1] PASSED
+tests/test_docs.py::test_growth_chart_draws_the_three_answers_to_scale PASSED
+tests/test_docs.py::test_green_chart_draws_the_published_changes_to_scale PASSED
+tests/test_docs.py::test_every_page_names_the_filter_behind_the_fall PASSED
+tests/test_docs.py::test_flex_fare_chart_draws_the_published_rides_to_scale PASSED
+tests/test_docs.py::test_sharing_image_repeats_the_size_of_the_lakehouse PASSED
+tests/test_docs.py::test_sharing_image_has_the_size_that_github_asks_for PASSED
+tests/test_exploration.py::test_lateness_compares_the_month_of_the_file_with_the_pickup PASSED
+tests/test_exploration.py::test_distinct_deletes_more_rows_when_it_sees_fewer_columns PASSED
+tests/test_exploration.py::test_page_describes_the_schemas_of_the_manifest PASSED
+tests/test_exploration.py::test_cached_files_give_the_published_tables SKIPPED
+tests/test_green.py::test_last_month_is_compared_by_pickup_and_by_file PASSED
+tests/test_green.py::test_change_is_split_by_what_the_passenger_count_says PASSED
+tests/test_green.py::test_passenger_count_below_zero_has_its_own_row PASSED
+tests/test_green.py::test_same_request_has_another_payment_type_in_each_service PASSED
+tests/test_green.py::test_senders_of_green_trips_are_listed_from_the_first_file_that_names_them PASSED
+tests/test_green.py::test_first_green_flex_fare_record_stops_the_command PASSED
+tests/test_green.py::test_month_without_a_record_is_named_instead_of_shown_as_zero PASSED
+tests/test_green.py::test_missing_value_and_missing_field_are_not_the_same PASSED
+tests/test_green.py::test_months_follow_the_pickup_and_say_when_nobody_could_know_the_sender PASSED
+tests/test_green.py::test_file_with_another_schema_is_named_before_it_is_counted PASSED
+tests/test_green.py::test_schema_of_the_footer_speaks_the_language_of_the_contracts PASSED
+tests/test_green.py::test_observed_version_is_checked_even_before_anyone_approves_it PASSED
+tests/test_green.py::test_status_line_counts_what_is_still_waiting_for_an_approval PASSED
+tests/test_green.py::test_parts_of_the_page_add_up_to_the_whole_change PASSED
+tests/test_green.py::test_months_of_the_page_add_up_to_its_years PASSED
+tests/test_green.py::test_yellow_numbers_of_the_page_are_the_published_ones PASSED
+tests/test_green.py::test_page_says_how_many_versions_are_approved PASSED
+tests/test_green.py::test_command_recomputes_the_page_from_the_cached_files SKIPPED
+tests/test_identity.py::test_code_identity_matches_sha256sum PASSED
+tests/test_landing.py::test_replay_and_changed_bytes PASSED
+tests/test_landing.py::test_missing_month_fails_staging PASSED
+tests/test_landing.py::test_incomplete_download_leaves_no_version PASSED
+tests/test_landing.py::test_passing_failure_is_retried_after_growing_waits PASSED
+tests/test_landing.py::test_retries_stop_and_name_the_source PASSED
+tests/test_landing.py::test_missing_file_is_not_retried[403] PASSED
+tests/test_landing.py::test_missing_file_is_not_retried[404] PASSED
+tests/test_landing.py::test_changed_file_is_never_downloaded_again PASSED
+tests/test_landing.py::test_unavailable_source_fails_staging[http] PASSED
+tests/test_landing.py::test_unavailable_source_fails_staging[network] PASSED
+tests/test_landing.py::test_corrupted_landing_file_is_not_overwritten PASSED
+tests/test_landing.py::test_matching_hash_does_not_make_an_invalid_parquet_readable PASSED
+tests/test_landing.py::test_restoring_the_manifest_recovers_from_an_incompatible_version PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[VendorID] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[tpep_pickup_datetime] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[tpep_dropoff_datetime] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[passenger_count] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[trip_distance] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[RatecodeID] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[store_and_fwd_flag] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[PULocationID] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[DOLocationID] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[payment_type] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[fare_amount] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[extra] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[mta_tax] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[tip_amount] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[tolls_amount] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[improvement_surcharge] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[total_amount] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[congestion_surcharge] PASSED
+tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[Airport_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2023-01-2023-02-changed type: VendorID is INT, approved BIGINT] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2023-02-2022-12-unexpected column: airport_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2024-12-2025-01-unexpected column: cbd_congestion_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2025-01-2023-02-missing column: cbd_congestion_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2026-05-2026-06-unexpected column: request_source] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2026-06-2025-01-missing column: request_source] PASSED
+tests/test_landing.py::test_contracts_mirror_the_delivered_schemas_and_bronze_keeps_every_column PASSED
+tests/test_landing.py::test_a_month_before_the_first_contract_has_no_schema PASSED
+tests/test_landing.py::test_incomplete_replacement_reports_all_missing_columns_and_keeps_the_old_version PASSED
+tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[nanoseconds] PASSED
+tests/test_landing.py::test_timestamp_that_bronze_cannot_load_is_never_staged[int96] PASSED
+tests/test_landing.py::test_staging_does_not_rely_on_the_client_default_for_local_timestamps PASSED
+tests/test_landing.py::test_manifest_rejects_the_same_bytes_for_two_months PASSED
+tests/test_landing.py::test_rollback_uses_the_retained_version_after_the_source_moved_on PASSED
+tests/test_landing.py::test_rollback_without_the_explicit_flag_still_reports_the_source_change PASSED
+tests/test_landing.py::test_retained_version_must_exist_and_match_its_hash PASSED
+tests/test_landing.py::test_retained_version_must_match_the_approved_size PASSED
+tests/test_landing.py::test_file_with_the_approved_etag_is_downloaded_once PASSED
+tests/test_landing.py::test_another_etag_is_judged_by_the_hash PASSED
+tests/test_landing.py::test_stored_file_is_hashed_even_when_the_etag_matches PASSED
+tests/test_landing.py::test_source_that_does_not_answer_is_still_reported PASSED
+tests/test_landing.py::test_error_in_one_file_keeps_the_evidence_of_another PASSED
+tests/test_landing.py::test_first_delivery_can_be_older_than_the_published_months PASSED
+tests/test_manifest_tools.py::test_new_files_enter_the_manifest_as_pending_and_once PASSED
+tests/test_manifest_tools.py::test_file_with_an_unreviewed_schema_is_named_and_left_out PASSED
+tests/test_manifest_tools.py::test_month_that_is_published_and_not_listed_is_named PASSED
+tests/test_manifest_tools.py::test_drill_changes_one_march_charge_and_only_the_april_entry PASSED
+tests/test_midtown.py::test_own_clocks_half_open_windows_repeats_and_late_delivery PASSED
+tests/test_midtown.py::test_gap_is_unknown_even_if_the_other_window_would_rule_out_a_reversal PASSED
+tests/test_midtown.py::test_cli_prints_null_and_exits_on_inconclusive_gap PASSED
+tests/test_midtown.py::test_svg_unit_strips_match_published_counts_and_accessibility PASSED
+tests/test_midtown.py::test_duration_filter_rechecks_coverage_and_each_event_can_stand_alone PASSED
+tests/test_midtown.py::test_no_pairing_across_dates_and_no_reversal_on_ties PASSED
+tests/test_midtown.py::test_missing_or_replaced_files_stop_before_counting[unlisted] PASSED
+tests/test_midtown.py::test_missing_or_replaced_files_stop_before_counting[missing] PASSED
+tests/test_midtown.py::test_missing_or_replaced_files_stop_before_counting[wrong_hash] PASSED
+tests/test_midtown.py::test_missing_or_replaced_files_stop_before_counting[repeated_hash] PASSED
+tests/test_midtown.py::test_file_replaced_after_its_hash_cannot_back_the_result PASSED
+tests/test_midtown.py::test_cached_daily_recount_and_published_counts[reference] SKIPPED
+tests/test_midtown.py::test_cached_daily_recount_and_published_counts[pilot] SKIPPED
+tests/test_midtown.py::test_cached_daily_recount_and_published_counts[recent] SKIPPED
+tests/test_midtown.py::test_ten_months_of_2026_meet_the_thresholds_that_were_set_before SKIPPED
+tests/test_monitoring.py::test_report_requires_the_same_update_before_and_after_reading_gold PASSED
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[FAILED] PASSED
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[CANCELED] PASSED
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[RUNNING] PASSED
+tests/test_monitoring.py::test_incomplete_update_blocks_analysis_before_reading_gold[None] PASSED
+tests/test_monitoring.py::test_empty_log_cannot_establish_freshness PASSED
+tests/test_monitoring.py::test_event_history_orders_by_start_and_includes_pending_updates PASSED
+tests/test_monitoring.py::test_diagnostic_query_follows_the_latest_update PASSED
+tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[no_dataset_events] PASSED
+tests/test_monitoring.py::test_completed_update_that_skipped_gold_cannot_hide_a_failed_refresh[silver_only] PASSED
+tests/test_monitoring.py::test_report_requires_the_versions_approved_in_the_manifest PASSED
+tests/test_monitoring.py::test_only_a_rejection_after_the_last_refresh_is_pending PASSED
+tests/test_pipeline.py::test_module_declares_one_flow_per_contract_and_the_checked_tables PASSED
+tests/test_pipeline.py::test_deployed_streams_keep_their_names PASSED
+tests/test_pipeline.py::test_green_settings_declare_their_own_streams_and_no_gold PASSED
+tests/test_pipeline.py::test_module_loads_green_files_up_to_the_validation PASSED
+tests/test_pipeline.py::test_module_connects_the_layers_and_publishes_the_correction PASSED
+tests/test_pipeline.py::test_module_blocks_both_gold_tables_for_a_version_that_is_not_in_bronze PASSED
+tests/test_publication.py::test_readers_keep_the_last_approved_gold_whole PASSED
+tests/test_publication.py::test_an_approved_publication_never_changes PASSED
+tests/test_publication.py::test_the_same_files_again_confirm_the_publication_and_copy_nothing PASSED
+tests/test_publication.py::test_the_message_names_only_what_differs PASSED
+tests/test_publication.py::test_gold_and_files_of_other_versions_are_not_published PASSED
+tests/test_publication.py::test_copied_months_are_checked_too PASSED
+tests/test_reproduce.py::test_published_results_need_duckdb_only PASSED
+tests/test_reproduce.py::test_months_follow_the_pickup_and_occupancy_needs_a_count_above_zero PASSED
+tests/test_reproduce.py::test_tables_that_disagree_or_skip_a_month_are_named PASSED
+tests/test_reproduce.py::test_years_are_compared_on_the_same_months_and_in_three_populations PASSED
+tests/test_reproduce.py::test_fixed_totals_add_up_the_published_page_and_name_the_approved_files PASSED
+tests/test_reproduce.py::test_years_of_the_page_add_up_its_months PASSED
+tests/test_reproduce.py::test_command_recomputes_the_page_and_the_fixed_totals_from_the_cached_files SKIPPED
+tests/test_ride_key.py::test_refund_in_the_next_file_is_a_second_ride_only_when_the_file_is_in_the_key PASSED
+tests/test_ride_key.py::test_same_time_in_two_files_is_not_enough PASSED
+tests/test_ride_key.py::test_refund_without_its_charge_counts_as_a_ride_until_someone_leaves_it_out PASSED
+tests/test_ride_key.py::test_group_with_more_than_two_records_is_one_ride PASSED
+tests/test_ride_key.py::test_two_rides_that_agree_in_the_whole_key_are_counted_as_one PASSED
+tests/test_ride_key.py::test_missing_values_of_the_key_are_equal_to_each_other PASSED
+tests/test_ride_key.py::test_reading_the_same_version_again_changes_nothing PASSED
+tests/test_ride_key.py::test_pairs_are_added_up_only_when_each_side_has_one_record PASSED
+tests/test_ride_key.py::test_moved_clock_shows_how_often_different_rides_agree PASSED
+tests/test_ride_key.py::test_rules_are_compared_on_the_same_months_of_each_year PASSED
+tests/test_ride_key.py::test_green_rides_follow_the_same_rules_with_their_own_columns PASSED
+tests/test_ride_key.py::test_requested_green_trip_with_an_ordinary_second_record_would_be_found PASSED
+tests/test_ride_key.py::test_second_record_that_differs_a_little_is_compared_with_chance PASSED
+tests/test_ride_key.py::test_cached_files_give_the_published_tables[yellow] SKIPPED
+tests/test_ride_key.py::test_cached_files_give_the_published_tables[green] SKIPPED
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[stage] PASSED
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[accept] PASSED
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[report] PASSED
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[publish] PASSED
+tests/test_run_task.py::test_task_imports_the_deployed_project_by_path[publish_gold] PASSED
+tests/test_run_task.py::test_bundle_tasks_and_entry_points_agree PASSED
+tests/test_scenarios.py::test_replay_keeps_identical_trips_and_stages_nothing_new PASSED
+tests/test_scenarios.py::test_approved_correction_in_april_changes_march PASSED
+tests/test_scenarios.py::test_restored_manifest_rebuilds_gold_after_an_incompatible_version PASSED
+tests/test_scenarios.py::test_four_schemas_become_one_table PASSED
+tests/test_scenarios.py::test_older_file_brings_only_its_trips_of_the_first_month PASSED
+tests/test_scenarios.py::test_leap_day_trip_in_the_march_file_counts_in_february PASSED
+tests/test_scenarios.py::test_session_time_zone_cannot_move_a_trip_to_another_month PASSED
+tests/test_scenarios.py::test_approvals_change_only_with_the_files PASSED
+tests/test_scenarios.py::test_monthly_trips_match_a_recount_and_count_passengers_only_above_zero PASSED
+tests/test_scenarios.py::test_source_comparison_finds_a_loss_hidden_by_a_duplicate PASSED
+tests/test_scenarios.py::test_direct_query_reads_a_wrong_gold_before_and_after_the_comparison_fails PASSED
+tests/test_scenarios.py::test_source_comparison_finds_one_changed_value[truncated] PASSED
+tests/test_scenarios.py::test_source_comparison_finds_one_changed_value[missing] PASSED
+tests/test_scenarios.py::test_source_comparison_finds_one_changed_value[swapped_with_null] PASSED
+tests/test_scenarios.py::test_acceptance_passes_an_approved_change_and_finds_lost_trips PASSED
+tests/test_scenarios.py::test_report_fails_when_the_gold_tables_disagree PASSED
+tests/test_scenarios.py::test_both_jobs_require_the_approved_versions PASSED
+tests/test_scenarios.py::test_report_dates_the_refresh_and_names_a_version_that_is_not_approved PASSED
+tests/test_scenarios.py::test_rejection_log_is_append_only PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[yellow-2022-12] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[yellow-2023-02] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[yellow-2025-01] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[yellow-2026-06] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[green-2022-12] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[green-2023-02] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[green-2025-01] PASSED
+tests/test_sdp.py::test_every_source_value_reaches_bronze_and_silver[green-2026-06] PASSED
+tests/test_sdp.py::test_bronze_rejects_an_inexact_integer_and_rescued_data PASSED
+tests/test_sdp.py::test_count_that_is_not_whole_blocks_the_file_until_it_is_replaced PASSED
+tests/test_sdp.py::test_green_payment_type_that_is_not_whole_blocks_its_file PASSED
+tests/test_sdp.py::test_numbers_that_do_not_fit_an_integer_are_named[1.5] PASSED
+tests/test_sdp.py::test_numbers_that_do_not_fit_an_integer_are_named[nan] PASSED
+tests/test_sdp.py::test_numbers_that_do_not_fit_an_integer_are_named[inf] PASSED
+tests/test_sdp.py::test_numbers_that_do_not_fit_an_integer_are_named[9.223372036854776e+18] PASSED
+tests/test_sdp.py::test_numbers_that_do_not_fit_an_integer_are_named[-0.5] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[all_valid] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[missing_batch] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_unapproved_version] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[two_loads] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[only_sum_differs] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[count_differs] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_without_window_filter] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_with_null_pickup] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_date_outside] PASSED
+tests/test_sdp.py::test_batch_validation_and_gold_gate[silver_same_sum_null_date] PASSED
+tests/test_sdp.py::test_the_checks_never_join PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[loaded_twice] PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[another_charge] PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[trips_lost] PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[silver_empty] PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[new_approval] PASSED
+tests/test_sdp.py::test_an_earlier_verdict_cannot_release_other_rows[approval_removed] PASSED
+tests/test_sdp.py::test_monthly_trips_separate_fares_and_count_passengers_above_zero PASSED
+tests/test_sdp.py::test_ride_counts_once_whatever_its_records PASSED
+tests/test_sdp.py::test_missing_fields_of_the_key_are_equal_to_each_other PASSED
+tests/test_sdp.py::test_another_time_zone_distance_provider_or_file_is_another_ride PASSED
+tests/test_sdp.py::test_sdp_stages_only_approved_versions PASSED
+tests/test_sdp.py::test_sdp_records_rejection_when_another_file_fails PASSED
+tests/test_sdp.py::test_sdp_end_to_end_replay_and_new_month PASSED
+tests/test_sdp.py::test_sdp_correction_failures_and_rollback_preserve_gold PASSED
+tests/test_sdp_snapshot.py::test_real_green_files_follow_the_contract_of_their_month SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2023-03-12-yellow] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2023-03-12-green] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2024-03-10-yellow] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2024-03-10-green] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2025-03-09-yellow] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2025-03-09-green] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2026-03-08-yellow] SKIPPED
+tests/test_sdp_snapshot.py::test_no_trip_starts_in_the_hour_that_new_york_skips[2026-03-08-green] SKIPPED
+tests/test_sdp_snapshot.py::test_every_real_green_file_is_counted_as_duckdb_counts_it SKIPPED
+tests/test_sdp_snapshot.py::test_real_files_follow_the_contract_of_their_month SKIPPED
+tests/test_sdp_snapshot.py::test_one_real_file_of_each_schema_reaches_gold SKIPPED
+tests/test_sdp_snapshot.py::test_cached_files_are_the_approved_bytes SKIPPED
+tests/test_service_months.py::test_recount_keeps_missing_zero_unknown_and_undelivered_apart PASSED
+tests/test_service_months.py::test_recount_draws_no_progress_bar PASSED
+tests/test_service_months.py::test_every_group_of_counts_adds_up_to_the_records PASSED
+tests/test_service_months.py::test_lost_trip_hidden_by_a_duplicate_is_found_and_its_file_named PASSED
+tests/test_service_months.py::test_differences_name_what_is_missing_and_what_changed PASSED
+tests/test_service_months.py::test_month_without_records_blocks_instead_of_counting_zero PASSED
+tests/test_service_months.py::test_both_services_are_compared_in_the_months_that_both_have PASSED
+tests/test_service_months.py::test_file_without_approval_is_named_and_blocks_the_comparison PASSED
+tests/test_service_months.py::test_reader_keeps_the_last_comparison_that_passed PASSED
+tests/test_service_months.py::test_version_that_no_validation_accepted_is_not_compared PASSED
+tests/test_services.py::test_same_month_has_another_contract_in_each_service[2022-12] PASSED
+tests/test_services.py::test_same_month_has_another_contract_in_each_service[2023-04] PASSED
+tests/test_services.py::test_same_month_has_another_contract_in_each_service[2025-03] PASSED
+tests/test_services.py::test_same_month_has_another_contract_in_each_service[2026-10] PASSED
+tests/test_services.py::test_file_with_an_unknown_name_has_no_contract[fhvhv_tripdata_2026-10.parquet] PASSED
+tests/test_services.py::test_file_with_an_unknown_name_has_no_contract[green_2026-10.parquet] PASSED
+tests/test_services.py::test_file_with_an_unknown_name_has_no_contract[green_tripdata_2026-10.csv] PASSED
+tests/test_services.py::test_month_alone_still_means_yellow PASSED
+tests/test_services.py::test_contracts_mirror_the_delivered_schemas_and_bronze_keeps_every_column[yellow] PASSED
+tests/test_services.py::test_contracts_mirror_the_delivered_schemas_and_bronze_keeps_every_column[green] PASSED
+tests/test_services.py::test_numbers_that_old_files_store_as_decimals_become_whole_again PASSED
+tests/test_services.py::test_green_file_with_the_yellow_schema_is_never_stored PASSED
+tests/test_services.py::test_services_share_no_version_even_in_one_landing_folder PASSED
+tests/test_services.py::test_green_file_in_the_yellow_manifest_is_not_read PASSED
+tests/test_services.py::test_green_schema_is_approved_only_from_its_month_on[2023-01-2023-02-changed type: ehail_fee is DOUBLE, approved VOID] PASSED
+tests/test_services.py::test_green_schema_is_approved_only_from_its_month_on[2023-02-2022-12-changed type: ehail_fee is VOID, approved DOUBLE] PASSED
+tests/test_services.py::test_green_schema_is_approved_only_from_its_month_on[2024-12-2025-01-unexpected column: cbd_congestion_fee] PASSED
+tests/test_services.py::test_green_schema_is_approved_only_from_its_month_on[2026-06-2025-01-missing column: request_source] PASSED
+tests/test_services.py::test_green_settings_share_nothing_with_the_yellow_ones PASSED
+tests/test_services.py::test_green_manifest_describes_every_file_of_the_window PASSED
+tests/test_services.py::test_new_green_file_is_proposed_for_the_green_manifest PASSED
+  update COMPLETED in 82 s: silver COMPLETED COMPLETE_RECOMPUTE, batch_validation COMPLETED COMPLETE_RECOMPUTE, gold COMPLETED COMPLETE_RECOMPUTE, gold_monthly COMPLETED COMPLETE_RECOMPUTE
+  update COMPLETED in 31 s: silver COMPLETED NO_OP, batch_validation COMPLETED NO_OP, gold COMPLETED NO_OP, gold_monthly COMPLETED NO_OP
+  update COMPLETED in 51 s: silver COMPLETED APPEND_ONLY, batch_validation COMPLETED GENERIC_AGGREGATE, gold COMPLETED ROW_BASED, gold_monthly COMPLETED ROW_BASED
+  update COMPLETED in 41 s: silver COMPLETED COMPLETE_RECOMPUTE, batch_validation COMPLETED COMPLETE_RECOMPUTE, gold COMPLETED COMPLETE_RECOMPUTE, gold_monthly COMPLETED COMPLETE_RECOMPUTE
+  update COMPLETED in 61 s: silver COMPLETED ROW_BASED, batch_validation COMPLETED GENERIC_AGGREGATE, gold COMPLETED ROW_BASED, gold_monthly COMPLETED ROW_BASED
+  update FAILED in 31 s: silver COMPLETED NO_OP, batch_validation FAILED GENERIC_AGGREGATE, gold SKIPPED, gold_monthly SKIPPED
+  error: batch_validation: Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' has FAILED. {true, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet'. Input data: 'Input could not be determined from the violating output record.'. Output rec
+  error: : Update c1c862 is FAILED since flow workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation failed an expectation check. {false, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'batch_in_bronze, one_load_per_batch, bronze_matches_parquet'. Input data: 'Input could not be determined from the violati
+  update FAILED in 41 s: silver COMPLETED ROW_BASED, batch_validation FAILED GENERIC_AGGREGATE, gold SKIPPED, gold_monthly SKIPPED
+  error: : Update 43efa9 is FAILED since flow workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation failed an expectation check. {false, [{com.databricks.pipelines.common.errors.DLTSparkException, [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_nyc_yellow_taxi_tests.batch_validation' failed to meet the expectation. Violated expectations: 'whole_counts'. Input data: 'Input could not be determined from the violating output record.'. Output record: '{"source_fi
+  update COMPLETED in 61 s: silver COMPLETED ROW_BASED, batch_validation COMPLETED GENERIC_AGGREGATE, gold COMPLETED ROW_BASED, gold_monthly COMPLETED ROW_BASED
+SKIPPED [1] tests/test_open_source_pipeline.py:27: Databricks runs the managed version in test_sdp.py
+SKIPPED [1] tests/test_app_trips.py:484: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_app_trips.py:495: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [3] tests/test_app_trips.py:516: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_exploration.py:57: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_green.py:238: Run python -m analysis.reproduce and python -m analysis.green to cache the TLC files
+SKIPPED [3] tests/test_midtown.py:280: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_midtown.py:318: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_reproduce.py:160: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [2] tests/test_ride_key.py:178: Run python -m analysis.reproduce and python -m analysis.green to cache the TLC files
+SKIPPED [1] tests/test_sdp_snapshot.py:41: Run python -m analysis.green to cache the green files
+SKIPPED [8] tests/test_sdp_snapshot.py:53: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_sdp_snapshot.py:66: Run python -m analysis.green to cache the green files
+SKIPPED [1] tests/test_sdp_snapshot.py:93: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_sdp_snapshot.py:111: Run python -m analysis.reproduce to cache the TLC files
+SKIPPED [1] tests/test_sdp_snapshot.py:137: Run python -m analysis.reproduce to cache the TLC files
+================= 324 passed, 28 skipped in 1503.26s (0:25:03) =================
