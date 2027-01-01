@@ -2,11 +2,11 @@
 
 [Overview](../README.md) · [Results](answers.md) · [DuckDB query](app_trips.sql) · [Run it](#reproduce-the-counts) · [Tests](../tests/test_app_trips.py)
 
-From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it is not growth at all: since July 13, 2026, one provider sends some Flex Fare rides twice.
+From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it is not growth at all: since July 13, 2026, one provider sends some Flex Fare rides twice. With each ride counted once, the total rose 19.3%.
 
-![New York yellow taxi rides, January to October 2026 against 2023, each counted once. All rides rose 18.9%, from 31.6 to 37.6 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.7%, from 30.6 to 27.3 million.](../docs/app-trips.svg)
+![New York yellow taxi rides, January to October 2026 against 2023, each counted once. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
 
-This study checks the [lakehouse](answers.md) from outside. DuckDB reads the public files directly, shares no code with the pipeline and counts each record in the month of its file. The lakehouse counts it in its pickup month. The totals of a year differ by less than a hundred records, and the percentages are the same.
+This study checks the [lakehouse](answers.md) from outside. DuckDB reads the public files directly, with its own queries, and counts each record in the month of its file. Only the list of files comes from the pipeline. The lakehouse counts it in its pickup month. The totals of a year differ by less than a hundred records, and the percentages are the same.
 
 ## The counts
 
@@ -20,7 +20,7 @@ This study checks the [lakehouse](answers.md) from outside. DuckDB reads the pub
 
 Both years are compared on the same 304 days. In each of the ten months, 2026 had at least 16.0% more records than 2023 and at least 0.8% fewer outside Flex Fare. The path was not a straight line. 2025 had more records than 2026.
 
-These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [Without the second records](#is-any-ride-counted-twice), the total rose 18.9% and the rides outside Flex Fare fell 10.7%.
+These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [With each ride counted once](#is-any-ride-counted-twice), the total rose 19.3% and the rides outside Flex Fare fell 10.5%.
 
 ## What Flex Fare is
 
@@ -66,15 +66,19 @@ The lakehouse looks for the same pairs in [every month](answers.md#month-by-mont
 | 30 minutes earlier | 10,867 | 0.82% | 2,609 | 0.20% |
 | 30 minutes later | 10,367 | 0.78% | 2,438 | 0.18% |
 
-**What else may not be a ride?** A negative total usually reverses an earlier charge. A repeated row has the provider, times, zones and distance of another one on the same side. Without these rows and the second records, the total rose 19.4% and the rides outside Flex Fare fell 10.4%.
+**How many rides are there?** Records with the same provider, times, zones and distance are one ride. Most of the others are refunds, with a negative total that reverses a charge. A repeat is on the same side of Flex Fare, and a second record is on the other side.
 
-| Year | Flex Fare refunds | Other refunds | Flex Fare repeats | Other repeats | Second records | All rides left | Left outside Flex Fare |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2023 | 189 | 300,157 | 0 | 9 | 0 | 31,293,589 | 30,297,100 |
-| 2026 | 167 | 192,782 | 16,086 | 30 | 387,200 | 37,349,228 | 27,133,650 |
-| **2023 to 2026** | | | | | | **+19.4%** | **−10.4%** |
+| Year | Records | Refunds | Repeats | Second records | Rides | Rides outside Flex Fare |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2023 | 31,593,944 | 266,284 | 9 | 0 | 31,327,651 | 30,330,973 |
+| 2024 | 33,854,980 | 419,865 | 15,919 | 0 | 33,419,196 | 30,043,970 |
+| 2025 | 40,236,152 | 634,094 | 10 | 0 | 39,602,048 | 30,200,377 |
+| 2026 | 37,945,493 | 171,919 | 16,116 | 387,200 | 37,370,258 | 27,154,513 |
+| **2023 to 2026** | **+20.1%** | | | | **+19.3%** | **−10.5%** |
 
-Nearly every repeat comes from one week. From May 10 to 16, 2026, the same provider sent 16,086 Flex Fare trips twice, with the same fare and with the total doubled in one of the copies.
+Nearly every repeat comes from three weeks. In September and October 2024, 15,913 rides have a second record with little more than the surcharges, nearly all of them from `VendorID` 2 and from two weeks. From May 10 to 16, 2026, `VendorID` 1 sent 16,086 Flex Fare rides twice, with the same fare and with the total doubled in one of the copies.
+
+**Second records also count as revenue.** The ordinary records of those 387,200 rides add US$ 9.7 million to the charges of July to October 2026. The files do not say which of the two charges is right.
 
 ## What the counts do not show
 
@@ -89,14 +93,14 @@ The 46 files hold 166,148,041 trip records. In all of them, `passenger_count` is
 
 **A routine filter then reverses the trend.** Dropping the rows without a passenger count turns 20.1% more trips into 8.3% fewer. It also keeps the second record of a ride and drops the first.
 
-The pipeline therefore keeps every row and measures what a consumer has to know. Its [`gold_monthly_trips`](../docs/architecture.md#what-a-consumer-can-rely-on) table has the coverage and the rides recorded twice by pickup month and type of fare, and the [report job](run_analysis.py) warns about both. The limit for the coverage is 90%. It was first crossed in March 2024, at 87.0%.
+The pipeline therefore keeps every row and measures what a consumer has to know. Its [`gold_monthly_trips`](../docs/architecture.md#what-a-consumer-can-rely-on) table has the coverage, the rides and the records that repeat one, by pickup month and type of fare, and the [report job](run_analysis.py) warns about them. The limit for the coverage is 90%. It was first crossed in March 2024, at 87.0%.
 
 ## Reproduce the counts
 
 Use Python 3.12 at the repository root.
 
 ```bash
-python -m pip install duckdb==1.5.5
+python -m pip install -e .
 python -m analysis.app_trips
 ```
 

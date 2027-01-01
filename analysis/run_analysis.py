@@ -87,7 +87,7 @@ def main(argv=None) -> None:
         *source_notes(pending, retained),
         *coverage_note(results["months"], cfg.min_passenger_coverage),
         *charge_note(results["months"], cfg.max_charge_change),
-        *twice_note(results["months"]),
+        *twice_note(results["months"], cfg.max_recorded_twice),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
         "",

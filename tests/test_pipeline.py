@@ -193,8 +193,8 @@ def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env
     assert sorted(row["total_amount"] for row in gold.collect()) == [12.0, 30.0, 40.0]
     monthly = session.dataset("gold_monthly_trips")
     assert sorted(tuple(row) for row in monthly.collect()) == [
-        ("2023-03", "other", 2, Decimal("42"), 2, 2, 1, 0),  # One March trip came in the April file.
-        ("2023-04", "other", 1, Decimal("40"), 1, 1, 0, 0),
+        ("2023-03", "other", 2, 2, Decimal("42"), 2, 2, 1, 0, 0),  # One March trip came in the April file.
+        ("2023-04", "other", 1, 1, Decimal("40"), 1, 1, 0, 0, 0),
     ]
     rules = pipeline.expectations["batch_validation"].values()
     checks = session.dataset("batch_validation").selectExpr(*rules)

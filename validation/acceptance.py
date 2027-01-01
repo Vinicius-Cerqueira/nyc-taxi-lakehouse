@@ -126,33 +126,55 @@ def source_trips(spark, paths: Sequence[str], cfg, columns: Sequence[str] = tupl
 def source_monthly_trips(spark, paths: Sequence[str], cfg) -> DataFrame:
     """Recount the monthly Gold table straight from the approved Parquets.
 
-    The rules are written out again on purpose. A shared helper would repeat a mistake on both sides."""
+    The rules are written out again on purpose. A shared helper would repeat a mistake on both sides. Gold
+    aggregates each ride, and this numbers its records instead: the charges first, Flex Fare before the others
+    and the lowest charge before the higher ones."""
     ride = ("VendorID", "tpep_pickup_datetime", "tpep_dropoff_datetime", "PULocationID", "DOLocationID", "trip_distance")
     columns = (*ride, "payment_type", "passenger_count", "total_amount")
     source_trips(spark, paths, cfg, columns).createOrReplaceTempView("source_trips_to_recount")
-    same_ride = " AND ".join(f"flex.{column} = trips.{column}" for column in ("file_month", *ride))
+    same_ride = ", ".join(("file_month", *ride))
     return spark.sql(f"""
         WITH trips AS (
             SELECT *, substring(CAST(tpep_pickup_datetime AS STRING), 1, 7) AS pickup_month,
-                   if(payment_type <=> 0, 'flex_fare', 'other')             AS fare_type
+                   payment_type <=> 0                                       AS is_flex,
+                   coalesce(total_amount < 0, false)                        AS is_refund,
+                   CAST(total_amount AS DECIMAL(38,6))                      AS amount
             FROM source_trips_to_recount
-        ), recorded_twice AS (
-            SELECT pickup_month, fare_type, count(*) AS records
-            FROM trips LEFT SEMI JOIN (SELECT * FROM trips WHERE payment_type = 0) AS flex ON {same_ride}
-            WHERE fare_type = 'other'
-            GROUP BY ALL
-        ), monthly AS (
-            SELECT pickup_month, fare_type,
+        ), numbered AS (
+            SELECT *, max(is_flex) OVER (PARTITION BY {same_ride})          AS flex_ride,
+                   row_number() OVER (PARTITION BY {same_ride} ORDER BY is_refund, NOT is_flex, amount) AS place
+            FROM trips
+        ), summed AS (
+            SELECT pickup_month, is_flex, flex_ride,
                    count(*)                                                           AS trips,
-                   sum(CAST(total_amount AS DECIMAL(38,6)))                           AS total_amount,
+                   count_if(place = 1)                                                AS rides,
+                   sum(amount)                                                        AS total_amount,
                    count_if(passenger_count > 0)                                      AS trips_with_passenger_count,
                    CAST(sum(if(passenger_count > 0, passenger_count, 0)) AS BIGINT)   AS passengers,
-                   count_if(file_month <> pickup_month)                               AS trips_from_other_files
-            FROM trips
+                   count_if(file_month <> pickup_month)                               AS trips_from_other_files,
+                   count_if(place > 1 AND NOT is_refund)                              AS trips_recorded_twice,
+                   sum(if(place > 1 AND NOT is_refund, amount, 0))                    AS amount_recorded_twice
+            FROM numbered
             GROUP BY ALL
+        ), both AS (
+            SELECT pickup_month, is_flex AS flex, trips, 0 AS rides, total_amount, trips_with_passenger_count,
+                   passengers, trips_from_other_files, 0 AS trips_recorded_twice, 0 AS amount_recorded_twice
+            FROM summed
+            UNION ALL
+            SELECT pickup_month, flex_ride, 0, rides, NULL, 0, 0, 0, trips_recorded_twice, amount_recorded_twice
+            FROM summed
         )
-        SELECT monthly.*, coalesce(records, 0) AS trips_recorded_twice
-        FROM monthly LEFT JOIN recorded_twice USING (pickup_month, fare_type)
+        SELECT pickup_month, if(flex, 'flex_fare', 'other')          AS fare_type,
+               sum(trips)                                            AS trips,
+               sum(rides)                                            AS rides,
+               CAST(sum(total_amount) AS DECIMAL(38,6))              AS total_amount,
+               sum(trips_with_passenger_count)                       AS trips_with_passenger_count,
+               sum(passengers)                                       AS passengers,
+               sum(trips_from_other_files)                           AS trips_from_other_files,
+               sum(trips_recorded_twice)                             AS trips_recorded_twice,
+               CAST(sum(amount_recorded_twice) AS DECIMAL(38,6))     AS amount_recorded_twice
+        FROM both
+        GROUP BY ALL
     """)
 
 

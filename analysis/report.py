@@ -113,16 +113,18 @@ def charge_note(months: list[dict], limit: float) -> list[str]:
     return [f"- **Average charge moved more than {limit:.0%} in one month**: {', '.join(jumps)}."]
 
 
-def twice_note(months: list[dict]) -> list[str]:
-    """Say how many rides have two records, one as Flex Fare and one as an ordinary trip."""
-    affected = [row for row in months if row["recorded_twice"]]
+def twice_note(months: list[dict], limit: float) -> list[str]:
+    """Name the months in which too many records repeat a ride. Refunds do not count."""
+    affected = [row for row in months if row["recorded_twice"] > Decimal(str(limit)) * row["trips"]]
     if not affected:
         return []
-    last = affected[-1]
+    worst = max(affected, key=lambda row: Decimal(row["recorded_twice"]) / row["trips"])
+    records, charges = (sum(row[name] for row in affected) for name in ("recorded_twice", "amount_recorded_twice"))
     return [
-        f"- **Rides recorded twice**: {sum(row['recorded_twice'] for row in affected):,} since "
-        f"{affected[0]['pickup_month']}, {percentage(last['recorded_twice'], last['trips'], 1)} of the records of "
-        f"{last['pickup_month']}. Gold keeps both records and counts the second ones in trips_recorded_twice."
+        f"- **Rides recorded twice**: {records:,} records with US$ {format_decimal(charges)} repeat a ride, in "
+        f"{', '.join(row['pickup_month'] for row in affected)}. The highest share is "
+        f"{percentage(worst['recorded_twice'], worst['trips'], 1)}, in {worst['pickup_month']}. Gold keeps these "
+        "records and counts them in trips_recorded_twice."
     ]
 
 
@@ -160,12 +162,13 @@ def month_table(rows: list[dict]) -> list[str]:
         return ["no trips" if mean is None else format_decimal(round_half_up(mean)) for mean in means]
 
     return markdown(
-        ["Pickup month", "Records", "Flex Fare", "Charges (US$ million)", "Per Flex Fare trip", "Per other trip"]
+        ["Pickup month", "Records", "Rides", "Flex Fare", "Charges (US$ million)", "Per Flex Fare trip", "Per other trip"]
         + ["Passenger coverage", "From other files", "Recorded twice"],
         [
             (
                 row["pickup_month"],
                 int(row["trips"]),
+                int(row["rides"]),
                 percentage(row["flex_fare"], row["trips"], 1),
                 format_decimal(round_half_up(Decimal(row["total_amount"] or 0) / 1_000_000, 1) + 0, 1),  # No -0.0
                 *averages(row),
@@ -188,13 +191,12 @@ def render_answers(results: dict) -> list[str]:
             movement(first[column], last[column])
             for column in ("trips", "rides", "other_rides", "with_passenger_count")
         )
-        twice = last["trips"] - last["rides"]
         md += [
             "## Did yellow taxis grow?",
             "",
             f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, records "
-            f"{records}. With each ride counted once, {f'because {twice:,} rides have two, ' if twice else ''}"
-            f"the total {rides}. Outside Flex Fare it {others}. Drop the rows without a passenger count, as a "
+            f"{records}. A ride can have more than one record, such as a refund. With each ride counted once, the "
+            f"total {rides}, and outside Flex Fare it {others}. Drop the rows without a passenger count, as a "
             f"routine cleaning step would, and the same files say that trips {counted}.",
             "",
             *year_table(years, period),

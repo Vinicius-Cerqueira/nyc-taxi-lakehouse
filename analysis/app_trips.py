@@ -131,10 +131,11 @@ def study_rides(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> N
     db.execute(QUERIES["look_alikes"])
 
 
-def study_rows(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
+def count_rides(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
     for file in files:
         select(db, [file])
-        db.execute(QUERIES["row_checks"])
+        db.execute(f"SET VARIABLE month = '{file.month}'")
+        db.execute(QUERIES["rides_once"])
 
 
 def year_table(db: duckdb.DuckDBPyConnection) -> list[str]:
@@ -219,15 +220,14 @@ def look_alike_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     )
 
 
-def row_table(db: duckdb.DuckDBPyConnection) -> list[str]:
-    db.execute(QUERIES["rows_left"])
-    rows = db.sql("FROM rows_left ORDER BY year").fetchall()
+def ride_table(db: duckdb.DuckDBPyConnection) -> list[str]:
+    """Take the other records of a ride away, year by year."""
+    rows = db.sql("FROM rides_by_year ORDER BY year").fetchall()
     first, last = rows[0], rows[-1]
-    changes = [f"**{change(first[column], last[column])}**" for column in (6, 7)]
+    changes = [f"**{change(first[column], last[column])}**" for column in (5, 6)]
     return markdown(
-        ["Year", "Flex Fare refunds", "Other refunds", "Flex Fare repeats", "Other repeats", "Second records"]
-        + ["All rides left", "Left outside Flex Fare"],
-        [*rows, (f"**{first[0]} to {last[0]}**", "", "", "", "", "", *changes)],
+        ["Year", "Records", "Refunds", "Repeats", "Second records", "Rides", "Rides outside Flex Fare"],
+        [*rows, (f"**{first[0]} to {last[0]}**", f"**{change(first[1], last[1])}**", "", "", "", *changes)],
     )
 
 
@@ -237,7 +237,6 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     first, last = FILES[0].month[:4], FILES[-1].month
     with_source = {file.month for file in FILES if file.month >= FIRST_WITH_SOURCE}
-    compared = {file.month for file in FILES if file.month[:4] in (first, last[:4]) and file.month[5:] <= last[5:]}
     # TLC's server refuses requests for some minutes after about 250 in a row. Over HTTP, read the months that
     # say who sent the requests, and the last month in the first year.
     files = [file for file in FILES if args.all or file.month in with_source | {first + last[4:]}]
@@ -251,8 +250,8 @@ def main(argv: list[str] | None = None) -> None:
             study_rides(db, [file for file in files if file.month in (with_source if args.all else {last})])
             tables = [source_table(db), twice_table(db), look_alike_table(db), month_table(db)]
             if args.all:
-                study_rows(db, [file for file in files if file.month in compared])
-                tables += [year_table(db), row_table(db)]
+                count_rides(db, [file for file in files if file.month[5:] <= last[5:]])
+                tables += [year_table(db), ride_table(db)]
     except (OSError, duckdb.IOException) as error:
         raise SystemExit(
             "TLC's server refused or dropped a request. It does this after many requests in a short time. "

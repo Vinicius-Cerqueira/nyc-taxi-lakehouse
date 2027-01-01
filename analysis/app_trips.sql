@@ -94,48 +94,39 @@ SELECT shift, count(ride) AS same_pickup, count(ride) FILTER (same_dropoff) AS s
 FROM shifts LEFT JOIN matched USING (shift)
 GROUP BY 1;
 
--- name: row_checks
--- Three kinds of rows may not be separate rides. A negative total usually reverses an earlier charge. A
--- repeated row has the provider, times, zones and distance of another one. A second record repeats them on
--- the other side, as an ordinary trip. The runner sends one file at a time to keep the grouping in memory.
-CREATE TEMP TABLE IF NOT EXISTS row_checks (
-    month VARCHAR, flex_fare BOOLEAN, refunds BIGINT, repeats BIGINT, second_records BIGINT
+-- name: rides_once
+-- From records to rides. Records with the same provider, times, zones and distance are one ride. Say why the
+-- others exist: a negative total reverses a charge, a repeat is on the same side of Flex Fare, and a second
+-- record is an ordinary trip of a Flex Fare ride. The runner sends one file at a time to save memory.
+CREATE TEMP TABLE IF NOT EXISTS rides_once (
+    month VARCHAR, records BIGINT, refunds BIGINT, repeats BIGINT, second_records BIGINT, rides BIGINT, other_rides BIGINT
 );
-INSERT INTO row_checks
-WITH copies AS (
-    SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS month,
-           payment_type IS NOT DISTINCT FROM 0                                    AS flex_fare,
-           coalesce(total_amount < 0, false)                                      AS refund,
-           VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance,
-           count(*)                                                               AS copies
+INSERT INTO rides_once
+WITH by_ride AS (
+    SELECT count(*) FILTER (total_amount < 0)                                                      AS refunds,
+           count(*) FILTER (payment_type IS NOT DISTINCT FROM 0 AND NOT coalesce(total_amount < 0, false)) AS flex,
+           count(*) FILTER (payment_type IS DISTINCT FROM 0 AND NOT coalesce(total_amount < 0, false))     AS others,
+           bool_or(payment_type IS NOT DISTINCT FROM 0)                                            AS flex_fare
     FROM trips
-    GROUP BY ALL
-), rides AS (
-    SELECT *, bool_or(flex_fare) OVER (
-        PARTITION BY VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance
-    ) AS has_flex_fare
-    FROM copies
+    GROUP BY VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance
 )
-SELECT month, flex_fare,
-       coalesce(sum(copies) FILTER (refund), 0),
-       coalesce(sum(copies - 1) FILTER (NOT refund), 0),
-       coalesce(count(*) FILTER (NOT refund AND NOT flex_fare AND has_flex_fare), 0)
-FROM rides
-GROUP BY 1, 2;
+SELECT getvariable('month'),
+       sum(refunds + flex + others),
+       sum(if(flex + others = 0, refunds - 1, refunds)),  -- A refund without its charge is still a ride.
+       sum(greatest(if(flex > 0, flex, others) - 1, 0)),
+       sum(if(flex > 0, others, 0)),
+       count(*),
+       count(*) FILTER (NOT flex_fare)
+FROM by_ride;
 
--- name: rows_left
-CREATE TEMP VIEW rows_left AS
-WITH doubtful AS (
-    SELECT month[:4]                                        AS year,
-           coalesce(sum(refunds) FILTER (flex_fare), 0)     AS flex_refunds,
-           coalesce(sum(refunds) FILTER (NOT flex_fare), 0) AS other_refunds,
-           coalesce(sum(repeats) FILTER (flex_fare), 0)     AS flex_repeats,
-           coalesce(sum(repeats) FILTER (NOT flex_fare), 0) AS other_repeats,
-           sum(second_records)                              AS second_records
-    FROM row_checks
-    GROUP BY 1
-)
-SELECT year, flex_refunds, other_refunds, flex_repeats, other_repeats, second_records,
-       trips - flex_refunds - other_refunds - flex_repeats - other_repeats - second_records AS trips_left,
-       others - other_refunds - other_repeats - second_records                              AS others_left
-FROM same_months JOIN doubtful USING (year);
+CREATE TEMP VIEW IF NOT EXISTS rides_by_year AS
+SELECT month[:4]                   AS year,
+       sum(records)::BIGINT        AS records,
+       sum(refunds)::BIGINT        AS refunds,
+       sum(repeats)::BIGINT        AS repeats,
+       sum(second_records)::BIGINT AS second_records,
+       sum(rides)::BIGINT          AS rides,
+       sum(other_rides)::BIGINT    AS other_rides
+FROM rides_once
+WHERE month[6:] <= (SELECT max(month)[6:] FROM rides_once)
+GROUP BY 1;

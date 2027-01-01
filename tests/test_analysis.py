@@ -13,6 +13,7 @@ import pytest
 from analysis import report
 from analysis.run_analysis import run_queries, utc
 from sdp.config import Config, load_config
+from validation.reference import MONTHLY_CONTRACT
 
 ROOT = Path(__file__).resolve().parents[1]
 CFG = load_config(ROOT / "config/sdp.json")
@@ -20,8 +21,8 @@ CFG = load_config(ROOT / "config/sdp.json")
 
 def month(name, trips, counted, **other):
     """Write one row of the months query."""
-    row = {"flex_fare": trips - counted, "total_amount": Decimal(10), "flex_fare_amount": None}
-    row |= {"passengers": counted, "from_other_files": 0, "recorded_twice": 0}
+    row = {"rides": trips, "flex_fare": trips - counted, "total_amount": Decimal(10), "flex_fare_amount": None}
+    row |= {"passengers": counted, "from_other_files": 0, "recorded_twice": 0, "amount_recorded_twice": 0}
     return {"pickup_month": name, "trips": trips, "with_passenger_count": counted, **row, **other}
 
 
@@ -39,16 +40,14 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
         trips, "tpep_pickup_datetime TIMESTAMP_NTZ, passenger_count BIGINT, total_amount DOUBLE"
     ).createOrReplaceTempView(view)
     monthly = [
-        ("2023-01", "flex_fare", 1, Decimal("0.2"), 0, 0, 1, 0),
-        ("2023-01", "other", 1, Decimal("10.1"), 1, 2, 0, 1),
-        ("2023-02", "other", 1, Decimal("-5"), 0, 0, 0, 0),
-        ("2023-03", "other", 1, Decimal("99"), 1, 1, 1, 0),
+        ("2023-01", "flex_fare", 1, 1, Decimal("0.2"), 0, 0, 1, 1, Decimal("10.1")),
+        ("2023-01", "other", 1, 0, Decimal("10.1"), 1, 2, 0, 0, Decimal(0)),
+        ("2023-02", "other", 1, 1, Decimal("-5"), 0, 0, 0, 0, Decimal(0)),
+        ("2023-03", "other", 1, 1, Decimal("99"), 1, 1, 1, 0, Decimal(0)),
     ]
     spark.createDataFrame(
         monthly,
-        "pickup_month STRING, fare_type STRING, trips BIGINT, total_amount DECIMAL(38,6), "
-        "trips_with_passenger_count BIGINT, passengers BIGINT, trips_from_other_files BIGINT, "
-        "trips_recorded_twice BIGINT",
+        ", ".join(f"{name} {kind}" for name, kind in MONTHLY_CONTRACT.items()),
     ).createOrReplaceTempView(f"{view}_monthly")
     try:
         results = run_queries(spark, ROOT / "analysis" / "answers.sql", view, f"{view}_monthly", "2023-02")
@@ -58,8 +57,8 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
 
     assert all(report.check_results(results).values())
     page = report.render(results, report.check_results(results))
-    assert "| 2023-01 | 2 | 50.0% | 0.0 | 0.20 | 10.10 | 50.0% | 1 | 1 |" in page
-    assert "| 2023-02 | 1 | 0.0% | 0.0 | no trips | -5.00 | 0.0% | 0 | 0 |" in page
+    assert "| 2023-01 | 2 | 1 | 50.0% | 0.0 | 0.20 | 10.10 | 50.0% | 1 | 1 |" in page
+    assert "| 2023-02 | 1 | 1 | 0.0% | 0.0 | no trips | -5.00 | 0.0% | 0 | 0 |" in page
     assert "\n".join(page).count("[OK]") == 2 and "2023-03" not in "\n".join(page)
 
 
@@ -95,16 +94,17 @@ def test_a_jump_in_the_average_charge_names_the_fare_and_both_values():
     assert report.charge_note([month("2023-01", 9, 9), months[0]], 0.25) != []  # Only one fare has an average.
 
 
-def test_rides_recorded_twice_are_reported_from_the_first_month_on():
+def test_rides_recorded_twice_are_reported_above_a_share_of_the_month():
     """One provider sends some Flex Fare rides twice since July 13, 2026. Nothing else in the files says so."""
     months = [
-        month("2026-06", 3_837_248, 2_813_332),
-        month("2026-07", 3_530_109, 2_551_780, recorded_twice=58_380),
-        month("2026-08", 3_336_716, 2_408_057, recorded_twice=86_858),
+        month("2026-06", 1_000_000, 700_000, recorded_twice=1000, amount_recorded_twice=Decimal("9")),  # The limit
+        month("2026-07", 3_530_109, 2_551_780, recorded_twice=58_380, amount_recorded_twice=Decimal("1457753.4")),
+        month("2026-08", 3_336_716, 2_408_057, recorded_twice=86_858, amount_recorded_twice=Decimal("2147386.22")),
     ]
-    [note] = report.twice_note(months)
-    assert "145,238 since 2026-07, 2.6% of the records of 2026-08" in note
-    assert report.twice_note(months[:1]) == []
+    [note] = report.twice_note(months, CFG.max_recorded_twice)
+    assert "145,238 records with US$ 3,605,139.62 repeat a ride, in 2026-07, 2026-08." in note
+    assert "The highest share is 2.6%, in 2026-08" in note
+    assert report.twice_note(months[:1], CFG.max_recorded_twice) == []
 
 
 def test_late_trips_keep_the_last_two_months_open():
@@ -119,7 +119,7 @@ def test_changes_are_rounded_once_and_said_in_words():
     assert report.movement(1000, 909) == "fell 9.1%" and report.movement(1000, 1171) == "rose 17.1%"
 
 
-@pytest.mark.parametrize("name", ["min_passenger_coverage", "max_charge_change"])
+@pytest.mark.parametrize("name", ["min_passenger_coverage", "max_charge_change", "max_recorded_twice"])
 @pytest.mark.parametrize("limit", [90, -0.1])
 def test_warning_limits_are_shares_between_zero_and_one(name, limit):
     """90 instead of 0.9 would make every report warn, or none."""

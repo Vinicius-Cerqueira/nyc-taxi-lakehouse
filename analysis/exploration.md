@@ -56,7 +56,7 @@ The missing counts are exactly the Flex Fare trips, in every month. [The study](
 
 **A zero is not a count either.** TLC's [provider specifications](https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) tell providers to send zero when the driver enters nothing. An [archived copy from 2022](https://web.archive.org/web/20220808183858id_/https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) says the same.
 
-**Decision:** keep all of these trips. Only the occupancy columns leave them out, and the coverage is published next to them. A count with a fraction stops the refresh, because a cast would hide it. None was found.
+**Decision:** keep all of these trips. Only the occupancy columns leave them out, and the coverage is published next to them. A count with a fraction blocks its file, because a cast would hide it. None was found.
 
 ## 4. Charges
 
@@ -87,7 +87,7 @@ TLC publishes no trip ID, so a table with few columns shows repeated rows that a
 
 **`DISTINCT` misses the real problem.** Since July 2026 one provider sends some rides twice, and the two records differ in payment type and passenger count. [387,200 rides](app_trips.md#is-any-ride-counted-twice) have a second record that no `DISTINCT` finds.
 
-**Decision:** delete nothing, and count the second records apart.
+**Decision:** delete nothing. Gold counts the records and also the [rides](app_trips.md#is-any-ride-counted-twice), where records with the same provider, times, zones and distance are one.
 
 ## Reproduce the tables
 

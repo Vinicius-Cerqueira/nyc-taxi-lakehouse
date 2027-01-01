@@ -7,12 +7,11 @@
 
 -- name: same_months
 -- Did yellow taxis grow? The same months of each year, from January to the last month delivered, counted in
--- four ways. A year without all of them is left out. A ride can have two records since July 2026.
+-- four ways. A year without all of them is left out. A ride can have more than one record.
 SELECT substring(pickup_month, 1, 4)                                     AS year,
        sum(trips)                                                        AS trips,
-       sum(trips - trips_recorded_twice)                                 AS rides,
-       sum(CASE WHEN fare_type = 'flex_fare' THEN 0
-                ELSE trips - trips_recorded_twice END)                   AS other_rides,
+       sum(rides)                                                        AS rides,
+       sum(CASE WHEN fare_type = 'flex_fare' THEN 0 ELSE rides END)      AS other_rides,
        sum(trips_with_passenger_count)                                   AS with_passenger_count
 FROM {gold_monthly}
 WHERE substring(pickup_month, 6, 2) <= substring('{last_month}', 6, 2) AND pickup_month <= '{last_month}'
@@ -24,13 +23,15 @@ ORDER BY year;
 -- One row per pickup month. The occupancy columns use only the trips with a passenger count above zero.
 SELECT pickup_month,
        sum(trips)                                                        AS trips,
+       sum(rides)                                                        AS rides,
        sum(CASE WHEN fare_type = 'flex_fare' THEN trips ELSE 0 END)      AS flex_fare,
        sum(total_amount)                                                 AS total_amount,
        sum(CASE WHEN fare_type = 'flex_fare' THEN total_amount END)      AS flex_fare_amount,
        sum(trips_with_passenger_count)                                   AS with_passenger_count,
        sum(passengers)                                                   AS passengers,
        sum(trips_from_other_files)                                       AS from_other_files,
-       sum(trips_recorded_twice)                                         AS recorded_twice
+       sum(trips_recorded_twice)                                         AS recorded_twice,
+       sum(amount_recorded_twice)                                        AS amount_recorded_twice
 FROM {gold_monthly}
 WHERE pickup_month <= '{last_month}'
 GROUP BY pickup_month

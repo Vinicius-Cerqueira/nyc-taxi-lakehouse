@@ -4,6 +4,7 @@
   "file_prefix": "yellow_tripdata_",
   "min_passenger_coverage": 0.9,
   "max_charge_change": 0.25,
+  "max_recorded_twice": 0.001,
   "schema": "workspace.nyc_yellow_taxi",
   "landing": "landing",
   "tables": {

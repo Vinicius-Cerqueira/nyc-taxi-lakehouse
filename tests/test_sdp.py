@@ -303,32 +303,54 @@ def test_an_earlier_verdict_cannot_release_other_rows(spark, case):
             build(silver_df, gate).count()
 
 
+OPEN_GATE = "source_file STRING"  # A check without rows lets everything pass.
+
+
+def monthly_rows(spark, silver) -> list[tuple]:
+    gate = spark.createDataFrame([], OPEN_GATE)
+    return sorted(tuple(row) for row in build_monthly_trips(spark.createDataFrame(silver, BATCH_SCHEMA), gate).collect())
+
+
 def test_monthly_trips_separate_fares_and_count_passengers_above_zero(spark):
     silver = [
         _row(JAN, H1, "2023-01-31 23:59:59", 0.1, passengers=None, payment=0),
         _row(FEB, H2, "2023-01-31 23:59:58", 0.2, passengers=None, payment=0),  # Late delivery
         _row(JAN, H1, "2023-01-05 10:00:00", 10.0, passengers=2),
-        _row(JAN, H1, "2023-01-05 10:00:00", 10.0, passengers=2),  # An identical trip is still a trip.
         _row(JAN, H1, "2023-01-06 10:00:00", -2.5, passengers=0),
         _row(FEB, H2, "2023-02-01 00:00:00", None, payment=None),  # Without a payment code or a charge
-        # The same ride as Flex Fare and as an ordinary trip. Both records stay, and one of them is counted apart.
-        _row(FEB, H2, "2023-02-10 12:00:00", 30.0, passengers=None, payment=0),
-        _row(FEB, H2, "2023-02-10 12:00:00", 25.0),
     ]
-    open_gate = spark.createDataFrame([], "source_file STRING")
-    monthly = build_monthly_trips(spark.createDataFrame(silver, BATCH_SCHEMA), open_gate)
-    assert sorted(tuple(row) for row in monthly.collect()) == [
-        ("2023-01", "flex_fare", 2, Decimal("0.3"), 0, 0, 1, 0),  # DOUBLE would give 0.30000000000000004.
-        ("2023-01", "other", 3, Decimal("17.5"), 2, 4, 0, 0),
-        ("2023-02", "flex_fare", 1, Decimal("30"), 0, 0, 0, 0),
-        ("2023-02", "other", 2, Decimal("25"), 2, 2, 0, 1),
+    # Month, fare, trips, rides, charges, counted trips, passengers, other files, recorded twice and their charges
+    assert monthly_rows(spark, silver) == [
+        ("2023-01", "flex_fare", 2, 2, Decimal("0.3"), 0, 0, 1, 0, 0),  # DOUBLE would give 0.30000000000000004.
+        ("2023-01", "other", 2, 2, Decimal("7.5"), 1, 2, 0, 0, 0),
+        ("2023-02", "other", 1, 1, None, 1, 1, 0, 0, 0),
     ]
 
 
-def test_another_time_zone_distance_or_provider_is_another_ride(spark):
+def test_ride_counts_once_whatever_its_records(spark):
+    """A refund reverses a charge. Any other record after the first one is a ride recorded twice."""
+    flex = {"passengers": None, "payment": 0}
+    silver = [
+        _row(JAN, H1, "2023-01-10 12:00:00", 30.0, **flex),
+        _row(JAN, H1, "2023-01-10 12:00:00", 25.0),  # The same ride again, as an ordinary trip
+        _row(JAN, H1, "2023-01-11 12:00:00", 40.0, **flex),
+        _row(JAN, H1, "2023-01-11 12:00:00", 20.0, **flex),  # Twice as Flex Fare, once with the total doubled
+        _row(JAN, H1, "2023-01-12 12:00:00", 9.0),
+        _row(JAN, H1, "2023-01-12 12:00:00", -9.0),
+        _row(JAN, H1, "2023-01-13 12:00:00", -7.0),  # A refund whose charge is not in the files
+        _row(JAN, H1, "2023-01-14 12:00:00", 5.0),
+        _row(JAN, H1, "2023-01-14 12:00:00", 5.0),
+    ]
+    assert monthly_rows(spark, silver) == [
+        ("2023-01", "flex_fare", 3, 2, Decimal("90"), 0, 0, 0, 2, Decimal("65")),  # 25, and the larger of 40 and 20
+        ("2023-01", "other", 6, 3, Decimal("28"), 6, 6, 0, 1, Decimal("5")),
+    ]
+
+
+def test_another_time_zone_distance_provider_or_file_is_another_ride(spark):
     flex = _row(JAN, H1, "2023-01-10 12:00:00", 30.0, passengers=None, payment=0)
-    names = BATCH_COLUMNS
     others = {
+        "source_file": FEB,
         "VendorID": 2,
         "tpep_pickup_datetime": datetime(2023, 1, 10, 12, 0, 1),
         "tpep_dropoff_datetime": datetime(2023, 1, 10, 12, 0, 1),
@@ -337,16 +359,10 @@ def test_another_time_zone_distance_or_provider_is_another_ride(spark):
         "trip_distance": 1.6,
     }
     ordinary = _row(JAN, H1, "2023-01-10 12:00:00", 25.0)
-    rides = [tuple(value if name == changed else old for name, old in zip(names, ordinary, strict=True))
+    rides = [tuple(value if name == changed else old for name, old in zip(BATCH_COLUMNS, ordinary, strict=True))
              for changed, value in others.items()]  # fmt: skip
-    open_gate = spark.createDataFrame([], "source_file STRING")
-
-    def recorded_twice(rows):
-        monthly = build_monthly_trips(spark.createDataFrame(rows, BATCH_SCHEMA), open_gate)
-        return {row["fare_type"]: row["trips_recorded_twice"] for row in monthly.collect()}
-
-    assert recorded_twice([flex, *rides]) == {"flex_fare": 0, "other": 0}
-    assert recorded_twice([flex, *rides, ordinary]) == {"flex_fare": 0, "other": 1}
+    rows = monthly_rows(spark, [flex, *rides])
+    assert [(row[1], row[2], row[3], row[8]) for row in rows] == [("flex_fare", 1, 1, 0), ("other", 7, 7, 0)]
 
 
 # 4. Only approved files may enter landing.
@@ -578,9 +594,9 @@ def test_sdp_end_to_end_replay_and_new_month(spark, test_env, sdp_pipeline):
     monthly = {row["pickup_month"]: tuple(row)[2:] for row in spark.table(cfg.gold_monthly).collect()}
     assert dict(spark.table(cfg.gold_monthly).dtypes) == MONTHLY_CONTRACT
     assert list(sorted(monthly)) == months[:-1]
-    assert monthly["2023-01"] == (4, Decimal("15"), 4, 8, 1, 0)
-    assert monthly["2023-03"] == (3, Decimal("15"), 3, 3, 1, 0)
-    assert monthly["2023-04"] == (2, Decimal("7.5"), 2, 2, 0, 0)
+    assert monthly["2023-01"] == (4, 3, Decimal("15"), 4, 8, 1, 1, Decimal("2"))  # Two records repeat each other.
+    assert monthly["2023-03"] == (3, 3, Decimal("15"), 3, 3, 1, 0, 0)
+    assert monthly["2023-04"] == (2, 2, Decimal("7.5"), 2, 2, 0, 0, 0)
     assert silver.where("cbd_congestion_fee IS NOT NULL").count() == 1
     with _time_zone(spark, "America/New_York"):
         march = gold.where("month(tpep_pickup_datetime) = 3 AND year(tpep_pickup_datetime) = 2023")
@@ -608,9 +624,9 @@ def test_sdp_end_to_end_replay_and_new_month(spark, test_env, sdp_pipeline):
     assert spark.table(cfg.gold).count() == len(before[cfg.gold]) + 4
     added = spark.table(cfg.gold_monthly).where("pickup_month >= '2026-06'").collect()
     assert sorted(tuple(row) for row in added) == [
-        ("2026-06", "flex_fare", 1, Decimal("4"), 0, 0, 0, 0),
-        ("2026-06", "other", 2, Decimal("13.5"), 2, 2, 0, 1),
-        ("2026-07", "other", 1, Decimal("200"), 1, 1, 1, 0),
+        ("2026-06", "flex_fare", 1, 1, Decimal("4"), 0, 0, 0, 1, Decimal("3.5")),
+        ("2026-06", "other", 2, 1, Decimal("13.5"), 2, 2, 0, 0, 0),
+        ("2026-07", "other", 1, 1, Decimal("200"), 1, 1, 1, 0, 0),
     ]
     # Silver only appends, and no view starts from zero. The checks run on the changed versions alone.
     assert u3.techniques[_short_name(cfg.silver)] == "APPEND_ONLY", u3.techniques
