@@ -51,6 +51,14 @@ def propose(month: str, cache: Path) -> dict:
     }
 
 
+def unlisted_month(end: date, entries: list[ManifestEntry]) -> str | None:
+    """Return the month after the published ones if TLC already serves its file and nobody has listed it."""
+    month = f"{end:%Y-%m}"
+    name = f"yellow_tripdata_{month}.parquet"
+    listed = any(entry.file_name == name for entry in entries)
+    return None if listed or served_etag(f"{BASE_URL}/{name}") is None else month
+
+
 def months_between(first: str, last: str) -> list[str]:
     numbers = [int(month[:4]) * 12 + int(month[5:]) - 1 for month in (first, last)]
     return [str(date(n // 12, n % 12 + 1, 1))[:7] for n in range(numbers[0], numbers[1] + 1)]

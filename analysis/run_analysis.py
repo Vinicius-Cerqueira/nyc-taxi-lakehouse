@@ -10,6 +10,7 @@ from analysis.report import charge_note, check_results, coverage_note, load_quer
 from sdp.config import PublicationBlocked, add_options, approved_files, config_from, load_manifest
 from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
+from sdp.propose import unlisted_month
 
 
 def run_queries(spark, sql_path, gold: str, gold_monthly: str, last_month: str) -> dict:
@@ -74,12 +75,15 @@ def main(argv=None) -> None:
     pending = pending_versions(spark, cfg.rejections, approved, update["started_at"])
     retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
     months = cfg.months()
+    new_month = unlisted_month(cfg.end, manifest)
     md = [
         f"# New York yellow taxis, {months[0]} to {months[-1]}",
         "",
         f"- **Source**: `{cfg.gold}` and `{cfg.gold_monthly}`, update {update['id']} visible before and after the "
         f"analysis. {len(approved)} approved files.",
         f"- **Last refresh**: {utc(update['ended_at'])}.",
+        *([f"- **Not the reviewed manifest**: this run read `{args.manifest}`."] if args.manifest else []),
+        *([f"- **New file**: TLC has published {new_month}, and the manifest does not list it."] if new_month else []),
         *source_notes(pending, retained),
         *coverage_note(results["months"], cfg.min_passenger_coverage),
         *charge_note(results["months"], cfg.max_charge_change),

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import date
 
 import pyarrow.parquet as pq
 import pytest
@@ -53,6 +54,21 @@ def test_file_with_an_unreviewed_schema_is_named_and_left_out(source):
     with pytest.raises(PublicationBlocked, match="2026-05.parquet: unexpected column: request_source"):
         run(env, manifest, "2026-05")
     assert json.loads(manifest.read_text(encoding="utf-8"))["files"] == []
+
+
+def test_month_that_is_published_and_not_listed_is_named(source, monkeypatch):
+    """The monthly schedule would otherwise never notice a new file."""
+    env, manifest = source
+    october, end = env.source("2026-10", [trip("2026-10-10 10:00:00", 10.0)]), date(2026, 11, 1)
+    env.write_manifest({"2026-10": october})
+    entries = load_manifest(env.manifest)
+    asked = []
+    monkeypatch.setattr(propose, "served_etag", lambda url: asked.append(url) or "v1")
+    assert propose.unlisted_month(end, entries) == "2026-11"
+    assert [url.rsplit("/", 1)[1] for url in asked] == ["yellow_tripdata_2026-11.parquet"]
+    assert propose.unlisted_month(date(2026, 10, 1), entries) is None  # Somebody is already looking at it.
+    monkeypatch.setattr(propose, "served_etag", lambda url: None)  # TLC answers 403 until it publishes a month.
+    assert propose.unlisted_month(end, entries) is None
 
 
 def test_drill_changes_one_march_charge_and_only_the_april_entry(tmp_path):
