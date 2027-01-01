@@ -273,7 +273,8 @@ def test_the_checks_never_join(spark):
     for check in (validation, publication_gate(silver, validation, approvals)):
         with redirect_stdout(StringIO()) as plan:  # Serverless compute has no JVM to ask for the plan.
             check.explain()
-        assert "Aggregate" in plan.getvalue() and "Join" not in plan.getvalue()
+        # HashAggregate in open-source Spark, and PhotonGroupingAgg on Databricks
+        assert "Agg" in plan.getvalue() and "Join" not in plan.getvalue()
 
 
 STALE_CASES = {
