@@ -16,7 +16,7 @@ python -m pip install -r requirements.txt
 
 This downloads about 530 MB, mostly Spark. The first Spark run adds 85 MB of Delta libraries from Maven.
 
-Then run the demonstration. It needs no Databricks account and no TLC file. With everything downloaded, it took 75 seconds on a computer with 4 cores.
+Then run the demonstration. It needs no Databricks account and no TLC file. With everything downloaded, it took 85 seconds on a computer with 4 cores.
 
 ```bash
 python -m pytest -q -s tests/test_scenarios.py -k "replay or correction or incompatible" 2>/dev/null
