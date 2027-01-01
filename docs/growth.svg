@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="372" viewBox="0 0 640 372" role="img" aria-labelledby="title desc">
+  <title id="title">One dataset, three answers: did yellow taxis grow?</title>
+  <desc id="desc">New York yellow taxi trips, January to October 2026 against the same months of 2023. Every record: +20.1%. Each ride counted once, because 387,200 rides have two records: +18.9%. Without the rows that have no passenger count: −8.3%.</desc>
+  <rect width="640" height="372" rx="16" fill="#0e1e2c"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Did New York’s yellow taxis grow?</text>
+    <text x="24" y="73" font-size="20" font-weight="400" fill="#c1ceda">January to October, 2026 against 2023, from the same files</text>
+    <path d="M136.05 125 V167" stroke="#c1ceda" stroke-width="2"/>
+    <text x="24" y="118" font-size="20" font-weight="600" fill="#f7fafc">Count every record</text>
+    <rect id="records" x="136.05" y="129" width="271.35" height="34" fill="#3987e5" data-change="+20.1%"/>
+    <text x="419.4" y="157" font-size="32" font-weight="700" fill="#f7fafc">+20.1%</text>
+    <path d="M136.05 211 V253" stroke="#c1ceda" stroke-width="2"/>
+    <text x="24" y="204" font-size="20" font-weight="600" fill="#f7fafc">Count each ride once</text>
+    <text x="232" y="204" font-size="18" font-weight="400" fill="#c1ceda">387,200 have two records</text>
+    <rect id="rides" x="136.05" y="215" width="255.15" height="34" fill="#3987e5" data-change="+18.9%"/>
+    <text x="403.2" y="243" font-size="32" font-weight="700" fill="#f7fafc">+18.9%</text>
+    <path d="M136.05 297 V339" stroke="#c1ceda" stroke-width="2"/>
+    <text x="24" y="290" font-size="20" font-weight="600" fill="#f7fafc">Drop rows without a passenger count</text>
+    <text x="383.5" y="290" font-size="18" font-weight="400" fill="#c1ceda">app trips have none</text>
+    <rect id="counted" x="24.00" y="301" width="112.05" height="34" fill="#c98500" data-change="−8.3%"/>
+    <text x="148.05" y="329" font-size="32" font-weight="700" fill="#f7fafc">−8.3%</text>
+  </g>
+</svg>
