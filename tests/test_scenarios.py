@@ -148,8 +148,9 @@ def accept(test_env):
 
 
 @pytest.fixture
-def report(capsys):
-    """Run the report script and return what it printed."""
+def report(capsys, monkeypatch):
+    """Run the report script and return what it printed. TLC's server stays out of the tests."""
+    monkeypatch.setattr(run_analysis, "unlisted_month", lambda end, entries: None)
 
     def run(config: str) -> str:
         capsys.readouterr()
@@ -403,13 +404,15 @@ def test_monthly_trips_match_a_recount_and_count_passengers_only_above_zero(spar
         trip("2023-04-10 10:00:00", 40.0, passengers=0),
         trip("2023-04-10 11:00:00", 5.0, passengers=-1),  # As unusable as a missing count
         trip("2023-04-10 12:00:00", 5.0, passengers=4) | {"payment_type": None},
+        trip("2023-04-10 12:00:00", -5.0, passengers=None),  # A refund of the same ride
     ]
     test_env.write_manifest({"2023-03": mar, "2023-04": test_env.source("2023-04", april)})
     run = run_locally(spark, cfg)
     assert sorted(tuple(row) for row in run.gold_monthly.collect()) == [
-        ("2023-03", "flex_fare", 3, Decimal("56"), 0, 0, 3, 0),  # All three came in the April file.
-        ("2023-03", "other", 2, Decimal("41"), 2, 2, 1, 1),
-        ("2023-04", "other", 3, Decimal("50"), 1, 4, 0, 0),
+        # All three came in the April file. The ride of 23:00 has three records, and the first one is Flex Fare.
+        ("2023-03", "flex_fare", 3, 2, Decimal("56"), 0, 0, 3, 2, Decimal("23.5")),
+        ("2023-03", "other", 2, 1, Decimal("41"), 2, 2, 1, 0, 0),
+        ("2023-04", "other", 4, 3, Decimal("45"), 1, 4, 0, 0, 0),
     ]
     paths = [version_path(cfg.landing, *version) for version in approved_files(cfg, load_manifest(cfg.manifest))]
     source = source_monthly_trips(spark, paths, cfg)
@@ -503,19 +506,22 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
         "trips_with_passenger_count": 5,
         "passengers": 5,
         "trips_from_other_files": 1,
+        "rides": 5,
         "trips_recorded_twice": 1,
+        "amount_recorded_twice": Decimal("44"),
     }
     monkeypatch.setattr(acceptance, "REFERENCE", by_hand)
     config = publish(cfg, run_locally(spark, cfg))
     result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["last load"]
-    assert len(result["criteria"]) == 20  # docs/operations.md tells the operator to expect this number.
+    assert len(result["criteria"]) == 22  # docs/operations.md tells the operator to expect this number.
     assert result["details"]["files_after_the_pickup_month"] == ["+0: 5", "+1: 1"]
     text = report(config)
-    assert "| 2023-04 | 4 | 25.0% | 0.0 | 40.00 | 28.00 | 75.0% | 0 | 1 |" in text
+    assert "| 2023-04 | 4 | 3 | 25.0% | 0.0 | 40.00 | 28.00 | 75.0% | 0 | 1 |" in text
     assert "- **Low passenger coverage**: 1 of 2 months are below 90%, from 2023-04 (75.0%) on." in text
-    assert "- **Rides recorded twice**: 1 since 2023-04, 25.0% of the records of 2023-04." in text
+    assert "- **Rides recorded twice**: 1 records with US$ 44.00 repeat a ride, in 2023-04." in text
+    assert "**New file**" not in text and "**Not the reviewed manifest**" not in text
 
     # The correction moves the March total. The fixed values say nothing about other bytes.
     test_env.source("2023-04", [eight, nine, app, again, late | {"total_amount": 12.0}])
@@ -581,7 +587,7 @@ def test_both_jobs_require_the_approved_versions(spark, test_env, publish, accep
 
     config = publish(cfg, run_locally(spark, cfg))
     assert accept(config)["mismatches"] == []
-    assert "| 2023-04 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in report(config)
+    assert "| 2023-04 | 1 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in report(config)
 
     april = files.pop("2023-04")
     test_env.write_manifest(files, pending={"2023-04": april})
@@ -608,7 +614,7 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     received = hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()
     text = report(config)
     assert f"- **Changed at the source**: staging rejected `{APR}` with SHA-256 `{received}` on " in text
-    assert "| 2023-04 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in text
+    assert "| 2023-04 | 1 | 1 | 0.0% | 0.0 | no trips | 40.00 |" in text
 
     # The flag instructs the next staging run. It does not say how the last one read the file.
     test_env.restore_manifest(approved_manifest, retained=("2023-04",))

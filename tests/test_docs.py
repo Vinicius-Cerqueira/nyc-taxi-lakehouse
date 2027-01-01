@@ -75,11 +75,12 @@ def test_every_number_in_the_run_page_comes_from_its_logs():
 def test_every_number_in_the_answers_comes_from_their_tables():
     lines = prose(ROOT / "analysis/answers.md").splitlines()
     first_table = next(number for number, line in enumerate(lines) if line.startswith("| January"))
-    tables = {line for line in lines[first_table:] if re.match(r"\| [^|]*\d{4}-\d{2} |\| [RP][^|]* \| [\d.,%]+ \|", line)}
-    known = {number for line in tables for number in NUMBER.findall(line)}
-    known |= {f"{REFERENCE['trips']:,}", f"{REFERENCE['trips_recorded_twice']:,}", f"{REFERENCE['total_amount'] / 10**9:.1f}"}
-    text = re.sub(r"\]\([^)]*\)", "]", "\n".join(line for line in lines if line not in tables))
-    assert set(NUMBER.findall(text)) - known == {"2.9"}  # Gigabytes to download
+    computed = {line for line in lines[first_table:] if re.match(r"\| [^|]*\d{4}-\d{2} |\| [RP][^|]* \| [\d.,%]+ \|", line)}
+    known = {number for line in computed for number in NUMBER.findall(line)}
+    known |= {f"{REFERENCE['trips']:,}", second_records(), f"{REFERENCE['total_amount'] / 10**9:.1f}"}
+    text = re.sub(r"\]\([^)]*\)", "]", "\n".join(line for line in lines if line not in computed))
+    # The study has the charges that count twice, in millions. 2.9 GB is the size of the files.
+    assert set(NUMBER.findall(text)) - known <= {"2.9", "9.7"}
 
 
 # The pictures. They repeat published numbers, so they must not drift away from them.
@@ -87,13 +88,23 @@ def test_every_number_in_the_answers_comes_from_their_tables():
 SVG = {"svg": "http://www.w3.org/2000/svg"}
 
 
-def compared_years() -> dict[str, list[str]]:
-    """Read the table of answers.md that compares the years, by the name of the row."""
-    lines = (ROOT / "analysis/answers.md").read_text(encoding="utf-8").splitlines()
-    start = next(number for number, line in enumerate(lines) if line.startswith("| January"))
-    table = takewhile(lambda line: line.startswith("|"), lines[start:])
-    rows = [[cell.strip(" *") for cell in line[1:-1].split("|")] for line in table]
+def table(page: str, header: str) -> dict[str, list[str]]:
+    """Read the table that starts with this header, by the name of the row."""
+    lines = (ROOT / page).read_text(encoding="utf-8").splitlines()
+    start = next(number for number, line in enumerate(lines) if line.startswith(header))
+    found = takewhile(lambda line: line.startswith("|"), lines[start:])
+    rows = [[cell.strip(" *") for cell in line[1:-1].split("|")] for line in found]
     return {name: values for name, *values in rows}
+
+
+def compared_years() -> dict[str, list[str]]:
+    return table("analysis/answers.md", "| January")
+
+
+def second_records() -> str:
+    """Add up the Flex Fare rides that were sent again as ordinary trips."""
+    months = list(table("analysis/app_trips.md", "| File | Flex Fare rides with a second record |").values())[2:]
+    return f"{sum(int(row[0].replace(',', '')) for row in months):,}"
 
 
 def picture(name: str) -> tuple[ET.Element, set[str], str]:
@@ -120,7 +131,6 @@ def test_growth_chart_draws_the_three_answers_to_scale():
         edge = float(drawn["x"]) + (float(drawn["width"]) if change.startswith("−") else 0)
         scales.add(("zero", edge))
     assert len(scales) == 2
-    assert f"{REFERENCE['trips_recorded_twice']:,}" in description
 
 
 def test_flex_fare_chart_draws_the_published_rides_to_scale():
@@ -146,7 +156,7 @@ def test_sharing_image_repeats_the_size_of_the_lakehouse():
     text = " ".join(labels)
     for fact in (f"{REFERENCE['trips'] / 1e6:.0f} million", f"{len(files)} files", f"{len(schemas)} schemas"):
         assert fact in text
-    assert f"{REFERENCE['trips_recorded_twice']:,}" in text
+    assert second_records() in text
 
 
 def test_sharing_image_has_the_size_that_github_asks_for():

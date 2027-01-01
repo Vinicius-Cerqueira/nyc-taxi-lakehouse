@@ -206,29 +206,27 @@ def test_ride_with_two_records_has_the_same_provider_times_zones_and_distance(db
     ]
 
 
-def test_refunds_repeats_and_second_records_are_counted_apart(db, publish):
+def test_every_record_is_a_ride_or_has_a_reason(db, publish):
     charge, app = trip("2023-01-05 10:00:00", 30.0), flex("2023-01-05 11:00:00")
-    second = trip("2023-01-05 11:00:00", 25.0)
+    refund, second = {"total_amount": -30.0}, trip("2023-01-05 11:00:00", 25.0)
     files = publish(
         {
             "2023-01": [
                 charge,
-                charge | {"total_amount": -30.0},  # A refund copies the times and zones of its ride.
+                charge | refund,  # A refund copies the times and zones of its ride.
                 charge | {"VendorID": 2},
-                charge | {"DOLocationID": 1},
+                charge | {"DOLocationID": 1} | refund,  # A refund whose charge is not in the file is still a ride.
                 app,
                 app | {"total_amount": 40.0},  # The same ride with another total
             ],
-            "2026-01": [app, app, app, second, second | {"total_amount": -25.0}],
+            "2026-01": [app, app, app, second, second | refund, charge, charge],
         }
     )
-    app_trips.study_rows(db, files)
-    rows = db.sql("SELECT month, flex_fare, refunds, repeats, second_records FROM row_checks ORDER BY ALL").fetchall()
-    assert rows == [
-        ("2023-01", False, 1, 0, 0),
-        ("2023-01", True, 0, 1, 0),
-        ("2026-01", False, 1, 0, 1),
-        ("2026-01", True, 0, 2, 0),
+    app_trips.count_rides(db, files)
+    columns = "month, records, refunds, repeats, second_records, rides, other_rides"
+    assert db.sql(f"SELECT {columns} FROM rides_once ORDER BY month").fetchall() == [
+        ("2023-01", 6, 1, 1, 0, 4, 3),
+        ("2026-01", 7, 1, 3, 1, 2, 1),
     ]
 
 
@@ -296,7 +294,7 @@ def test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows(db, p
         }
     )
     app_trips.count_months(db, files)
-    app_trips.study_rows(db, files)
+    app_trips.count_rides(db, files)
     assert app_trips.year_table(db)[2:] == [
         "| 2023 | 10 | 1 | 10.0% | 9 | 9 |",
         "| 2026 | 12 | 4 | 33.3% | 8 | 7 |",
@@ -306,11 +304,11 @@ def test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows(db, p
         "| 2023-01 | 10 | 1 | 10.0% | 9 | 9 | 90.0% |",
         "| 2026-01 | 12 | 4 | 33.3% | 8 | 7 | 58.3% |",
     ]
-    # Without the refund and the repeated row, 10 trips stay 10 and 9 others become 7.
-    assert app_trips.row_table(db)[2:] == [
-        "| 2023 | 0 | 0 | 0 | 0 | 0 | 10 | 9 |",
-        "| 2026 | 0 | 1 | 1 | 0 | 0 | 10 | 7 |",
-        "| **2023 to 2026** | | | | | | **+0.0%** | **−22.2%** |",
+    # Without the refund and the repeated row, both years have ten rides, and 9 outside Flex Fare became 7.
+    assert app_trips.ride_table(db)[2:] == [
+        "| 2023 | 10 | 0 | 0 | 0 | 10 | 9 |",
+        "| 2026 | 12 | 1 | 1 | 0 | 10 | 7 |",
+        "| **2023 to 2026** | **+20.0%** | | | | **+0.0%** | **−22.2%** |",
     ]
 
 
@@ -411,7 +409,7 @@ def test_every_number_in_the_text_comes_from_a_table():
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8")
     text = "\n".join(line for line in page.splitlines() if not line.startswith("|"))
     months = {row[0]: row for row in published("File")}
-    (old, _, old_others, old_counted), (new, _, new_others, new_counted) = same_months("2023"), same_months("2026")
+    (old, _, _, old_counted), (new, _, _, new_counted) = same_months("2023"), same_months("2026")
     pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 11)]
     last = months["2026-10"]
     limit = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))["min_passenger_coverage"]
@@ -438,18 +436,17 @@ def test_every_number_in_the_text_comes_from_a_table():
     left_by_chance = clocks[0][3] - twice[-1][1]
     assert left_by_chance < min(row[3] for row in clocks[1:])
 
-    before, after, changes = published("Year")
-    assert after[5] == second and before[5] == 0
-    assert before[6:] == [old - sum(before[1:6]), old_others - before[2] - before[4] - before[5]]
-    assert after[6:] == [new - sum(after[1:6]), new_others - after[2] - after[4] - after[5]]
-    assert changes[6:] == [
-        f"**+{percent(100 * after[6] / before[6] - 100)}**",
-        f"**−{percent(100 - 100 * after[7] / before[7])}**",
+    by_year = {row[0]: row[1:] for row in published("Year")}
+    for records, refunds, repeats, again, rides, _ in list(by_year.values())[:-1]:
+        assert records == refunds + repeats + again + rides
+    first, final, changes = by_year[2023], by_year[2026], by_year["**2023 to 2026**"]
+    assert (first[0], final[0], final[3], first[3]) == (old, new, second, 0)
+    assert changes[4:] == [
+        f"**+{percent(100 * final[4] / first[4] - 100)}**",
+        f"**−{percent(100 - 100 * final[5] / first[5])}**",
     ]
     expected = {
         percent(100 * new / old - 100),
-        percent(100 * (new - second) / old - 100),
-        percent(100 - 100 * (new_others - second) / old_others),
         percent(100 - 100 * new_counted / old_counted),
         percent(min(100 * b[1] / a[1] - 100 for a, b in pairs)),
         percent(min(100 - 100 * b[4] / a[4] for a, b in pairs)),
@@ -459,9 +456,11 @@ def test_every_number_in_the_text_comes_from_a_table():
         f"{clocks[0][3]:,}",
         f"{twice[-1][1]:,}",
         f"{left_by_chance:,}",
-        changes[6].strip("*+"),
-        changes[7].strip("*−"),
+        changes[4].strip("*+"),
+        changes[5].strip("*−"),
+        f"{second:,}",
         "16,086",  # Checked against the cached May file below
+        "15,913",  # And these against the files of September and October 2024
         months["2023-05"][6],
         last[6],
         first_low[6],
@@ -495,27 +494,53 @@ def test_cached_files_give_the_published_lines(db):
 @needs_tlc_files
 def test_second_records_are_what_the_page_describes(db):
     """One provider, from one day on, with the same fare. Each ride has exactly one second record."""
-    july = next(cached(file) for file in app_trips.FILES if file.month == "2026-07")
-    app_trips.select(db, [july])
-    assert db.sql("""
-        SELECT count(*), list(DISTINCT VendorID), min(tpep_pickup_datetime)::DATE,
-               bool_and(flex.fare_amount = other.fare_amount), count(DISTINCT flex.ride), count(DISTINCT other.ride)
-        FROM (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type = 0) AS flex
-        JOIN (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type <> 0) AS other
-        USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance)
-    """).fetchall() == [(58380, [1], date(2026, 7, 13), True, 58380, 58380)]
+    records, charges, days = 0, 0, []
+    for file in [cached(file) for file in app_trips.FILES if file.month >= "2026-07"]:
+        app_trips.select(db, [file])
+        rides, providers, first_day, same_fare, others, charged = db.sql("""
+            SELECT count(DISTINCT flex.ride), list(DISTINCT VendorID), min(tpep_pickup_datetime)::DATE,
+                   bool_and(flex.fare_amount = other.fare_amount), count(DISTINCT other.ride),
+                   sum(other.total_amount::DECIMAL(18, 2))
+            FROM (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type = 0) AS flex
+            JOIN (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type <> 0) AS other
+            USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance)
+        """).fetchone()
+        assert (providers, same_fare, others) == ([1], True, rides)
+        records, charges, days = records + rides, charges + charged, [*days, first_day]
+    assert records == 387_200 and min(days) == date(2026, 7, 13)
+    page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8")
+    assert f"US$ {charges / 10**6:.1f} million" in page
 
 
 @needs_tlc_files
-def test_repeated_week_in_may_2026_is_what_the_page_describes(db):
-    [may] = [cached(file) for file in app_trips.FILES if file.month == "2026-05"]
-    app_trips.study_rows(db, [may])
-    assert db.sql("SELECT repeats FROM row_checks WHERE flex_fare").fetchall() == [(16086,)]
-    # Pair the copies. They have the same fare, and one has twice the total.
-    assert db.sql("""
-        SELECT count(*), list(DISTINCT a.VendorID), min(a.tpep_pickup_datetime)::DATE, max(a.tpep_pickup_datetime)::DATE,
-               bool_and(b.fare_amount = a.fare_amount AND abs(b.total_amount - 2 * a.total_amount) < 0.01)
-        FROM trips a JOIN trips b USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime,
-                                         PULocationID, DOLocationID, trip_distance, payment_type)
-        WHERE payment_type = 0 AND a.total_amount < b.total_amount
-    """).fetchall() == [(16086, [1], date(2026, 5, 10), date(2026, 5, 16), True)]
+@pytest.mark.parametrize(
+    "month, rides, in_the_week, provider, first, last",
+    [
+        ("2024-09", 8885, 8885, 2, date(2024, 9, 16), date(2024, 9, 22)),
+        ("2024-10", 7028, 7025, 2, date(2024, 10, 14), date(2024, 10, 20)),
+        ("2026-05", 16086, 16086, 1, date(2026, 5, 10), date(2026, 5, 16)),
+    ],
+)
+def test_repeated_weeks_are_what_the_page_describes(db, month, rides, in_the_week, provider, first, last):
+    """15,913 rides in two weeks of 2024, and 16,086 in one week of 2026."""
+    file = next(cached(file) for file in app_trips.FILES if file.month == month)
+    app_trips.count_rides(db, [file])
+    assert db.sql("SELECT repeats, second_records FROM rides_once").fetchall() == [(rides, 0)]
+    fares = "count(*) FILTER (most = 2 * least), count(*) FILTER (least < most / 2)"
+    found = db.execute(
+        f"""
+        WITH again AS (
+            SELECT min(total_amount)::DECIMAL(9, 2) AS least, max(total_amount)::DECIMAL(9, 2) AS most
+            FROM trips
+            WHERE VendorID = ? AND tpep_pickup_datetime::DATE BETWEEN ? AND ? AND NOT total_amount < 0
+            GROUP BY tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance
+            HAVING count(*) = 2
+        )
+        SELECT count(*), {fares} FROM again
+        """,
+        [provider, first, last],
+    ).fetchone()
+    count, doubled, much_lower = found
+    assert count == in_the_week
+    # In 2026 one record has twice the total. In 2024 one of them has little more than the surcharges.
+    assert doubled == count if month == "2026-05" else much_lower > 0.9 * count

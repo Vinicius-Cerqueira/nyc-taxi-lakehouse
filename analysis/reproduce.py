@@ -52,23 +52,40 @@ def rebuild_gold(db: duckdb.DuckDBPyConnection, files: list[Path], cfg: Config) 
         CREATE OR REPLACE TEMP VIEW trips AS
         SELECT * FROM source_files WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
     """)
+    # Records with the same provider, times, zones and distance are one ride. Reading one file at a time needs
+    # little memory, and no ride is split between two files.
     ride = "VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance"
-    db.execute("CREATE OR REPLACE TEMP TABLE recorded_twice (pickup_month VARCHAR, records BIGINT)")
-    for path in files:  # A provider sends both records in one file. Reading one at a time needs little memory.
+    db.execute("""
+        CREATE OR REPLACE TEMP TABLE rides (
+            pickup_month VARCHAR, fare_type VARCHAR, rides BIGINT, again BIGINT, amount_again DECIMAL(38,6)
+        )
+    """)
+    for path in files:
         db.execute(
             f"""
-            INSERT INTO recorded_twice
-            SELECT strftime(tpep_pickup_datetime, '%Y-%m'), count(*)
-            FROM (SELECT {ride} FROM read_parquet($1) WHERE payment_type IS DISTINCT FROM 0)
-            SEMI JOIN (SELECT {ride} FROM read_parquet($1) WHERE payment_type = 0) USING ({ride})
-            WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
-            GROUP BY 1
+            INSERT INTO rides
+            WITH records AS (
+                SELECT {ride}, payment_type IS NOT DISTINCT FROM 0 AS flex,
+                       CAST(total_amount AS DECIMAL(18,6)) AS amount, NOT coalesce(total_amount < 0, false) AS charge
+                FROM read_parquet($1)
+                WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
+            ), one_by_one AS (
+                SELECT {ride}, bool_or(flex) AS flex_ride, count(*) FILTER (charge) AS charges,
+                       sum(amount) FILTER (charge) AS charged,
+                       coalesce(min(amount) FILTER (charge AND flex), min(amount) FILTER (charge)) AS first_charge
+                FROM records
+                GROUP BY ALL
+            )
+            SELECT strftime(tpep_pickup_datetime, '%Y-%m'), if(flex_ride, 'flex_fare', 'other'), count(*),
+                   sum(greatest(charges - 1, 0)), sum(charged - first_charge) FILTER (charges > 1)
+            FROM one_by_one
+            GROUP BY 1, 2
             """,
             [str(path)],
         )
     db.execute("""
         CREATE OR REPLACE TEMP TABLE monthly_trips AS
-        WITH monthly AS (
+        WITH records AS (
             SELECT strftime(tpep_pickup_datetime, '%Y-%m')                        AS pickup_month,
                    if(payment_type IS NOT DISTINCT FROM 0, 'flex_fare', 'other')  AS fare_type,
                    count(*)                                                       AS trips,
@@ -79,12 +96,15 @@ def rebuild_gold(db: duckdb.DuckDBPyConnection, files: list[Path], cfg: Config) 
                                     <> strftime(tpep_pickup_datetime, '%Y-%m'))   AS trips_from_other_files
             FROM trips
             GROUP BY 1, 2
+        ), by_ride AS (
+            SELECT pickup_month, fare_type, sum(rides)::BIGINT AS rides, sum(again)::BIGINT AS again,
+                   sum(amount_again) AS amount_again
+            FROM rides
+            GROUP BY 1, 2
         )
-        SELECT monthly.*,
-               if(fare_type = 'other', coalesce((SELECT sum(records) FROM recorded_twice r
-                                                 WHERE r.pickup_month = monthly.pickup_month), 0), 0)::BIGINT
-                   AS trips_recorded_twice
-        FROM monthly
+        SELECT records.*, coalesce(rides, 0) AS rides, coalesce(again, 0) AS trips_recorded_twice,
+               coalesce(amount_again, 0) AS amount_recorded_twice
+        FROM records LEFT JOIN by_ride USING (pickup_month, fare_type)
     """)
 
 
@@ -109,12 +129,14 @@ def references(results: dict, entries: list[ManifestEntry]) -> list[str]:
     totals = {"file_rows": sum(entry.rows or 0 for entry in entries)}
     for name, column in (
         ("trips", "trips"),
+        ("rides", "rides"),
         ("flex_fare", "flex_fare"),
         ("total_amount", "total_amount"),
         ("trips_with_passenger_count", "with_passenger_count"),
         ("passengers", "passengers"),
         ("trips_from_other_files", "from_other_files"),
         ("trips_recorded_twice", "recorded_twice"),
+        ("amount_recorded_twice", "amount_recorded_twice"),
     ):
         totals[name] = sum(row[column] for row in months)
     return [f'"{name}": {value!r}' for name, value in totals.items()]

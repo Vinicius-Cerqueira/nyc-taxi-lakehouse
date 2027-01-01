@@ -150,8 +150,8 @@ def check_rows(spark, report: AcceptanceReport, published: Published) -> None:
 def check_totals(report: AcceptanceReport, published: Published) -> None:
     """Compare the published totals with the ones that DuckDB computed from the same files."""
     flex_fare = F.sum(F.when(F.col("fare_type") == "flex_fare", F.col("trips")).otherwise(0))
-    columns = ("total_amount", "trips_with_passenger_count", "passengers")
-    columns += ("trips_from_other_files", "trips_recorded_twice")
+    columns = ("rides", "total_amount", "trips_with_passenger_count", "passengers")
+    columns += ("trips_from_other_files", "trips_recorded_twice", "amount_recorded_twice")
     delivered = published.gold_monthly.where(F.col("pickup_month").isin(published.cfg.months()))
     totals = delivered.agg(flex_fare.alias("flex_fare"), *[F.sum(c).alias(c) for c in columns]).first()
     for name in ("flex_fare", *columns):

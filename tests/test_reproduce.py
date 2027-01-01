@@ -62,16 +62,17 @@ def results(tmp_path):
 
 
 def test_months_follow_the_pickup_and_occupancy_needs_a_count_above_zero(results):
-    columns = ("pickup_month", "trips", "flex_fare", "total_amount", "flex_fare_amount")
-    columns += ("with_passenger_count", "passengers", "from_other_files", "recorded_twice")
+    columns = ("pickup_month", "trips", "rides", "flex_fare", "total_amount", "flex_fare_amount")
+    columns += ("with_passenger_count", "passengers", "from_other_files", "recorded_twice", "amount_recorded_twice")
     assert [tuple(row[column] for column in columns) for row in results["months"]] == [
         # 10.1 from the December file, then 1 + 2 + 3 + 3 + 4 + 5 + 5.5. Counts of 1, 2, 4 and 1 passengers.
-        ("2023-01", 8, 3, Decimal("33.6"), Decimal(11), 4, 8, 1, 1),
-        ("2023-02", 2, 0, Decimal("15.2"), None, 2, 2, 1, 0),
+        # The two rides of 08:30 and 08:50 have a second record, of 3 and 5.5.
+        ("2023-01", 8, 6, 3, Decimal("33.6"), Decimal(11), 4, 8, 1, 2, Decimal("8.5")),
+        ("2023-02", 2, 2, 0, Decimal("15.2"), None, 2, 2, 1, 0, 0),
     ]
     assert all(check_results(results).values())
     page = render_answers(results)
-    assert "| 2023-01 | 8 | 37.5% | 0.0 | 3.67 | 4.52 | 50.0% | 1 | 1 |" in page
+    assert "| 2023-01 | 8 | 6 | 37.5% | 0.0 | 3.67 | 4.52 | 50.0% | 1 | 2 |" in page
     assert not any("January–" in line for line in page)  # A single year has nothing to be compared with.
 
 
@@ -86,26 +87,26 @@ def test_tables_that_disagree_or_skip_a_month_are_named(results):
 def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path):
     env = Environment(tmp_path, "default", "local")
     cfg = env.config("2023-02-01", "2025-04-01")
-    metered, app = (lambda m: trip(f"{m}-10 10:00:00", 10.0)), (lambda m: trip(f"{m}-10 12:00:00", 9.0) | APP)
-    again, unknown = (lambda m: trip(f"{m}-10 12:00:00", 9.5)), (lambda m: trip(f"{m}-11 10:00:00", 8.0, passengers=0))
-    # In 2025 every month has two counted trips, an uncounted one and a Flex Fare ride with a second, counted
-    # record. 2023 has no January to compare.
-    rows = {
-        m: [metered(m)] * 4 if m < "2025" else [metered(m)] * 2 + [app(m), again(m), unknown(m)] for m in cfg.months()
-    }
-    results = reproduce.run_queries([env.source(month, rows[month]) for month in rows], cfg)
-    page = render_answers(results)
+    def deliver(month, *rows):
+        """Write trips of this month as (day, charge, other fields)."""
+        return env.source(month, [trip(f"{month}-{day} 10:00:00", charge) | changes for day, charge, changes in rows])
+
+    before = [(day, 10.0, {}) for day in (10, 11, 12, 13)]
+    # Later, every month has two ordinary rides, one of them with a refund, a Flex Fare ride with a second record
+    # and a ride without a usable passenger count. 2023 has no January to compare.
+    after = [(10, 10.0, {}), (11, 10.0, {}), (11, -10.0, {}), (12, 9.0, APP), (12, 9.5, {}), (13, 8.0, {"passenger_count": 0})]
+    files = [deliver(month, *(before if month < "2025" else after)) for month in cfg.months()]
+    page = render_answers(reproduce.run_queries(files, cfg))
     assert page[4:11] == [
         "| January–March | 2024 | 2025 | 2024 to 2025 |",
         "| --- | ---: | ---: | ---: |",
-        "| Records | 12 | 15 | **+25.0%** |",
+        "| Records | 12 | 18 | **+50.0%** |",
         "| Rides, each counted once | 12 | 12 | **+0.0%** |",
         "| Rides outside Flex Fare | 12 | 9 | **−25.0%** |",
-        "| Records with a passenger count | 12 | 9 | **−25.0%** |",
-        "| Passenger coverage | 100.00% | 60.00% | |",
+        "| Records with a passenger count | 12 | 12 | **+0.0%** |",
+        "| Passenger coverage | 100.00% | 66.67% | |",
     ]
-    assert "records rose 25.0%. With each ride counted once, because 3 rides have two" in page[2]
-    assert "say that trips fell 25.0%" in page[2]
+    assert "records rose 50.0%." in page[2] and "outside Flex Fare it fell 25.0%" in page[2]
 
 
 # The published page and the fixed totals. These checks need no TLC file.
@@ -122,9 +123,10 @@ def test_fixed_totals_add_up_the_published_page_and_name_the_approved_files():
     entries = load_manifest(cfg.manifest)
     months = published_months()
     assert [row[0] for row in months] == cfg.months()
-    for column, name in ((1, "trips"), (7, "trips_from_other_files"), (8, "trips_recorded_twice")):
+    columns = ((1, "trips"), (2, "rides"), (8, "trips_from_other_files"), (9, "trips_recorded_twice"))
+    for column, name in columns:
         assert sum(int(row[column]) for row in months) == REFERENCE[name]
-    millions = sum(Decimal(row[3]) for row in months)  # Each month is rounded to 0.1 million.
+    millions = sum(Decimal(row[4]) for row in months)  # Each month is rounded to 0.1 million.
     assert abs(millions * 1_000_000 - REFERENCE["total_amount"]) < 50_000 * len(months)
     assert sum(entry.rows for entry in entries) == REFERENCE["file_rows"]
     assert [entry.file_name for entry in entries] == cfg.expected_files()
@@ -138,21 +140,17 @@ def test_years_of_the_page_add_up_its_months():
     [header] = [line for line in lines if line.startswith(f"| {months_from_january(last)} |")]
     years = [cell.strip() for cell in header.split("|")[2:-2]]
     assert years == ["2023", "2024", "2025", "2026"]
-    records, twice = dict.fromkeys(years, 0), dict.fromkeys(years, 0)
-    for row in months:
-        if row[0][5:] <= last[5:]:
-            records[row[0][:4]] += int(row[1])
-            twice[row[0][:4]] += int(row[8])
-    for name, totals in (
-        ("Records", records),
-        ("Rides, each counted once", {year: records[year] - twice[year] for year in years}),
-    ):
+    for column, name in ((1, "Records"), (2, "Rides, each counted once")):
+        totals = dict.fromkeys(years, 0)
+        for row in months:
+            if row[0][5:] <= last[5:]:
+                totals[row[0][:4]] += int(row[column])
         [line] = [line for line in lines if line.startswith(f"| {name} |")]
         assert [cell.strip() for cell in line.split("|")[2:-2]] == [f"{totals[year]:,}" for year in years]
 
 
 def test_command_recomputes_the_page_and_the_fixed_totals_from_the_cached_files(capsys):
-    """Every line of the page, from 2.9 GB of files, in about two minutes."""
+    """Every line of the page, from 2.9 GB of files, in about three minutes."""
     names = [f["file_name"] for f in json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))["files"]]
     if not all((ROOT / "data" / name).exists() for name in names):
         pytest.skip("Run python -m analysis.reproduce to cache the TLC files")
