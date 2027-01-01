@@ -8,7 +8,7 @@ flowchart LR
     landing -- "4 Auto Loader streams" --> bronze["<b>bronze_trips</b><br/>every file version"]
     bronze --> silver["<b>silver_trips</b><br/>current versions"]
     replaced["replaced_files"] --> silver
-    bronze & silver & approved["approved_files"] --> validation["<b>batch_validation</b><br/>7 rules per file"]
+    bronze & silver & approved["approved_files"] --> validation["<b>batch_validation</b><br/>8 rules per file"]
     silver & validation --> gold["<b>gold_trips</b><br/>one row per record"]
     silver & validation --> monthly["<b>gold_monthly_trips</b><br/>by month and type of fare"]
     gold & monthly -- "compare_with_files" --> tlc
@@ -21,7 +21,7 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 | `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes two small tables](../src/sdp/approvals.py), the approved versions and the replaced ones. | Nothing is published. The message names the file and the column or hash. |
 | `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation and both Gold tables. | Gold keeps its previous rows. |
 | `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run, and the job sends the failure email. |
-| `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns about low passenger coverage. | |
+| `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns when the data changes its meaning. It also says when TLC has published a file that nobody has reviewed. | |
 
 ## Layers
 
@@ -30,7 +30,7 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 | Landing | Keep each approved version under its schema, name and content hash. | The server's ETag says whether a file changed. Only a changed or new file is downloaded. |
 | Bronze | Append every file version through Auto Loader, in one schema, with its name and hash. | One stream per schema finds the new files. Older versions stay. |
 | Silver | Keep the trips of the current file versions, from the first published day on. | It leaves out the versions in `replaced_files`. A new month does not touch that table, so only the new rows are read. |
-| Validation | Reconcile Parquet, Bronze and Silver per file version with [seven rules](../src/sdp/quality.py). | One aggregate over the three tables. Only the changed versions are computed again. |
+| Validation | Reconcile Parquet, Bronze and Silver per file version with [eight rules](../src/sdp/quality.py). It is the only step that can reject a file. | One aggregate over the three tables. Only the changed versions are computed again. |
 | Gold | One row per trip in `gold_trips`, and monthly totals by type of fare in `gold_monthly_trips`. | Each query first checks that its Silver rows are the ones that were validated. |
 
 The files of one schema share a folder, and each folder has one stream. A new month goes into a folder that already exists. Only a new schema adds a stream:
@@ -82,15 +82,19 @@ A file with a missing, new or retyped column stops in the first task until someo
 | `pickup_month` | `STRING` | Local pickup month, as `YYYY-MM`. |
 | `fare_type` | `STRING` | `flex_fare` for a price agreed before the trip. `other` for everything else, which can include metered trips requested in an app. |
 | `trips` | `BIGINT` | Trip records, including repeated rows and negative charges. |
+| `rides` | `BIGINT` | Each ride once. Records with the same provider, times, zones and distance in one file are one ride, and it is `flex_fare` if any of them is. |
 | `total_amount` | `DECIMAL(38,6)` | Sum of the charges, each converted to `DECIMAL` before adding. |
 | `trips_with_passenger_count` | `BIGINT` | Trips with a count above zero. Divide by `trips` for the coverage. |
 | `passengers` | `BIGINT` | Passengers of those trips only. |
 | `trips_from_other_files` | `BIGINT` | Trips that TLC delivered in the file of another month. |
-| `trips_recorded_twice` | `BIGINT` | Ordinary records of a ride that is also there as Flex Fare. `trips` minus this is the number of rides. |
+| `trips_recorded_twice` | `BIGINT` | Records after the first one of a ride, without the refunds. They are in the row of the ride's type of fare. |
+| `amount_recorded_twice` | `DECIMAL(38,6)` | The charges of those records. The first record is the Flex Fare one, and then the one with the lowest charge. The files do not say which charge is right. |
 
 **A month can still change after it is published.** Late trips came up to two files after their month. A file can also bring a few trips of the next month, which appear at once. The report names the months that can still change and leaves out the ones without a file.
 
-**No record is deleted as a duplicate.** TLC publishes no trip ID. The [rides recorded twice](../analysis/app_trips.md#is-any-ride-counted-twice) keep both records and are counted apart, so a consumer can choose.
+**No record is deleted as a duplicate.** TLC publishes no trip ID. The [rides recorded twice](../analysis/app_trips.md#is-any-ride-counted-twice) keep every record. A consumer chooses between `trips` and `rides`, and can take `amount_recorded_twice` from the charges.
+
+**The file version is in Silver.** `silver_trips` has the name and hash of the file of each trip. Gold leaves them out.
 
 **The two tables refresh in separate steps.** After a failed refresh, direct queries still return the last published Gold. See [what each failure leaves behind](operations.md#what-each-failure-leaves-behind).
 
