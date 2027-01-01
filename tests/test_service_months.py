@@ -1,0 +1,332 @@
+"""Compare both taxi services on small files with known answers, and publish only what DuckDB confirms.
+
+File reads replace Auto Loader. The tables and the job are real, in local Delta, with one schema per service as on
+Databricks. The expected counts were added up by hand."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import date
+from functools import reduce
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from conftest import REQUESTED, green_trip, staged, trip
+from conftest import TestEnvironment as Environment
+
+duckdb = pytest.importorskip("duckdb")
+from sdp.config import PublicationBlocked, load_manifest
+from sdp.service_months import SERVICE_MONTHS, common_window, roll_up, usable_versions
+from sdp.services import GREEN, YELLOW
+from validation.recount import differences, recount
+
+ROOT = Path(__file__).resolve().parents[1]
+WINDOW = ("2026-05-01", "2026-07-01")
+START = date(2026, 5, 1)
+MAY, JUNE = "green_tripdata_2026-05.parquet", "green_tripdata_2026-06.parquet"
+FLEX = {"payment_type": 0, "passenger_count": None}
+LYFT = {"request_source": "HV0005"}
+
+# The same two months of both services. Only the June files have the field that says who sent the request.
+YELLOW_FILES = {
+    "2026-05": [
+        trip("2026-05-10 08:00:00", 10.0),
+        trip("2026-05-10 09:00:00", 10.0, passengers=0),
+        trip("2026-05-10 10:00:00", 30.0) | FLEX,
+    ],
+    "2026-06": [
+        trip("2026-06-10 08:00:00", 10.0),
+        trip("2026-06-10 09:00:00", 31.0) | FLEX | LYFT,
+        trip("2026-05-31 23:50:00", 12.0),  # A May trip in the June file
+    ],
+}
+GREEN_FILES = {
+    "2026-05": [
+        green_trip("2026-05-10 08:00:00", 10.0),
+        green_trip("2026-05-10 09:00:00", 30.0, **REQUESTED),  # Nobody can say who sent it.
+        green_trip("2026-04-30 23:59:59", 99.0),  # Before the first published month
+    ],
+    "2026-06": [
+        green_trip("2026-06-10 08:00:00", 10.0),
+        green_trip("2026-06-10 09:00:00", 10.0),  # The same charge, one hour later
+        green_trip("2026-06-10 10:00:00", 31.0, **REQUESTED, **LYFT),
+        green_trip("2026-06-10 11:00:00", 8.0, passengers=0, payment=7),  # No dictionary has code 7.
+        green_trip("2026-06-10 12:00:00", 8.0, passengers=-1, payment=2, trip_type=2),
+        green_trip("2026-05-31 23:50:00", 12.0),
+    ],
+}
+
+
+def row(service: str, month: str, *values) -> dict:
+    return dict(zip(SERVICE_MONTHS, (service, month, *values), strict=True))
+
+
+# records; passenger counts above zero, zero, invalid, missing; Flex Fare, other fares, unknown and missing payment
+# types; files with the source field, known sources; from other files; can still change
+BY_HAND = [
+    row("green", "2026-05", 3, 2, 0, 0, 1, 0, 2, 0, 1, 1, 0, 1, False),
+    row("green", "2026-06", 5, 2, 1, 1, 1, 0, 3, 1, 1, 5, 1, 0, True),
+    row("yellow", "2026-05", 4, 2, 1, 0, 1, 1, 3, 0, 0, 1, 0, 1, True),
+    row("yellow", "2026-06", 2, 1, 0, 0, 1, 1, 1, 0, 0, 2, 1, 0, True),
+]
+
+
+@pytest.fixture
+def env(tmp_path):
+    return Environment(tmp_path, "default", "local")
+
+
+def write(env, service: str, deliveries: dict[str, list[dict]]) -> dict[str, Path]:
+    """Write the files of one service and approve them."""
+    files = {month: env.source(month, rows, service=service) for month, rows in deliveries.items()}
+    env.write_manifest(files, service=service)
+    return files
+
+
+# The recount and the comparison of both counts. No Spark here.
+
+
+def test_recount_keeps_missing_zero_unknown_and_undelivered_apart(env):
+    files = [*write(env, "yellow", YELLOW_FILES).values(), *write(env, "green", GREEN_FILES).values()]
+    counted = recount(files, START)
+    assert roll_up(counted, ["2026-05", "2026-06"]) == BY_HAND
+    # The rule for yellow Flex Fare finds nothing in the green files, where the same request has no payment type.
+    lyft = {(line["service"], line["pickup_month"]): line for line in BY_HAND}
+    assert lyft["yellow", "2026-06"]["payment_type_flex_fare"] == lyft["yellow", "2026-06"]["request_source_known"] == 1
+    assert lyft["green", "2026-06"]["payment_type_flex_fare"] == 0 and lyft["green", "2026-06"]["payment_type_missing"] == 1
+
+
+def test_recount_draws_no_progress_bar(env, monkeypatch):
+    """Databricks looks like a notebook to DuckDB. In the first run, a line for each large file hid the checks in the log."""
+
+    class Notebook:
+        def __enter__(self):
+            self.db = duckdb.connect()
+            self.db.execute("SET enable_progress_bar = true")
+            return self.db
+
+        def __exit__(self, *_):
+            [self.bar] = self.db.execute("SELECT current_setting('enable_progress_bar')").fetchone()
+            self.db.close()
+
+    notebook = Notebook()
+    monkeypatch.setattr("validation.recount.duckdb", SimpleNamespace(connect=lambda: notebook))
+    recount([env.source("2026-05", GREEN_FILES["2026-05"], service="green")], START)
+    assert notebook.bar is False
+
+
+def test_every_group_of_counts_adds_up_to_the_records():
+    for line in BY_HAND:
+        for field in ("passenger_count", "payment_type"):
+            assert sum(count for name, count in line.items() if name.startswith(field)) == line["records"]
+
+
+def test_lost_trip_hidden_by_a_duplicate_is_found_and_its_file_named(env):
+    """Every count and the charges stay the same. Only the rows are others."""
+    june = GREEN_FILES["2026-06"]
+    good = recount([env.source("2026-06", june, service="green")], START)
+    hidden = recount([env.source("2026-06", [june[0], june[0], *june[2:]], service="green")], START)
+    assert [line["charges"] for line in good] == [line["charges"] for line in hidden]
+    assert differences(good, good) == []
+    assert differences(good, hidden) == [f"{JUNE}, pickups of 2026-06: other rows, with the same counts and charges"]
+
+
+def test_differences_name_what_is_missing_and_what_changed(env):
+    files = write(env, "green", GREEN_FILES)
+    expected = recount(list(files.values()), START)
+    assert differences(expected, recount([files["2026-06"]], START)) == [f"{MAY}, pickups of 2026-05: not in the lakehouse"]
+    assert differences(recount([files["2026-06"]], START), expected) == [f"{MAY}, pickups of 2026-05: not in the files"]
+    lost = recount([env.source("2026-06", GREEN_FILES["2026-06"][:4], service="green"), files["2026-05"]], START)
+    june, late = differences(expected, lost)[::-1]
+    assert june.startswith(f"{JUNE}, pickups of 2026-06: records 4 instead of 5, passenger_count_invalid 0 instead of 1")
+    assert late == f"{JUNE}, pickups of 2026-05: not in the lakehouse"
+
+
+def test_month_without_records_blocks_instead_of_counting_zero(env):
+    files = [*write(env, "yellow", YELLOW_FILES).values(), env.source("2026-05", GREEN_FILES["2026-05"], service="green")]
+    with pytest.raises(PublicationBlocked) as blocked:
+        roll_up(recount(files, START), ["2026-05", "2026-06"])
+    assert blocked.value.reasons == ["green: no trip record with a pickup in 2026-06"]
+    with pytest.raises(PublicationBlocked, match="yellow: no trip record with a pickup in 2026-05"):
+        roll_up(recount(files[-1:], START), ["2026-05"])  # A service that is absent is not a service without trips.
+
+
+def test_both_services_are_compared_in_the_months_that_both_have(env):
+    yellow = env.config("2026-01-01", "2026-08-01", first_delivery="2025-12-01")
+    green = env.config("2026-05-01", "2026-07-01", service="green")
+    windows = common_window(yellow, green)
+    assert [(str(cfg.start), str(cfg.end)) for cfg in windows] == [("2026-05-01", "2026-07-01")] * 2
+    assert [cfg.service for cfg in windows] == [YELLOW, GREEN]
+    with pytest.raises(PublicationBlocked, match="no month in common"):
+        common_window(yellow, replace(green, start=date(2026, 8, 1), end=date(2026, 9, 1)))
+
+
+def test_file_without_approval_is_named_and_blocks_the_comparison(env):
+    cfg = env.config(*WINDOW, service="green")
+    files = {month: env.source(month, rows, service="green") for month, rows in GREEN_FILES.items()}
+    env.write_manifest({"2026-05": files["2026-05"]}, pending={"2026-06": files["2026-06"]}, service="green")
+    with pytest.raises(PublicationBlocked) as blocked:
+        usable_versions(cfg)
+    assert blocked.value.reasons == [f"{JUNE}: no approved version"]
+    env.write_manifest(files, service="green")
+    assert usable_versions(cfg) == [(entry.file_name, entry.sha256) for entry in load_manifest(cfg.manifest)]
+
+
+# The job, on real tables
+
+
+@pytest.fixture
+def lakehouse(spark, test_env):
+    """Load the approved files of a service into its own schema, as its pipeline does."""
+    from pyspark.sql import DataFrame
+    from pyspark.sql import functions as F
+
+    from sdp.approvals import APPROVALS, REPLACED, ddl
+    from sdp.bronze import RESCUED_COLUMN, normalize
+    from sdp.contracts import contract_for
+    from sdp.landing import stage_approved_files, version_path
+    from sdp.quality import validate_batches
+    from sdp.silver import build_silver
+
+    catalog = test_env.schema.rpartition(".")[0]
+    schemas = {name: f"{catalog + '.' if catalog else ''}t{test_env.suffix}_{name}" for name in ("yellow", "green")}
+    for schema in schemas.values():
+        spark.sql(f"CREATE SCHEMA {schema}")
+
+    def config(service: str):
+        names = {name: f"{schemas[service]}.{name}" for name in ("approvals", "replaced", "bronze", "silver", "publications", "rejections")}
+        cfg = replace(test_env.config(*WINDOW, service=service), **names, gold="", gold_monthly="")
+        return replace(cfg, service_months=f"{schemas[service]}.service_months") if service == "green" else cfg
+
+    def load(service: str) -> None:
+        cfg = config(service)
+        files = stage_approved_files(spark, cfg)
+        approved = [(file.file_name, file.sha256, file.file_rows) for file in files]
+        replaced = [version for version in staged(cfg) if version not in {line[:2] for line in approved}]
+
+        def read(version):
+            contract = contract_for(version[0])
+            rows = spark.read.schema(contract.ddl).parquet(version_path(cfg.landing, *version))
+            return normalize(rows.withColumn(RESCUED_COLUMN, F.lit(None).cast("string")), contract)
+
+        def store(rows: DataFrame, table: str) -> DataFrame:
+            rows.write.format("delta").mode("overwrite").saveAsTable(table)
+            return spark.table(table)
+
+        bronze = store(reduce(DataFrame.unionByName, map(read, staged(cfg))), cfg.bronze)
+        silver = store(build_silver(bronze, spark.createDataFrame(replaced, ddl(REPLACED)), cfg.start, cfg.service), cfg.silver)
+        approvals = spark.createDataFrame(approved, ddl(APPROVALS))
+        store(validate_batches(bronze, silver, approvals, cfg.start, cfg.service), cfg.validation)
+
+    yield config, load
+    for schema in schemas.values():
+        spark.sql(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture
+def publish(test_env, lakehouse):
+    """Run the job as Databricks would and return its JSON, which has to exist when it fails too."""
+    from validation import publish_service_months
+
+    config, _ = lakehouse
+    output = test_env.base / "service_months.json"
+
+    def settings(service: str) -> str:
+        cfg = config(service)
+        tables = ("approvals", "replaced", "bronze", "silver", "publications", "rejections", "service_months")
+        data = {name: getattr(cfg, name) for name in ("manifest", "landing", "file_prefix")}
+        data |= {"tables": {table: getattr(cfg, table) for table in tables}, "window": dict(zip(("start", "end"), WINDOW, strict=True))}
+        path = test_env.base / f"{service}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
+    def run(started_at: int) -> dict:
+        output.unlink(missing_ok=True)
+        options = ["--root", str(ROOT), "--config", settings("yellow"), "--green-config", settings("green")]
+        try:
+            publish_service_months.main([*options, "--started-at", str(started_at), "--output", str(output)])
+        except SystemExit as error:
+            assert str(error).startswith("mismatched criteria")
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    return run
+
+
+@pytest.mark.spark
+def test_reader_keeps_the_last_comparison_that_passed(spark, test_env, lakehouse, publish):
+    """A is approved. B corrects a green file, and a trip gets lost on its way to the table. A stays until B is right."""
+    config, load = lakehouse
+    table = config("green").service_months
+    silver = config("green").silver
+
+    def reader(version: int | None = None) -> list[dict]:
+        at = "" if version is None else f" VERSION AS OF {version}"
+        return [line.asDict() for line in spark.sql(f"SELECT * FROM {table}{at} ORDER BY service, pickup_month").collect()]
+
+    def yellow_tables() -> dict[str, int]:
+        schema = config("yellow").silver.rpartition(".")[0]
+        listed = spark.sql(f"SHOW TABLES IN {schema}").where("NOT isTemporary")  # Views of other tests show up too.
+        names = [line["tableName"] for line in listed.collect()]
+        return {name: spark.sql(f"DESCRIBE HISTORY {schema}.{name}").count() for name in names}
+
+    write(test_env, "yellow", YELLOW_FILES)
+    load("yellow")
+    before = yellow_tables()
+
+    # First load. June is not approved, so there is no table at all, and nobody can take it for a month without trips.
+    files = write(test_env, "green", GREEN_FILES)
+    load("green")
+    approved_a = test_env.manifest_of("green").read_text(encoding="utf-8")
+    test_env.write_manifest({"2026-05": files["2026-05"]}, pending={"2026-06": files["2026-06"]}, service="green")
+    assert publish(100)["mismatches"] == ["green: every file of the common months is approved"]
+    assert not spark.catalog.tableExists(table)
+
+    test_env.manifest_of("green").write_text(approved_a, encoding="utf-8")
+    assert publish(200)["mismatches"] == []
+    assert reader() == BY_HAND
+    assert publish(210)["mismatches"] == [] and reader() == BY_HAND  # The same files again
+
+    # B: in the June file, the May trip has no passenger count any more. On the way to the table, one trip is lost and
+    # another one with the same charge is there twice. The validation of the pipeline cannot see it.
+    june = [*GREEN_FILES["2026-06"][:5], green_trip("2026-05-31 23:50:00", 12.0, passengers=None)]
+    write(test_env, "green", GREEN_FILES | {"2026-06": june})
+    load("green")
+    good = spark.table(silver).collect()
+    eight = next(line for line in good if line["lpep_pickup_datetime"].hour == 8 and line["lpep_pickup_datetime"].month == 6)
+    damaged = [eight if line["lpep_pickup_datetime"].hour == 9 and line["lpep_pickup_datetime"].month == 6 else line for line in good]
+    schema = spark.table(silver).schema
+    spark.createDataFrame(damaged, schema).write.format("delta").mode("overwrite").saveAsTable(silver)
+    rejected = publish(300)
+    assert rejected["mismatches"] == ["Spark and DuckDB count the same records in every file"]
+    assert f"{JUNE}, pickups of 2026-06: other rows, with the same counts and charges" in rejected["criteria"][-1]["observed"]
+    assert reader() == BY_HAND
+
+    # The table is repaired, and B appears whole. Only the green May changes.
+    spark.createDataFrame(good, schema).write.format("delta").mode("overwrite").saveAsTable(silver)
+    assert publish(400)["mismatches"] == []
+    corrected = [row("green", "2026-05", 3, 1, 0, 0, 2, 0, 2, 0, 1, 1, 0, 1, False), *BY_HAND[1:]]
+    assert reader() == corrected
+
+    # A run that started before B and ends after it must not bring A back. An approved rollback does.
+    test_env.restore_manifest(approved_a, retained=("2026-06",), service="green")
+    load("green")
+    late = publish(350)
+    assert late["mismatches"] == ["this run is the newest publication"] and reader() == corrected
+    assert publish(500)["mismatches"] == [] and reader() == BY_HAND
+    assert reader(version=2) == corrected  # A reader can hold on to one version between queries.
+    assert yellow_tables() == before  # Nothing of this wrote to a yellow table.
+
+
+@pytest.mark.spark
+def test_version_that_no_validation_accepted_is_not_compared(spark, test_env, lakehouse, publish):
+    """The manifest approves another May file, and the green pipeline did not run again."""
+    _, load = lakehouse
+    for service, files in (("yellow", YELLOW_FILES), ("green", GREEN_FILES)):
+        write(test_env, service, files)
+        load(service)
+    write(test_env, "green", GREEN_FILES | {"2026-05": GREEN_FILES["2026-05"][:2]})
+    result = publish(100)
+    assert result["mismatches"] == ["green: every approved version passed its validation"]
+    assert MAY in result["criteria"][-1]["observed"]
