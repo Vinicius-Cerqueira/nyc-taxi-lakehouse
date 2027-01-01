@@ -33,6 +33,9 @@ BRONZE, SILVER, GOLD, GOLD_MONTHLY = (
 )
 # timestampNtz must be enabled at creation time. Row tracking lets the views read only the rows that changed.
 TRIPS = {"delta.feature.timestampNtz": "supported", "delta.enableRowTracking": "true"}
+# One new month changes a tenth of the small approvals table. The automatic policy takes that for a large
+# change and recomputes every trip. This one falls back to a full refresh only when it has to.
+CHANGED_ROWS_ONLY = "incremental"
 
 
 def _approvals():
@@ -87,6 +90,7 @@ def silver_trips():
 @dp.materialized_view(
     name="batch_validation",
     comment="Row counts, amount totals and validation rules per source file and hash.",
+    refresh_policy=CHANGED_ROWS_ONLY,
 )
 @dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in RULES})
 def batch_validation():
@@ -101,6 +105,7 @@ def _gate():
     name=GOLD,
     comment="One row per trip for consumers, refreshed only after successful batch validation.",
     table_properties=TRIPS,
+    refresh_policy=CHANGED_ROWS_ONLY,
 )
 def gold_trips():
     return build_gold(spark.read.table(SILVER), _gate())
@@ -109,6 +114,7 @@ def gold_trips():
 @dp.materialized_view(
     name=GOLD_MONTHLY,
     comment="Trips, charges and passenger coverage by pickup month and type of fare, behind the same checks.",
+    refresh_policy=CHANGED_ROWS_ONLY,
 )
 def gold_monthly_trips():
     return build_monthly_trips(spark.read.table(SILVER), _gate())

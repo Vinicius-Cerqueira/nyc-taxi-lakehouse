@@ -178,6 +178,8 @@ def test_module_declares_one_flow_per_contract_and_the_checked_tables(declare, t
     # Without row tracking in its sources, a view has to read everything again.
     for source in ("bronze_trips", "silver_trips"):
         assert pipeline.tables[source]["table_properties"]["delta.enableRowTracking"] == "true"
+    for view in ("batch_validation", "gold_trips", "gold_monthly_trips"):
+        assert pipeline.tables[view]["refresh_policy"] == "incremental"
 
     # Only the validation view carries expectations. Both Gold tables fail inside their own query.
     assert set(pipeline.expectations.pop("batch_validation")) == set(RULES)

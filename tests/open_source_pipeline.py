@@ -1,7 +1,7 @@
 """Run src/sdp/pipeline.py on open-source declarative pipelines. spark-pipelines loads this file.
 
-Spark 4.2 has the same API without expectations and without Auto Loader. Supply both here: a failed
-expectation raises an error, and a file stream reads the folder of one contract."""
+Spark 4.2 has the same API without expectations, Auto Loader and refresh policies. Supply the first two here:
+a failed expectation raises an error, and a file stream reads the folder of one contract."""
 
 import runpy
 
@@ -27,6 +27,11 @@ def expect_all_or_fail(expectations):
     return attach
 
 
+def without_policy(refresh_policy=None, **options):
+    """Open-source Spark recomputes every view."""
+    return materialized_view(**options)
+
+
 class FileStream:
     """Answer the cloudFiles options that the pipeline uses."""
 
@@ -48,6 +53,7 @@ class FileStream:
 
 
 dp.expect_all_or_fail = expect_all_or_fail
+materialized_view, dp.materialized_view = dp.materialized_view, without_policy
 reader = type(spark.readStream)
 original_format = reader.format
 reader.format = lambda self, name: FileStream(self) if name == "cloudFiles" else original_format(self, name)
