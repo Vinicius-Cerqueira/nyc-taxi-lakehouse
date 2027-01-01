@@ -44,7 +44,7 @@ Flex Fare is `payment_type = 0` in the trip files. TLC's [2024 rules](https://ww
 
 ## Is any ride counted twice?
 
-**Yes, since July 13, 2026.** One provider, `VendorID` 1, sends some Flex Fare rides a second time as ordinary trips. Both records have the same provider, pickup and drop-off times to the second, zones, distance and fare. They differ in payment type, total and passenger count, so a search for repeated rows does not find them.
+**Yes, since July 13, 2026.** One provider, `VendorID` 1, sends some Flex Fare rides a second time as ordinary trips. Both records have the same provider, pickup and drop-off times to the second, zones, distance and fare. They always differ in payment type and passenger count, and usually in the total, so a search for repeated rows does not find them.
 
 | File | Flex Fare rides with a second record | Share of Flex Fare | Share of all records |
 | --- | ---: | ---: | ---: |
@@ -80,7 +80,7 @@ Nearly every repeat comes from one week. From May 10 to 16, 2026, the same provi
 
 - **New riders.** The files cannot tell a rider that an app brought to taxis from one who would have hailed the same taxi on the street.
 - **Every app request.** Flex Fare is a kind of fare and not a channel. TLC's rules also allow a metered trip requested in an app, and it stays outside Flex Fare. `request_source` is empty on all of those trips, so they cannot be counted.
-- **Why a provider sends a ride twice.** The files have no field for it, and TLC's page does not mention it.
+- **Why a provider sends a ride twice.** The files have no field for it, and TLC's page did not mention it on December 31, 2026.
 - **Who used Flex Fare in 2023.** TLC's [final pilot report](https://www.nyc.gov/assets/tlc/downloads/pdf/flex_fare_pilot_report_09_2023.pdf), from September 2023, says that Access-A-Ride, New York's public paratransit service, made up "just over 50% of Flex Fare trips". The trip files do not mark those trips.
 
 ## What this does to a pipeline
@@ -100,12 +100,15 @@ python -m pip install duckdb==1.5.5
 python -m analysis.app_trips
 ```
 
-The command reads the needed columns of the 20 files behind the headline over HTTP and saves nothing. It took TIME_DEFAULT here. It fails if a computed line is not on this page. Two options go further:
+The command reads the needed columns of six files over HTTP, October 2023 and June to October 2026, and saves nothing. It took 25 seconds here. It shows who sent the requests, the rides with two records in October and the counts of these months. It fails if a computed line is not on this page.
 
-- `--all` counts the 46 months. It takes about 11 minutes because it pauses twice. TLC's server answered HTTP 403 for some minutes after about 250 requests in a row.
-- `--rows` looks for refunds, repeated rows and second records in the 20 files. It reads about 1 GB.
+```bash
+python -m analysis.app_trips --all
+```
 
-Reading part of a file leaves no way to check its SHA-256. The [script](app_trips.py) pins the ETag, the size and the number of rows of each file instead, and names every file that TLC has replaced since. The counts describe the pinned versions only.
+With `--all` it computes every table of this page from the files in `data/`, 2.9 GB. It downloads the ones that [the results](answers.md#reproduce-these-results) did not leave there and checks their SHA-256.
+
+Reading part of a file leaves no way to check its hash. The [script](app_trips.py) compares the ETag, the size and the number of rows with the approved version instead, and names every file that TLC has replaced since. Its server refuses requests for some minutes after about 250 in a row, so the first command stays small.
 
 The [tests](../tests/test_app_trips.py) download nothing. They run the queries on synthetic files and check every number in this text against the tables. When the files are in the local cache, they also recount every table.
 

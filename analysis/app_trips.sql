@@ -3,23 +3,36 @@
 
 -- name: months
 -- payment_type 0 is Flex Fare: a price agreed before the trip. A missing payment type is not Flex Fare.
--- A contradiction is a trip whose passenger count is missing for any other reason.
-CREATE TEMP TABLE IF NOT EXISTS months (
+-- A contradiction is a trip whose passenger count is missing for any other reason. Since June 2026 the files
+-- also say who sent each request.
+CREATE TEMP TABLE IF NOT EXISTS senders (
     month           VARCHAR,
+    source          VARCHAR,
     trips           BIGINT,
     flex_fare       BIGINT,
     others          BIGINT,
     with_passengers BIGINT,
     contradictions  BIGINT
 );
-INSERT INTO months
+INSERT INTO senders
 SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1),
+       request_source,
        count(*),
        count(*) FILTER (payment_type = 0),
        count(*) FILTER (payment_type IS DISTINCT FROM 0),
        count(*) FILTER (passenger_count > 0),
        count(*) FILTER ((passenger_count IS NULL) <> (payment_type IS NOT DISTINCT FROM 0))
 FROM trips
+GROUP BY 1, 2;
+
+CREATE TEMP VIEW IF NOT EXISTS months AS
+SELECT month,
+       sum(trips)::BIGINT           AS trips,
+       sum(flex_fare)::BIGINT       AS flex_fare,
+       sum(others)::BIGINT          AS others,
+       sum(with_passengers)::BIGINT AS with_passengers,
+       sum(contradictions)::BIGINT  AS contradictions
+FROM senders
 GROUP BY 1;
 
 -- Compare the years on the same months, from January to the last one that TLC delivered.
@@ -33,35 +46,12 @@ FROM months
 WHERE month[6:] <= (SELECT max(month)[6:] FROM months)
 GROUP BY 1;
 
--- name: requests
--- The files say who sent each Flex Fare request since June 2026.
-CREATE TEMP TABLE requests AS
-SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1) AS month,
-       request_source                                                         AS source,
-       count(*) FILTER (payment_type = 0)                                     AS flex_fare,
-       count(*) FILTER (payment_type IS DISTINCT FROM 0)                      AS others
-FROM trips
-GROUP BY 1, 2;
-
--- name: recorded_twice
--- Flex Fare rides that the same provider also sent as an ordinary trip, with the same times to the second,
--- zones and distance. The runner sends one file at a time.
-CREATE TEMP TABLE IF NOT EXISTS recorded_twice (month VARCHAR, rides BIGINT);
-INSERT INTO recorded_twice
-SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1), count(*)
-FROM (SELECT * FROM trips WHERE payment_type = 0)
-SEMI JOIN (SELECT * FROM trips WHERE payment_type IS DISTINCT FROM 0)
-    USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance)
-GROUP BY 1;
-
--- name: look_alikes
--- Could a ride have two records that differ a little? Look for a trip outside Flex Fare with the same
--- zones, a distance within 0.1 mile and a pickup within 60 seconds, from any provider. Moving the Flex Fare
--- clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many look-alikes chance
--- produces.
-CREATE TEMP TABLE rides AS
+-- name: rides
+-- The fields that identify a ride, read once. Over HTTP, each column is several requests.
+CREATE OR REPLACE TEMP TABLE rides AS
 SELECT row_number() OVER ()                    AS ride,
        payment_type IS NOT DISTINCT FROM 0     AS flex_fare,
+       VendorID                                AS provider,
        PULocationID                            AS origin,
        DOLocationID                            AS destination,
        trip_distance                           AS miles,
@@ -69,6 +59,19 @@ SELECT row_number() OVER ()                    AS ride,
        epoch_ms(tpep_dropoff_datetime) // 1000 AS dropoff
 FROM trips;
 
+-- Flex Fare rides that the same provider also sent as an ordinary trip, with the same times to the second,
+-- zones and distance.
+CREATE TEMP TABLE IF NOT EXISTS recorded_twice (month VARCHAR, rides BIGINT);
+INSERT INTO recorded_twice
+SELECT getvariable('month'), count(*)
+FROM (SELECT * FROM rides WHERE flex_fare)
+SEMI JOIN (SELECT * FROM rides WHERE NOT flex_fare) USING (provider, pickup, dropoff, origin, destination, miles);
+
+-- name: look_alikes
+-- Could a ride have two records that differ a little? Look for a trip outside Flex Fare with the same
+-- zones, a distance within 0.1 mile and a pickup within 60 seconds, from any provider. Moving the Flex Fare
+-- clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many look-alikes chance
+-- produces.
 CREATE TEMP TABLE look_alikes AS
 WITH shifts(shift) AS (
     VALUES (0), (-10), (10), (-30), (30)

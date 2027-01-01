@@ -1,15 +1,14 @@
 """Count Flex Fare trips in the public files with python -m analysis.app_trips.
 
-DuckDB reads only the columns it needs over HTTP. Nothing is saved. This checks the lakehouse from outside:
-it shares no code with the pipeline and counts each trip in the month of its file."""
+DuckDB reads only the columns it needs over HTTP, and nothing is saved. --all counts every month from the files
+in data/. This checks the lakehouse from outside: it shares no code with the pipeline and counts each trip in
+the month of its file."""
 
 import argparse
-import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
-from itertools import batched
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -24,14 +23,12 @@ from analysis.report import (
     percentage,
     round_half_up,
 )
+from analysis.reproduce import local_file
 from sdp.config import load_manifest
 from sdp.contracts import CONTRACTS
 
 PAGE = Path(__file__).with_suffix(".md")
 QUERIES = load_queries(Path(__file__).with_suffix(".sql"))
-# TLC's server started to refuse requests after about 250 in five minutes.
-BATCH = 15  # Files
-PAUSE = 300  # Seconds
 FIRST_WITH_SOURCE = next(c.first_month for c in CONTRACTS if "request_source" in c.columns)
 # request_source codes in TLC's yellow taxi and high-volume dictionaries. See app_trips.md.
 SOURCES = {
@@ -54,12 +51,14 @@ class PublicFile:
     etag: str
 
 
+ROOT = Path(__file__).parents[1]
 # The versions approved for the lakehouse, without the file that only brings early trips of January 2023.
-FILES = tuple(
-    PublicFile(entry.file_name[-15:-8], entry.url, entry.rows, entry.bytes, entry.etag)
-    for entry in load_manifest(Path(__file__).parents[1] / "config/manifest.json")
+APPROVED = {
+    entry.file_name[-15:-8]: entry
+    for entry in load_manifest(ROOT / "config/manifest.json")
     if entry.file_name >= "yellow_tripdata_2023-01"
-)
+}
+FILES = tuple(PublicFile(month, e.url, e.rows, e.bytes, e.etag) for month, e in APPROVED.items())
 
 
 def served_version(file: PublicFile) -> tuple[str, int]:
@@ -83,6 +82,13 @@ def check_versions(files: Sequence[PublicFile]) -> None:
         )
 
 
+def from_cache(files: Sequence[PublicFile]) -> list[PublicFile]:
+    """Use the copies of python -m analysis.reproduce. It checks their SHA-256 and downloads what is missing."""
+    cache = ROOT / "data"
+    cache.mkdir(exist_ok=True)
+    return [replace(file, url=local_file(APPROVED[file.month], cache).as_posix()) for file in files]
+
+
 def connect() -> duckdb.DuckDBPyConnection:
     """Keep few requests in flight and retry after 1, 4 and 16 seconds."""
     db = duckdb.connect(config={"threads": 4})
@@ -91,8 +97,10 @@ def connect() -> duckdb.DuckDBPyConnection:
 
 
 def select(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
-    urls = [file.url for file in files]
-    db.read_parquet(urls, union_by_name=True, filename=True).create_view("trips", replace=True)
+    trips = db.read_parquet([file.url for file in files], union_by_name=True, filename=True)
+    if "request_source" not in trips.columns:
+        trips = trips.project("*, NULL::VARCHAR AS request_source")
+    trips.create_view("trips", replace=True)
 
 
 def count_months(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
@@ -111,17 +119,16 @@ def count_months(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> 
         raise ValueError(f"passenger_count is no longer missing on exactly the Flex Fare trips in {months}")
 
 
-def study_requests(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
-    """Count who sent the requests and which rides have two records. Then look for near copies in the last file."""
-    select(db, files)
-    db.execute(QUERIES["requests"])
-    others = db.sql("SELECT sum(others) FROM requests WHERE source IS NOT NULL").fetchone()[0]
+def study_rides(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
+    """Look for rides with two records in each file, and for near copies in the last one."""
+    others = db.sql("SELECT sum(others) FROM senders WHERE source IS NOT NULL").fetchone()[0]
     if others:
         raise ValueError(f"request_source is filled in on {others:,} trip(s) outside Flex Fare")
     for file in files:
         select(db, [file])
-        db.execute(QUERIES["recorded_twice"])
-    db.execute(QUERIES["look_alikes"])  # The last file is still selected.
+        db.execute(f"SET VARIABLE month = '{file.month}'")
+        db.execute(QUERIES["rides"])
+    db.execute(QUERIES["look_alikes"])
 
 
 def study_rows(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
@@ -168,8 +175,9 @@ def month_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 
 def source_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     """One column per month, and the largest senders of the last one first."""
-    months = [month for (month,) in db.sql("SELECT DISTINCT month FROM requests ORDER BY 1").fetchall()]
-    counts = {(month, source): trips for month, source, trips, _ in db.sql("FROM requests").fetchall()}
+    sent = db.execute("SELECT month, source, flex_fare FROM senders WHERE month >= ?", [FIRST_WITH_SOURCE]).fetchall()
+    counts = {(month, source): trips for month, source, trips in sent}
+    months = sorted({month for month, _ in counts})
     total = sum(trips for (month, _), trips in counts.items() if month == months[-1])
     rows = [[source, *(counts.get((month, source), 0) for month in months)] for source in {s for _, s in counts}]
     rows.sort(key=lambda row: (-row[-1], str(row[0])))
@@ -185,9 +193,7 @@ def source_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 
 def twice_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     rows = db.sql("""
-        SELECT month, coalesce(rides, 0), flex_fare, trips
-        FROM months LEFT JOIN recorded_twice USING (month)
-        WHERE month IN (SELECT month FROM requests) ORDER BY month
+        SELECT month, rides, flex_fare, trips FROM recorded_twice JOIN months USING (month) ORDER BY month
     """).fetchall()
     return markdown(
         ["File", "Flex Fare rides with a second record", "Share of Flex Fare", "Share of all records"],
@@ -227,32 +233,33 @@ def row_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--all", action="store_true", help="count every month (11 minutes, two pauses)")
-    parser.add_argument("--rows", action="store_true", help="look for refunds and repeated rows (1 GB)")
+    parser.add_argument("--all", action="store_true", help="count every month, from the files in data/ (2.9 GB)")
     args = parser.parse_args(argv)
     first, last = FILES[0].month[:4], FILES[-1].month
-    compared = [file for file in FILES if file.month[:4] in (first, last[:4]) and file.month[5:] <= last[5:]]
-    others = [file for file in FILES if file not in compared] if args.all else []
+    with_source = {file.month for file in FILES if file.month >= FIRST_WITH_SOURCE}
+    compared = {file.month for file in FILES if file.month[:4] in (first, last[:4]) and file.month[5:] <= last[5:]}
+    # TLC's server refuses requests for some minutes after about 250 in a row. Over HTTP, read the months that
+    # say who sent the requests, and the last month in the first year.
+    files = [file for file in FILES if args.all or file.month in with_source | {first + last[4:]}]
     try:
         with connect() as db:
-            check_versions(compared)
-            count_months(db, compared)
-            study_requests(db, [file for file in compared if file.month >= FIRST_WITH_SOURCE])
-            for batch in batched(others, BATCH):
-                time.sleep(PAUSE)
-                check_versions(batch)
-                count_months(db, batch)
-            tables = [year_table(db), source_table(db), twice_table(db), look_alike_table(db), month_table(db)]
-            if args.rows:
-                study_rows(db, compared)
-                tables.append(row_table(db))
+            if args.all:
+                files = from_cache(files)
+            else:
+                check_versions(files)
+            count_months(db, files)
+            study_rides(db, [file for file in files if file.month in (with_source if args.all else {last})])
+            tables = [source_table(db), twice_table(db), look_alike_table(db), month_table(db)]
+            if args.all:
+                study_rows(db, [file for file in files if file.month in compared])
+                tables += [year_table(db), row_table(db)]
     except (OSError, duckdb.IOException) as error:
         raise SystemExit(
             "TLC's server refused or dropped a request. It does this after many requests in a short time. "
             f"Wait a few minutes and run again.\n{error}"
         ) from error
 
-    print(f"{len(compared) + len(others)} files read over HTTP with DuckDB {duckdb.__version__}")
+    print(f"{len(files)} files read {'from data/' if args.all else 'over HTTP'} with DuckDB {duckdb.__version__}")
     for table in tables:
         print("", *table, sep="\n")
     published = PAGE.read_text(encoding="utf-8").splitlines()

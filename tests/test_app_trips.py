@@ -121,13 +121,15 @@ def test_years_are_compared_up_to_the_last_month_and_add_up_across_batches(db, p
 def test_requests_are_counted_by_sender_in_every_month(db, publish):
     """A company can start to send requests later. Call centers and missing values stay visible."""
     june, july = "2026-06-10 10:00:00", "2026-07-10 10:00:00"
-    files = publish(
-        {
-            "2026-06": [flex(june), flex(june), flex(june, "CC"), flex(june, None), trip(june, 10.0)],
-            "2026-07": [flex(july), *[flex(july, "HV0005")] * 3],
-        }
+    app_trips.count_months(
+        db,
+        publish(
+            {
+                "2026-06": [flex(june), flex(june), flex(june, "CC"), flex(june, None), trip(june, 10.0)],
+                "2026-07": [flex(july), *[flex(july, "HV0005")] * 3],
+            }
+        ),
     )
-    app_trips.study_requests(db, files)
     assert app_trips.source_table(db) == [
         "| `request_source` | Meaning | 2026-06 | 2026-07 | Share in 2026-07 |",
         "| --- | --- | ---: | ---: | ---: |",
@@ -141,8 +143,9 @@ def test_requests_are_counted_by_sender_in_every_month(db, publish):
 def test_request_source_on_a_metered_trip_contradicts_the_page(db, publish):
     day = "2026-06-10 10:00:00"
     files = publish({"2026-06": [flex(day), trip(day, 10.0) | {"request_source": "HV0003"}]})
+    app_trips.count_months(db, files)
     with pytest.raises(ValueError, match="request_source.*1 trip"):
-        app_trips.study_requests(db, files)
+        app_trips.study_rides(db, files)
 
 
 def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
@@ -166,7 +169,9 @@ def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
         flex("2026-06-10 12:00:00", PULocationID=7),
         flex("2026-06-10 12:00:00", PULocationID=7),
     ]
-    app_trips.study_requests(db, publish({"2026-06": rows}))
+    files = publish({"2026-06": rows})
+    app_trips.count_months(db, files)
+    app_trips.study_rides(db, files)
     assert db.sql(
         "SELECT shift, same_pickup, same_trip FROM look_alikes ORDER BY abs(shift), shift"
     ).fetchall() == [
@@ -194,7 +199,7 @@ def test_ride_with_two_records_has_the_same_provider_times_zones_and_distance(db
         }
     )
     app_trips.count_months(db, files)
-    app_trips.study_requests(db, files)
+    app_trips.study_rides(db, files)
     assert app_trips.twice_table(db)[2:] == [
         "| 2026-06 | 0 | 0.0% | 0.0% |",
         "| 2026-07 | 1 | 33.3% | 20.0% |",
@@ -314,7 +319,7 @@ def page(publish, monkeypatch, tmp_path):
     """Point the command at synthetic files, with an empty page that a test can fill in."""
     files = publish(
         {
-            "2023-01": [trip("2023-01-05 10:00:00", 30.0), flex("2023-01-05 11:00:00")],
+            "2023-06": [trip("2023-06-05 10:00:00", 30.0), flex("2023-06-05 11:00:00")],
             "2024-07": [trip("2024-07-05 10:00:00", 30.0)] * 7,
             "2026-06": [trip("2026-06-05 10:00:00", 30.0), *[flex("2026-06-05 11:00:00", "CC")] * 2],
         }
@@ -323,20 +328,22 @@ def page(publish, monkeypatch, tmp_path):
     page.write_text("", encoding="utf-8")
     monkeypatch.setattr(app_trips, "FILES", tuple(files))
     monkeypatch.setattr(app_trips, "PAGE", page)
-    monkeypatch.setattr(app_trips, "PAUSE", 0)
+    monkeypatch.setattr(app_trips, "from_cache", list)
     monkeypatch.setattr(app_trips, "connect", duckdb.connect)  # The real one loads the HTTP extension.
     monkeypatch.setattr(app_trips, "served_version", lambda file: (file.etag, file.bytes))
     return page
 
 
-@pytest.mark.parametrize("arguments", [[], ["--all"], ["--rows"]])
+@pytest.mark.parametrize("arguments", [[], ["--all"]])
 def test_command_compares_every_computed_line_with_the_page(page, capsys, arguments):
     with pytest.raises(SystemExit, match="not on the page"):
         app_trips.main(arguments)
     printed = capsys.readouterr().out
     assert "| CC | Call center | 2 | 100.0% |" in printed
-    # The default run reads only the months behind the headline.
-    assert ("| 2024-07 | 7 |" in printed) == ("--all" in arguments)
+    # The default run asks the server for a few months. Comparing the years needs all of them.
+    assert "| 2023-06 | 2 |" in printed
+    for line in ("| 2024-07 | 7 |", "| January–June |", "Second records"):
+        assert (line in printed) == ("--all" in arguments)
     page.write_text(printed, encoding="utf-8")
     app_trips.main(arguments)
     page.write_text(printed.replace("| 2026-06 | 3 |", "| 2026-06 | 4 |"), encoding="utf-8")
@@ -478,7 +485,7 @@ needs_tlc_files = pytest.mark.skipif(
 def test_cached_files_give_the_published_lines(db):
     files = [cached(file) for file in app_trips.FILES]
     app_trips.count_months(db, files)
-    app_trips.study_requests(db, [file for file in files if file.month >= app_trips.FIRST_WITH_SOURCE])
+    app_trips.study_rides(db, [file for file in files if file.month >= app_trips.FIRST_WITH_SOURCE])
     computed = app_trips.year_table(db) + app_trips.month_table(db)
     computed += app_trips.source_table(db) + app_trips.twice_table(db) + app_trips.look_alike_table(db)
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
