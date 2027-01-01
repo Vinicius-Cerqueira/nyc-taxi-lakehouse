@@ -6,14 +6,14 @@ The report job writes both tables of this page from Gold, which holds 166,147,85
 
 ## Did yellow taxis grow?
 
-**It depends on what you count.** From January–October 2023 to January–October 2026, records rose 20.1%. A ride can have more than one record, such as a refund. With each ride counted once, the total rose 19.3%, and outside Flex Fare it fell 10.5%. Drop the rows without a passenger count, as a routine cleaning step would, and the same files say that trips fell 8.3%.
+**It depends on what you count.** From January–October 2023 to January–October 2026, records rose 20.1%. A ride can have more than one record, such as a refund. With each ride counted once, the total rose 19.3%, and outside Flex Fare it fell 10.5%. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same files say that trips fell 8.3%.
 
 | January–October | 2023 | 2024 | 2025 | 2026 | 2023 to 2026 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Records | 31,593,869 | 33,854,948 | 40,236,149 | 37,945,446 | **+20.1%** |
 | Rides, each counted once | 31,327,577 | 33,419,165 | 39,602,045 | 37,370,212 | **+19.3%** |
 | Rides outside Flex Fare | 30,330,899 | 30,043,939 | 30,200,374 | 27,154,467 | **−10.5%** |
-| Records with a passenger count | 30,098,079 | 30,121,094 | 30,613,184 | 27,599,563 | **−8.3%** |
+| Records with a passenger count above zero | 30,098,079 | 30,121,094 | 30,613,184 | 27,599,563 | **−8.3%** |
 | Passenger coverage | 95.27% | 88.97% | 76.08% | 72.73% | |
 
 ## Three changes that no schema check can see
@@ -85,7 +85,7 @@ A trip counts in its local pickup month, even when TLC delivered it in the file 
 
 - **A record is one row of the files, and a ride can have several.** TLC publishes no trip ID. Records with the same provider, times, zones and distance in one file are one ride. Most of the others are refunds. "Recorded twice" counts the ones that are not.
 - **Flex Fare is a price agreed before the trip.** Most of these requests come from apps. "Outside Flex Fare" can still include metered trips that someone requested in an app.
-- **Coverage is the share of records with a passenger count above zero.** Zero is what a provider sends when the driver enters nothing.
+- **Coverage is the share of records with a passenger count above zero.** Zero is what a provider sends when the driver enters nothing. [Dropping only the missing counts](app_trips.md#what-this-does-to-a-pipeline) gives a slightly larger fall.
 - **Charges are `total_amount`,** including negative values and without cash tips, as the [TLC dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf) defines it.
 
 ## Reproduce these results

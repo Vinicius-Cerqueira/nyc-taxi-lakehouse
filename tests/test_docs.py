@@ -121,7 +121,7 @@ def bar(root: ET.Element, name: str) -> dict[str, str]:
 def test_growth_chart_draws_the_three_answers_to_scale():
     root, labels, description = picture("growth")
     years, scales = compared_years(), set()
-    names = {"records": "Records", "rides": "Rides, each counted once", "counted": "Records with a passenger count"}
+    names = {"records": "Records", "rides": "Rides, each counted once", "counted": "Records with a passenger count above zero"}
     for name, row in names.items():
         change = years[row][-1]
         drawn = bar(root, name)
@@ -131,6 +131,14 @@ def test_growth_chart_draws_the_three_answers_to_scale():
         edge = float(drawn["x"]) + (float(drawn["width"]) if change.startswith("−") else 0)
         scales.add(("zero", edge))
     assert len(scales) == 2
+
+
+def test_every_page_names_the_filter_behind_the_fall():
+    """Dropping only the missing counts keeps the zeros and gives another number. A reader has to know which one it is."""
+    fall = compared_years()["Records with a passenger count above zero"][-1].strip("−")
+    for page in ("README.md", "analysis/answers.md", "analysis/app_trips.md", "docs/growth.svg"):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        assert re.search(rf"passenger count above zero[^|\n]{{1,100}}{fall}", text), page
 
 
 def test_flex_fare_chart_draws_the_published_rides_to_scale():

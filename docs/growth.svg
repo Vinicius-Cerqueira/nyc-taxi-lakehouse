@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="372" viewBox="0 0 640 372" role="img" aria-labelledby="title desc">
   <title id="title">One dataset, three answers: did yellow taxis grow?</title>
-  <desc id="desc">New York yellow taxi trips, January to October 2026 against the same months of 2023. Every record: +20.1%. Each ride counted once, without refunds and double records: +19.3%. Without the rows that have no passenger count, which Flex Fare trips never have: −8.3%.</desc>
+  <desc id="desc">New York yellow taxi trips, January to October 2026 against the same months of 2023. Every record: +20.1%. Each ride counted once, without refunds and double records: +19.3%. Only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.</desc>
   <rect width="640" height="372" rx="16" fill="#0e1e2c"/>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Did New York’s yellow taxis grow?</text>
@@ -15,8 +15,8 @@
     <rect id="rides" x="136.05" y="215" width="260.55" height="34" fill="#3987e5" data-change="+19.3%"/>
     <text x="408.6" y="243" font-size="32" font-weight="700" fill="#f7fafc">+19.3%</text>
     <path d="M136.05 297 V339" stroke="#c1ceda" stroke-width="2"/>
-    <text x="24" y="290" font-size="20" font-weight="600" fill="#f7fafc">Drop rows without a passenger count</text>
-    <text x="383.5" y="290" font-size="18" font-weight="400" fill="#c1ceda">Flex Fare has none</text>
+    <text x="24" y="290" font-size="20" font-weight="600" fill="#f7fafc">Keep only passenger counts above zero</text>
+    <text x="403.7" y="290" font-size="18" font-weight="400" fill="#c1ceda">Flex Fare has none</text>
     <rect id="counted" x="24.00" y="301" width="112.05" height="34" fill="#c98500" data-change="−8.3%"/>
     <text x="148.05" y="329" font-size="32" font-weight="700" fill="#f7fafc">−8.3%</text>
   </g>

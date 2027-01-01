@@ -103,7 +103,7 @@ def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path
         "| Records | 12 | 18 | **+50.0%** |",
         "| Rides, each counted once | 12 | 12 | **+0.0%** |",
         "| Rides outside Flex Fare | 12 | 9 | **−25.0%** |",
-        "| Records with a passenger count | 12 | 12 | **+0.0%** |",
+        "| Records with a passenger count above zero | 12 | 12 | **+0.0%** |",
         "| Passenger coverage | 100.00% | 66.67% | |",
     ]
     assert "records rose 50.0%." in page[2] and "outside Flex Fare it fell 25.0%" in page[2]

@@ -144,7 +144,7 @@ def year_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     growth = format_decimal(round_half_up(Decimal(last[2]) / first[2], 1), 1)
     period = months_from_january(db.sql("SELECT max(month) FROM months").fetchone()[0])
     return markdown(
-        [period, "All trips", "Flex Fare", "Share", "Outside Flex Fare", "With a passenger count"],
+        [period, "All trips", "Flex Fare", "Share", "Outside Flex Fare", "Passenger count above zero"],
         [
             *(
                 (year, trips, flex, percentage(flex, trips, 1), others, counted)
@@ -166,7 +166,7 @@ def month_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     rows = db.sql("SELECT month, trips, flex_fare, others, with_passengers FROM months ORDER BY month")
     return markdown(
         ["File", "All trips", "Flex Fare", "Share", "Outside Flex Fare"]
-        + ["With a passenger count", "Passenger coverage"],
+        + ["Passenger count above zero", "Passenger coverage"],
         [
             (month, trips, flex, percentage(flex, trips, 1), others, counted, percentage(counted, trips, 1))
             for month, trips, flex, others, counted in rows.fetchall()
