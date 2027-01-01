@@ -13,7 +13,7 @@ variables:
     default: workspace
   schema:
     description: Schema for the tables, the landing files and the results.
-    default: nyc_taxi
+    default: nyc_yellow_taxi
   failure_emails:
     description: >-
       Addresses that receive an email when a job fails. Keep them out of the repository, in
@@ -44,7 +44,7 @@ resources:
 
   pipelines:
     sdp_pipeline:
-      name: nyc-taxi-lakehouse-bronze-to-gold
+      name: nyc-yellow-taxi-trips
       catalog: ${var.catalog}
       schema: ${resources.schemas.schema_sdp.name}
       serverless: true
@@ -63,24 +63,30 @@ resources:
         name: pipeline_events
 
   jobs:
+    # One run verifies the files, refreshes the tables, compares them with the files and writes the report. Each
+    # task needs the previous one, so a failed comparison fails the job and sends the email.
+    #
     # Serverless compute repeats a failed task unless auto-optimization is off. max_retries: 0 did not stop it.
-
-    # The first task downloads the TLC files and checks them against the manifest.
-    # If that task fails, the job does not start the pipeline update.
     sdp_workflow:
       name: nyc-taxi-lakehouse-sdp
       max_concurrent_runs: 1
       timeout_seconds: 7200
-      # A monthly run notices when TLC replaces an approved file. Paused until someone wants it.
+      # TLC publishes one file a month and sometimes replaces an older one. Paused until someone wants it.
       schedule:
         quartz_cron_expression: 0 0 9 5 * ?
         timezone_id: America/New_York
         pause_status: PAUSED
       email_notifications:
         on_failure: ${var.failure_emails}
+      # Publish only until a month such as 2026-03, or use another manifest in a recovery drill. Empty by default.
+      parameters:
+        - name: until
+          default: ""
+        - name: manifest
+          default: ""
       tasks:
-        - task_key: download_and_verify_tlc_files
-          environment_key: staging
+        - task_key: verify_files
+          environment_key: python
           disable_auto_optimization: true
           spark_python_task:
             python_file: ./src/run_task.py
@@ -90,56 +96,22 @@ resources:
               - ${workspace.file_path}
               - --schema
               - ${var.catalog}.${resources.schemas.schema_sdp.name}
-        - task_key: refresh_trip_tables
+              - --until
+              - "{{job.parameters.until}}"
+              - --manifest
+              - "{{job.parameters.manifest}}"
+        - task_key: refresh_tables
           max_retries: 0
           depends_on:
-            - task_key: download_and_verify_tlc_files
+            - task_key: verify_files
           pipeline_task:
             pipeline_id: ${resources.pipelines.sdp_pipeline.id}
             full_refresh: false
-      environments:
-        - environment_key: staging
-          spec:
-            environment_version: "5"
-            dependencies:
-              - pyarrow==21.0.0
-
-    # Report from Gold only while the latest pipeline update is complete.
-    analysis:
-      name: nyc-taxi-lakehouse-analysis
-      max_concurrent_runs: 1
-      timeout_seconds: 3600
-      email_notifications:
-        on_failure: ${var.failure_emails}
-      tasks:
-        - task_key: analyze_trips
-          environment_key: analysis
+        - task_key: compare_with_files
+          environment_key: python
           disable_auto_optimization: true
-          spark_python_task:
-            python_file: ./src/run_task.py
-            parameters:
-              - report
-              - --root
-              - ${workspace.file_path}
-              - --schema
-              - ${var.catalog}.${resources.schemas.schema_sdp.name}
-              - --run-id
-              - "{{job.run_id}}"
-      environments:
-        - environment_key: analysis
-          spec:
-            environment_version: "5"
-
-    sdp_checks:
-      name: nyc-taxi-lakehouse-sdp-checks
-      max_concurrent_runs: 1
-      timeout_seconds: 3600
-      email_notifications:
-        on_failure: ${var.failure_emails}
-      tasks:
-        - task_key: check_sdp_results
-          environment_key: sdp_checks
-          disable_auto_optimization: true
+          depends_on:
+            - task_key: refresh_tables
           spark_python_task:
             python_file: ./src/run_task.py
             parameters:
@@ -148,10 +120,33 @@ resources:
               - ${workspace.file_path}
               - --schema
               - ${var.catalog}.${resources.schemas.schema_sdp.name}
+              - --until
+              - "{{job.parameters.until}}"
+              - --manifest
+              - "{{job.parameters.manifest}}"
               - --output
-              - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_sdp_{{job.run_id}}.json
+              - /Volumes/${var.catalog}/${resources.schemas.schema_sdp.name}/${resources.volumes.sdp_results.name}/acceptance_{{job.run_id}}.json
+        - task_key: write_report
+          environment_key: python
+          disable_auto_optimization: true
+          depends_on:
+            - task_key: compare_with_files
+          spark_python_task:
+            python_file: ./src/run_task.py
+            parameters:
+              - report
+              - --root
+              - ${workspace.file_path}
+              - --schema
+              - ${var.catalog}.${resources.schemas.schema_sdp.name}
+              - --until
+              - "{{job.parameters.until}}"
+              - --manifest
+              - "{{job.parameters.manifest}}"
+              - --run-id
+              - "{{job.run_id}}"
       environments:
-        - environment_key: sdp_checks
+        - environment_key: python
           spec:
             environment_version: "5"
             dependencies:
@@ -181,7 +176,7 @@ targets:
         # Same code, another schema and another configuration, written by the tests before each
         # update; every test uses its own table names (Bronze cannot be reset).
         sdp_test_pipeline:
-          name: nyc-taxi-lakehouse-bronze-to-gold-test
+          name: nyc-yellow-taxi-trips-test
           catalog: ${var.catalog}
           schema: ${resources.schemas.tests.name}
           serverless: true
