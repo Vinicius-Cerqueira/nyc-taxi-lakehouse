@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import time
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -269,8 +271,9 @@ def test_the_checks_never_join(spark):
     approvals = spark.createDataFrame(APPROVED, ddl(APPROVALS))
     validation = validate_batches(bronze, silver, approvals, START)
     for check in (validation, publication_gate(silver, validation, approvals)):
-        plan = check._jdf.queryExecution().analyzed().toString()
-        assert "Aggregate" in plan and "Join" not in plan
+        with redirect_stdout(StringIO()) as plan:  # Serverless compute has no JVM to ask for the plan.
+            check.explain()
+        assert "Aggregate" in plan.getvalue() and "Join" not in plan.getvalue()
 
 
 STALE_CASES = {
