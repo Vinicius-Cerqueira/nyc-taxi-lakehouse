@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="910" height="512" viewBox="0 0 910 512" role="img" aria-labelledby="title desc">
+  <title id="title">A new month on Databricks</title>
+  <desc id="desc">Job of 410 seconds: verify_files 48 s. The pipeline update took 123 s. Auto Loader wrote 3,530,109 rows to Bronze. Silver has 154,569,037 trips, 3,530,108 more than before. Gold has the same trips in one table and 87 monthly rows in the other. All seven validation rules passed.</desc>
+  <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7d95a8"/></marker></defs>
+  <rect width="910" height="512" rx="12" fill="#0e1e2c"/>
+  <text x="28" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="#f7fafc" font-weight="700">A new month on Databricks</text>
+  <text x="28" y="66" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#c1ceda">July 2026 arrives · January 1, 2027 · Free Edition, serverless compute</text>
+  <text x="28" y="102" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#c1ceda">Job sdp_workflow, 410 s</text>
+  <rect x="28" y="112" width="186" height="42" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M40 134l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="138" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">verify_files</text>
+  <text x="202" y="138" font-family="Segoe UI, Arial, sans-serif" font-size="14.5" fill="#c1ceda" text-anchor="end">48 s</text>
+  <path d="M214 133H226" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="232" y="112" width="200" height="42" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M244 134l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="264" y="138" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">refresh_tables</text>
+  <text x="420" y="138" font-family="Segoe UI, Arial, sans-serif" font-size="14.5" fill="#c1ceda" text-anchor="end">132 s</text>
+  <path d="M432 133H444" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="450" y="112" width="228" height="42" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M462 134l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="482" y="138" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">compare_with_files</text>
+  <text x="666" y="138" font-family="Segoe UI, Arial, sans-serif" font-size="14.5" fill="#c1ceda" text-anchor="end">209 s</text>
+  <path d="M678 133H690" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="696" y="112" width="176" height="42" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M708 134l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="728" y="138" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">write_report</text>
+  <text x="860" y="138" font-family="Segoe UI, Arial, sans-serif" font-size="14.5" fill="#c1ceda" text-anchor="end">20 s</text>
+  <text x="28" y="192" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#c1ceda">Pipeline update, 123 s</text>
+  <text x="28" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#c1ceda" font-weight="700">Auto Loader, one stream per schema</text>
+  <text x="300" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#c1ceda" font-weight="700">Bronze</text>
+  <text x="488" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#c1ceda" font-weight="700">Silver</text>
+  <text x="690" y="220" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#c1ceda" font-weight="700">Gold and validation</text>
+  <rect x="28" y="232" width="224" height="40" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M40 253l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="257" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14" fill="#c1ceda">from 2022-12</text>
+  <text x="240" y="257" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" fill="#c1ceda" text-anchor="end">no new file</text>
+  <path d="M252 252H270" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <rect x="28" y="282" width="224" height="40" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M40 303l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="307" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14" fill="#c1ceda">from 2023-02</text>
+  <text x="240" y="307" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" fill="#c1ceda" text-anchor="end">no new file</text>
+  <path d="M252 302H270" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <rect x="28" y="332" width="224" height="40" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M40 353l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="357" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14" fill="#c1ceda">from 2025-01</text>
+  <text x="240" y="357" font-family="Segoe UI, Arial, sans-serif" font-size="13.5" fill="#c1ceda" text-anchor="end">no new file</text>
+  <path d="M252 352H270" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <rect x="28" y="382" width="224" height="40" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <path d="M40 403l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="407" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14" fill="#c1ceda">from 2026-06</text>
+  <text x="240" y="407" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#f7fafc" font-weight="700" text-anchor="end">3,530,109</text>
+  <path d="M252 402H270" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <path d="M270 252V402" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <path d="M270 327H294" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="300" y="286" width="152" height="82" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <rect x="300" y="294" width="4" height="66" rx="2" fill="#c98500"/>
+  <path d="M314 312l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="334" y="316" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">bronze_trips</text>
+  <text x="334" y="340" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#f7fafc" font-weight="700">+3,530,109</text>
+  <text x="334" y="358" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#c1ceda">append only</text>
+  <path d="M452 327H482" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="488" y="286" width="164" height="82" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <rect x="488" y="294" width="4" height="66" rx="2" fill="#c1ceda"/>
+  <path d="M502 312l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="522" y="316" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">silver_trips</text>
+  <text x="522" y="340" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#f7fafc" font-weight="700">+3,530,108</text>
+  <text x="522" y="358" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#c1ceda">new rows only, 10 s</text>
+  <path d="M652 327H670" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <path d="M670 270V446" fill="none" stroke="#7d95a8" stroke-width="1.6"/>
+  <rect x="690" y="232" width="196" height="76" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <rect x="690" y="240" width="4" height="60" rx="2" fill="#ffcc4b"/>
+  <path d="M704 255l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="724" y="259" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">gold_trips</text>
+  <text x="724" y="280" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#f7fafc" font-weight="700">154,569,037</text>
+  <text x="724" y="298" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#c1ceda">changed rows, 18 s</text>
+  <path d="M670 270H684" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="690" y="320" width="196" height="76" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <rect x="690" y="328" width="4" height="60" rx="2" fill="#ffcc4b"/>
+  <path d="M704 343l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="724" y="347" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">gold_monthly_trips</text>
+  <text x="724" y="368" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#f7fafc" font-weight="700">87 rows</text>
+  <text x="724" y="386" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#c1ceda">changed rows, 33 s</text>
+  <path d="M670 358H684" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="690" y="408" width="196" height="76" rx="6" fill="#172b3d" stroke="#34506a"/>
+  <rect x="690" y="416" width="4" height="60" rx="2" fill="#8ba3b8"/>
+  <path d="M704 431l4 4 7-8" fill="none" stroke="#5be4c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="724" y="435" font-family="ui-monospace, SFMono-Regular, Consolas, Menlo, monospace" font-size="14.5" fill="#f7fafc">batch_validation</text>
+  <text x="724" y="456" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#f7fafc" font-weight="700">44 files, 7 rules</text>
+  <text x="724" y="474" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#c1ceda">changed files, 13 s</text>
+  <path d="M670 446H684" fill="none" stroke="#7d95a8" stroke-width="1.6" marker-end="url(#arrow)"/>
+</svg>
