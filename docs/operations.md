@@ -28,9 +28,9 @@ The [bundle](../databricks.yml) has two targets. Development mode adds a persona
 | `schema` | `nyc_yellow_taxi` | `--var="schema=<schema>"`, or `BUNDLE_VAR_schema` |
 | `failure_emails` | Nobody | `{"failure_emails": ["<address>"]}` in `.databricks/bundle/<target>/variable-overrides.json`, which Git ignores |
 
-The job has two parameters, both empty by default. `until=2026-03` publishes only until that month. `manifest=/Volumes/...` uses another manifest, for a [drill](#correct-a-file-and-go-back).
+The job has two parameters, both empty by default. `until=2026-03` publishes only until that month. `manifest=/Volumes/...` uses another manifest, for a [drill](#correct-a-file-and-go-back). The `prod` target refuses it, because nobody reviewed that file.
 
-Its monthly schedule is paused in both targets. Every deployment and run so far used the account of a workspace admin. Least-privilege access has not been verified.
+Its monthly schedule is paused in both targets. Nobody gets an email until `failure_emails` has an address. Every deployment and run so far used the account of a workspace admin. Least-privilege access has not been verified.
 
 ## Run and inspect
 
@@ -38,8 +38,8 @@ Its monthly schedule is paused in both targets. Every deployment and run so far 
 | --- | --- |
 | `verify_files` | One line per file with its hash and rows, then how many approved versions changed. |
 | `refresh_tables` | The pipeline update. `planning_information` events in `pipeline_events` say how each view was refreshed, such as `NO_OP` or `APPEND_ONLY`. |
-| `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 21; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the nine checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
-| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, rides recorded twice and files that changed at the source. The limits are in [sdp.json](../config/sdp.json). |
+| `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 23; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the eleven checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
+| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, rides recorded twice, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
 
 To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Every Python task prints a code identity, computed from the [files that Databricks received](../src/sdp/identity.py). To compute it from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
 
