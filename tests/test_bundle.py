@@ -121,8 +121,8 @@ def test_one_run_can_stop_at_a_month_or_use_another_manifest():
 
     default = configured(until="", manifest="")
     assert default == load_config(ROOT / "config/sdp.json")
-    until_march = configured(until="2026-03")
-    assert until_march.months() == default.months()[:-3] and until_march.months()[-1] == "2026-03"
+    months = default.months()
+    assert configured(until="2026-03").months() == months[: months.index("2026-03") + 1]
     assert configured(until="2023-12").end == date(2024, 1, 1)
     assert configured(manifest="/Volumes/x/drill.json").manifest == "/Volumes/x/drill.json"
     with pytest.raises(ValueError, match="2031-01 is after the configured window"):

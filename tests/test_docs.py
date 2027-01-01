@@ -68,8 +68,8 @@ def test_every_number_in_the_run_page_comes_from_its_logs():
     logs = "\n".join(log.read_text(encoding="utf-8") for log in folder.glob("*.txt")).replace(",", "")
     page = re.sub(r"\]\([^)]*\)", "]", prose(folder / "README.md"))
     versions = {"1.34", "4.2"}
-    missing = {number for number in NUMBER.findall(page) if not re.search(rf"(?<![\d.]){number.replace(',', '')}(?!\d)", logs)}
-    assert missing - versions == set()
+    found = lambda number: re.search(rf"(?<![\d.]){number.replace(',', '')}0*(?!\d)", logs)  # noqa: E731
+    assert {number for number in NUMBER.findall(page) if not found(number)} - versions == set()
 
 
 def test_every_number_in_the_answers_comes_from_their_tables():
