@@ -73,4 +73,4 @@ Restoring the earlier manifest entry with the retained copy rebuilds the previou
 
 ## What this does not show
 
-File reads replace Auto Loader, and each step builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline and skip locally. The same correction and rollback also ran on the [real April 2023 file](evidence/README.md), next to the other 46.
+File reads replace Auto Loader, and each step builds the layers from scratch. The demonstration therefore cannot show that a managed checkpoint skips a file, or that the last Gold survives a failed refresh. The [end-to-end tests](../tests/test_sdp.py) check both on a Databricks test pipeline and skip locally. The same correction and rollback also ran on Databricks, next to the other 46 files, with a copy of the [real April 2023 file](evidence/README.md#the-correction-and-the-way-back) in which one charge was changed.
