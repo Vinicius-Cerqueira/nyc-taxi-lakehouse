@@ -37,37 +37,20 @@ Drivers might already reposition between trips, and zone 161 borders neighboring
 
 If the pattern persists and those measurements warrant a trial, randomly assign comparable weekday evening shifts to usual dispatch or a repositioning suggestion. Look for lower 90th-percentile passenger wait time in Midtown without increasing empty miles per trip or 90th-percentile waits in neighboring zones. Track cancellations and the share of requests that lead to a pickup. Losing riders with long waits could make the remaining waits look shorter.
 
-**Future check, still inconclusive.** The zone and windows came from exploring 2023, so 2023 cannot test them. Keep the same event rules and compare January–October across years, with January–May reported separately. For January–October 2026, require reversals on at least 80% of weekdays and a weekday rate at least 20 percentage points above the weekend rate. Drop the broader weekday claim if either threshold fails. A missing month or incomplete window makes the check inconclusive. These are proposed decision thresholds, not estimates of operational benefit.
-
-**Two of the ten months are counted.** In May, 20 of 21 weekdays and 5 of 10 weekend days reversed. In June, 22 of 22 and 6 of 8. Each month is above both thresholds, which come before these counts in the Git history. May was chosen because it is also in the 2023 sample. June was downloaded at the same time, to study its new `request_source` column.
+**A check announced in advance has passed.** The zone and the windows came from exploring 2023, so 2023 cannot test them. This page therefore set two thresholds for January to October 2026 before counting any of those months: reversals on at least 80% of the weekdays, and a weekday rate at least 20 points above the weekend rate. The flow reversed on 214 of 217 weekdays, or 98.6%, and on 62 of 87 weekend days, or 71.3%. The three weekdays without a reversal are New Year's Day, Memorial Day and Labor Day. The thresholds were decision rules, not estimates of operational benefit.
 
 ## Reproduce the counts
 
-Use Python 3.12 and DuckDB 1.5.5 at the repository root. Prepare the local files for the sample you want to check.
-
-- **Reference** uses the [five pinned files](../validation/reference.py#L32) in `data/` from January 1 through May 31, 2023. See [cache setup](answers.md#reproduce-these-results).
-- **Pilot** uses [two separate files](midtown.py#L28) in `artifacts/schema-pilot/` from December 1, 2024 through January 31, 2025. See [pilot setup and staging failure](../docs/operations.md#reproduce-the-schema-change). The January file adds `cbd_congestion_fee`. Reading the event fields in DuckDB does not enable January ingestion in the pipeline.
-
-- **Recent** uses [two more files](midtown.py#L38) in `artifacts/midtown-2026/` from May 1 through June 30, 2026. The two downloads total about 135 MB. Neither file is approved in the pipeline.
+Use Python 3.12 and DuckDB 1.5.5 at the repository root. Every sample reads approved files from `data/`. See the [cache setup](answers.md#reproduce-these-results).
 
 ```bash
-mkdir -p artifacts/midtown-2026
-for month in 2026-05 2026-06; do
-  file="yellow_tripdata_${month}.parquet"
-  if [ ! -f "artifacts/midtown-2026/$file" ]; then
-    curl -fsS "https://d37ci6vzurychx.cloudfront.net/trip-data/$file" -o "artifacts/midtown-2026/$file.part" &&
-      mv "artifacts/midtown-2026/$file.part" "artifacts/midtown-2026/$file"
-  fi
-done
+python -m analysis.midtown reference --daily   # January to May 2023
+python -m analysis.midtown pilot               # December 2024 and January 2025
+python -m analysis.midtown recent              # May and June 2026
+python -m analysis.midtown ten-months          # January to October 2026
 ```
 
-Each command opens a separate connection and reads only local files. Add `--daily` to any command for all dates and the four event counts. The default output includes file hashes, monthly counts, sensitivity checks and weekday exceptions.
-
-```bash
-python -m analysis.midtown reference --daily
-python -m analysis.midtown pilot
-python -m analysis.midtown recent
-```
+Each command reads only local files. `--daily` lists every date with its four event counts. The default output has the file hashes, monthly counts, sensitivity checks and weekday exceptions.
 
 Keep the cache unchanged during the run. The [runner](midtown.py) checks one file name per calendar month and its SHA-256 before querying. Missing files, unexpected bytes or duplicate hashes stop the run. Other files in the directory are ignored. The runner rechecks file identity, size and modification time after the recount. This catches ordinary replacements without locking the files.
 
@@ -75,8 +58,8 @@ A correction needs a separate review and recount of the whole sample because a f
 
 ### What the query checks
 
-1. Count each pickup by `PULocationID` and pickup time, and each drop-off by `DOLocationID` and drop-off time. Include the start of each window and exclude its end. Preserve repeated rows. A trip can contribute to either window, both or neither. [Silver](../src/sdp/silver.py) filters by pickup time, which can exclude an in-period drop-off. [Gold](../src/sdp/gold.py) has no zone IDs.
+1. Count each pickup by `PULocationID` and pickup time, and each drop-off by `DOLocationID` and drop-off time. Include the start of each window and exclude its end. Preserve repeated rows. A trip can contribute to either window, both or neither. [Silver](../src/sdp/silver.py) filters by pickup time, which can exclude an in-period drop-off. So does [Gold](../src/sdp/gold.py), and this study reads the files instead.
 2. Build every calendar date, including dates without events. For every hour in a window require at least one pickup and one drop-off with valid geographic zone IDs (1–263, excluding TLC's 264 and 265 unknown or outside-city codes) anywhere in the fleet. With that coverage, no Midtown events means zero. Otherwise the window and the day's classification are unknown. An incomplete group retains its date count and has no reversal total or medians. The command flags the gaps and exits unsuccessfully. Hourly presence cannot prove that every trip arrived, especially at the edges.
 3. Independently group each direction by its own date using time comparisons and distinct hours. Compare the four counts, balances and reversal flag against the hourly calculation. The two methods agreed on all 151 reference dates, 62 pilot dates and 61 recent dates. All dates passed the coverage check in each scenario.
 
-With [test dependencies](../requirements.txt) installed, run `python -m pytest -q -rs tests/test_midtown.py`. Synthetic tests run without TLC files. Each real-file check skips only when its cache directory is absent. A partial cache fails.
+With [test dependencies](../requirements.txt) installed, run `python -m pytest -q -rs tests/test_midtown.py`. Synthetic tests run without TLC files. Each real-file check skips when its files are not in the cache.

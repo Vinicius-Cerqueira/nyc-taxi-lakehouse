@@ -35,6 +35,8 @@ REFERENCE = sample(date(2023, 1, 1), date(2023, 6, 1))
 PILOT = sample(date(2024, 12, 1), date(2025, 2, 1))
 # The zone and the windows were already fixed when these two files were first counted.
 RECENT = sample(date(2026, 5, 1), date(2026, 7, 1))
+# midtown.md set the thresholds for these ten months before any of them was counted.
+TEN_MONTHS = sample(date(2026, 1, 1), date(2026, 11, 1))
 
 
 def analyze(db: duckdb.DuckDBPyConnection, sample: Sample) -> None:
@@ -106,7 +108,7 @@ def show(result: duckdb.DuckDBPyRelation) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    samples = {"reference": REFERENCE, "pilot": PILOT, "recent": RECENT}
+    samples = {"reference": REFERENCE, "pilot": PILOT, "recent": RECENT, "ten-months": TEN_MONTHS}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sample", choices=samples, nargs="?", default="reference")
     parser.add_argument("--daily", action="store_true", help="Show all base dates and component counts")
