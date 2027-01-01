@@ -37,7 +37,7 @@ def test_report_requires_the_same_update_before_and_after_reading_gold(monkeypat
     monkeypatch.setattr(monitoring, "update_history", history)
 
     run_analysis.analyze(spark, CFG, "queries.sql", APPROVED)
-    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly)
+    queries.assert_called_once_with(spark, "queries.sql", CFG.gold, CFG.gold_monthly, "2023-04")
     versions.assert_called_once_with(spark, CFG.validation, APPROVED)
     history.side_effect = [[_update("v1", completed=refreshed)], [_update("v2", completed=refreshed)]]
     with pytest.raises(PublicationBlocked, match="changed during analysis"):

@@ -13,6 +13,7 @@ import math
 import re
 import time
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from functools import reduce
 from pathlib import Path
@@ -24,7 +25,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from analysis import run_analysis
-from sdp.approvals import APPROVALS_DDL, approval_rows, publish_approvals
+from sdp.approvals import APPROVALS, REPLACED, ddl, publish_approvals
 from sdp.bronze import RESCUED_COLUMN, normalize
 from sdp.config import PublicationBlocked, approved_files, load_manifest
 from sdp.contracts import contract_for
@@ -73,13 +74,16 @@ def run_locally(spark, cfg) -> LocalRun:
         # Without this, every later query would compute all the layers below it again.
         return spark.createDataFrame(layer.collect(), layer.schema)
 
-    approvals = spark.createDataFrame(approval_rows(cfg, stage_approved_files(spark, cfg)), APPROVALS_DDL)
+    files = stage_approved_files(spark, cfg)
+    approved = [(file.file_name, file.sha256, file.file_rows) for file in files]
+    replaced = [version for version in staged(cfg) if version not in {row[:2] for row in approved}]
+    approvals = spark.createDataFrame(approved, ddl(APPROVALS))
     versions = [read_version(spark, version_path(cfg.landing, *version)) for version in staged(cfg)]
     bronze = store(reduce(DataFrame.unionByName, versions))
-    silver = store(build_silver(bronze, approvals))
-    validation = store(validate_batches(bronze, silver, approvals))
-    released = publication_gate(validation)
-    gold, gold_monthly = store(build_gold(silver, released)), store(build_monthly_trips(silver, released))
+    silver = store(build_silver(bronze, spark.createDataFrame(replaced, ddl(REPLACED)), cfg.start))
+    validation = store(validate_batches(bronze, silver, approvals, cfg.start))
+    gate = publication_gate(silver, validation, approvals)
+    gold, gold_monthly = store(build_gold(silver, gate)), store(build_monthly_trips(silver, gate))
     return LocalRun(approvals, bronze, silver, validation, gold, gold_monthly)
 
 
@@ -92,7 +96,7 @@ def monthly_totals(gold: DataFrame) -> dict[str, Decimal]:
 
 def write_config(test_env, cfg) -> str:
     """Save the settings that the acceptance and report scripts read."""
-    tables = ("approvals", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
+    tables = ("approvals", "replaced", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
     window = {"start": cfg.start, "end": cfg.end, "first_delivery": cfg.first_delivery or cfg.start}
     settings = {
         "manifest": cfg.manifest,
@@ -281,7 +285,6 @@ def test_restored_manifest_rebuilds_gold_after_an_incompatible_version(spark, te
 
 def test_four_schemas_become_one_table(spark, test_env):
     """TLC changed the files three times in 42 months. A field that did not exist yet stays NULL."""
-    cfg = test_env.config("2022-12-01", "2026-07-01")
     rows = {
         "2022-12": trip("2022-12-10 10:00:00", 1.0, passengers=1.0, ratecode=99.0, airport_fee=1.25),
         "2023-02": trip("2023-02-10 10:00:00", 2.0, passengers=2, airport_fee=1.75),
@@ -290,17 +293,10 @@ def test_four_schemas_become_one_table(spark, test_env):
         | APP
         | {"cbd_congestion_fee": 0.75, "request_source": "HV0003"},
     }
-    files = {month: test_env.source(month, [row]) for month, row in rows.items()}
-    cfg = replace(cfg, file_prefix="yellow_tripdata_")
-    test_env.write_manifest(files)
-    entries = approved_files(cfg, load_manifest(cfg.manifest))
-    assert len(entries) == 4
-    frames = [read_version(spark, str(files[month])) for month in rows]
-    bronze = reduce(DataFrame.unionByName, frames)
-    approvals = spark.createDataFrame(
-        [(f"yellow_tripdata_{month}.parquet", "", 1, month) for month in rows], APPROVALS_DDL
+    bronze = reduce(
+        DataFrame.unionByName, [read_version(spark, str(test_env.source(month, [row]))) for month, row in rows.items()]
     )
-    silver = build_silver(bronze, approvals)
+    silver = build_silver(bronze, spark.createDataFrame([], ddl(REPLACED)), date(2022, 12, 1))
     columns = ("passenger_count", "RatecodeID", "airport_fee", "cbd_congestion_fee", "request_source")
     assert [tuple(r) for r in silver.orderBy("total_amount").select(*columns).collect()] == [
         (1, 99, 1.25, None, None),
@@ -312,33 +308,20 @@ def test_four_schemas_become_one_table(spark, test_env):
     assert {dict(silver.dtypes)[column] for column in integers} == {"bigint"}
 
 
-def test_december_file_brings_january_trips_but_opens_no_month(spark, test_env):
+def test_older_file_brings_only_its_trips_of_the_first_month(spark, test_env):
     """TLC delivered five trips of the first minutes of January 2023 in the December file."""
     cfg = test_env.config("2023-01-01", "2023-02-01", first_delivery="2022-12-01")
     december = [trip("2022-12-31 23:59:59", 100.0), trip("2023-01-01 00:00:51", 7.0)]
-    january = [trip("2023-01-31 23:59:59", 1.0), trip("2023-02-01 00:00:00", 200.0)]
+    january = [trip("2023-01-31 23:59:59", 1.0), trip("2023-02-01 00:00:00", 2.0)]
     test_env.write_manifest(
         {"2022-12": test_env.source("2022-12", december), "2023-01": test_env.source("2023-01", january)}
     )
     run = run_locally(spark, cfg)
-    assert monthly_totals(run.gold) == {"2023-01": Decimal("8")}
-    assert [tuple(row)[:3] + (row["trips_from_other_files"],) for row in run.gold_monthly.collect()] == [
-        ("2023-01", "other", 2, 1)
-    ]
-    assert count_outside_window(run.bronze, cfg) == 2 and count_outside_window(run.silver, cfg) == 0
-    opens = {row["source_file"][-15:-8]: row["opens_month"] for row in run.approvals.collect()}
-    assert opens == {"2022-12": None, "2023-01": "2023-01"}
-
-
-def test_new_month_also_releases_its_trips_from_older_files(spark, test_env):
-    """A trip of March 1 waits in the February file until March is published."""
-    feb = test_env.source("2023-02", [trip("2023-02-10 10:00:00", 5.0), trip("2023-03-01 00:00:10", 9.0)])
-    mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 20.0)])
-    test_env.write_manifest({"2023-02": feb, "2023-03": mar})
-    only_february = run_locally(spark, test_env.config("2023-02-01", "2023-03-01"))
-    assert monthly_totals(only_february.gold) == {"2023-02": Decimal("5")}
-    both = run_locally(spark, test_env.config("2023-02-01", "2023-04-01"))
-    assert monthly_totals(both.gold) == {"2023-02": Decimal("5"), "2023-03": Decimal("29")}
+    # February has one trip before its own file comes. Without an end date, a new month changes no definition.
+    assert monthly_totals(run.gold) == {"2023-01": Decimal("8"), "2023-02": Decimal("2")}
+    from_other_files = {row["pickup_month"]: row["trips_from_other_files"] for row in run.gold_monthly.collect()}
+    assert from_other_files == {"2023-01": 1, "2023-02": 1}
+    assert count_outside_window(run.bronze, cfg) == 1 and count_outside_window(run.silver, cfg) == 0
 
 
 def test_leap_day_trip_in_the_march_file_counts_in_february(spark, test_env):
@@ -374,32 +357,35 @@ def test_session_time_zone_cannot_move_a_trip_to_another_month(spark, test_env):
         spark.conf.set("spark.sql.session.timeZone", previous)
 
 
-def test_approvals_table_changes_only_with_the_approvals(spark, test_env):
-    """An unchanged table is what lets Databricks skip a refresh, so a replay must not write to it."""
-    cfg = test_env.config("2023-03-01", "2023-05-01")
+def test_approvals_change_only_with_the_files(spark, test_env):
+    """An unchanged table is what lets Databricks skip a refresh, so a replay must not write to it.
+
+    A new month must not touch the table of the replaced versions, the only one that Silver reads."""
     mar = test_env.source("2023-03", [trip("2023-03-10 10:00:00", 30.0)])
     apr = test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
+    first_manifest = test_env.manifest.read_text(encoding="utf-8")
+    march = (MAR, hashlib.sha256(mar.read_bytes()).hexdigest())
+    april_a = (APR, hashlib.sha256(apr.read_bytes()).hexdigest())
 
-    def publish_versions(config=cfg) -> tuple[int, int]:
-        changed = publish_approvals(spark, config, stage_approved_files(spark, config))
-        return changed, spark.sql(f"DESCRIBE HISTORY {cfg.approvals}").count()
+    def publish_until(end, retained=()):
+        """Return how many approvals changed, the rows of both tables and the number of writes to each."""
+        cfg = test_env.config("2023-03-01", end)
+        changed = publish_approvals(spark, cfg, stage_approved_files(spark, cfg))
+        tables = (cfg.approvals, cfg.replaced)
+        rows = [sorted(tuple(row)[:2] for row in spark.table(table).collect()) for table in tables]
+        return changed, *rows, *(spark.sql(f"DESCRIBE HISTORY {table}").count() for table in tables)
 
-    assert publish_versions() == (2, 2)  # Created, then filled in
-    assert publish_versions() == (0, 2)
-    march_hash = hashlib.sha256(mar.read_bytes()).hexdigest()
-    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0), trip("2023-04-10 10:00:00", 1.0)])
+    assert publish_until("2023-04-01") == (1, [march], [], 2, 1)  # Created, and the first one filled in
+    assert publish_until("2023-05-01") == (1, [march, april_a], [], 3, 1)
+    assert publish_until("2023-05-01") == (0, [march, april_a], [], 3, 1)
+
+    test_env.source("2023-04", [trip("2023-04-10 10:00:00", 41.0)])
     test_env.write_manifest({"2023-03": mar, "2023-04": apr})
-    assert publish_versions() == (1, 3)
-    april_hash = hashlib.sha256(apr.read_bytes()).hexdigest()
-    rows = sorted(tuple(row) for row in spark.table(cfg.approvals).collect())
-    assert rows == [(MAR, march_hash, 1, "2023-03"), (APR, april_hash, 2, "2023-04")]
-
-    # March stays as a delivery, but its month is no longer published.
-    late_start = test_env.config("2023-04-01", "2023-05-01", first_delivery="2023-03-01")
-    assert publish_versions(late_start) == (1, 4)
-    opens = {row["source_file"]: row["opens_month"] for row in spark.table(cfg.approvals).collect()}
-    assert opens == {MAR: None, APR: "2023-04"}
+    april_b = (APR, hashlib.sha256(apr.read_bytes()).hexdigest())
+    assert publish_until("2023-05-01") == (1, sorted([march, april_b]), [april_a], 4, 2)
+    test_env.restore_manifest(first_manifest, retained=("2023-04",))
+    assert publish_until("2023-05-01") == (1, sorted([march, april_a]), [april_b], 5, 3)
 
 
 # Metrics
@@ -437,7 +423,7 @@ def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
         trip("2023-04-10 09:00:00", 10.0),
         trip("2023-04-10 11:00:00", 7.0, passengers=None),
         trip("2023-04-10 11:00:00", 7.0, passengers=None),  # Legitimate repetition with nulls
-        trip("2023-03-01 00:00:00", 99.0),  # Outside the window
+        trip("2023-03-31 23:59:59", 99.0),  # Before the window
     ]
     files = {
         "2023-04": test_env.source("2023-04", april),
@@ -450,10 +436,10 @@ def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
     assert compare_trips(source, run.gold) == SAME
 
     hour = F.hour("tpep_pickup_datetime")
-    eight = run.silver.where((hour == 8) & (F.col("pickup_month") == "2023-04"))
+    eight = run.silver.where((hour == 8) & (F.month("tpep_pickup_datetime") == 4))
     damaged = run.silver.where(hour != 9).unionByName(eight)
-    validation = validate_batches(run.bronze, damaged, run.approvals)
-    gold = build_gold(damaged, publication_gate(validation))
+    validation = validate_batches(run.bronze, damaged, run.approvals, cfg.start)
+    gold = build_gold(damaged, publication_gate(damaged, validation, run.approvals))
 
     # All seven publication rules, the row count and the monthly totals still agree.
     assert validation.where("ok").count() == 2

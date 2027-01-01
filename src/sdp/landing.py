@@ -68,6 +68,12 @@ def version_path(landing: str, file_name: str, sha256: str) -> str:
     return f"{folder}/{file_name.removesuffix('.parquet')}/sha256_{sha256}/{file_name}"
 
 
+def stored_versions(landing: Path) -> set[tuple[str, str]]:
+    """List every version that landing keeps, including the ones that a later approval replaced."""
+    paths = landing.glob("schema_*/*/sha256_*/*.parquet")
+    return {(path.name, path.parent.name.removeprefix("sha256_")) for path in paths}
+
+
 def download_with_checksum(url: str, destination: Path, timeout: int = 300) -> tuple[int, str]:
     """Read the remote file once, checking for an incomplete transfer when size is known."""
     digest = hashlib.sha256()

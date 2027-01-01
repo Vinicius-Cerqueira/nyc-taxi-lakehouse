@@ -7,6 +7,7 @@
   "landing": "landing",
   "tables": {
     "approvals": "approved_files",
+    "replaced": "replaced_files",
     "bronze": "bronze_trips",
     "silver": "silver_trips",
     "gold": "gold_trips",

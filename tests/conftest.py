@@ -22,6 +22,7 @@ import pytest
 
 from sdp.config import Config
 from sdp.contracts import contract_for
+from sdp.landing import stored_versions
 
 ON_DATABRICKS = "NYC_TAXI_TEST_BASE" in os.environ
 
@@ -183,7 +184,7 @@ class TestEnvironment:
     def config(self, start: str, end: str, first_delivery: str | None = None) -> Config:
         names = {
             c: f"{self.schema}.t{self.suffix}_{c}"
-            for c in ("approvals", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
+            for c in ("approvals", "replaced", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
         }
         self.created_tables = list(names.values())
         return Config(
@@ -236,9 +237,7 @@ class TestEnvironment:
 
 
 def staged(cfg: Config) -> list[tuple[str, str]]:
-    """List every version that landing keeps, including the ones that a later approval replaced."""
-    paths = Path(cfg.landing).glob("schema_*/*/sha256_*/*.parquet")
-    return sorted((path.name, path.parent.name.removeprefix("sha256_")) for path in paths)
+    return sorted(stored_versions(Path(cfg.landing)))
 
 
 @pytest.fixture

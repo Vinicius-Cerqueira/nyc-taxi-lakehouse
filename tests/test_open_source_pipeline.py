@@ -55,7 +55,7 @@ def refresh(test_env, tmp_path):
         settings = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))
         settings |= {"manifest": cfg.manifest, "landing": cfg.landing}
         settings["window"] = {"start": str(cfg.start), "end": str(cfg.end)}
-        settings["tables"]["approvals"] = cfg.approvals
+        settings["tables"] |= {"approvals": cfg.approvals, "replaced": cfg.replaced}
         (folder / "sdp.json").write_text(json.dumps(settings), encoding="utf-8")
         spec = {
             "name": "local",
@@ -85,7 +85,7 @@ def refresh(test_env, tmp_path):
             if result.returncode == 0:
                 break
             # This engine can start the validation before Silver is new. Gold must then refuse to publish.
-            assert "publication blocked by validation" in output, output[-3000:]
+            assert "publication blocked" in output or "failed expectation" in output, output[-3000:]
         assert result.returncode == 0, output[-3000:]
         return dict(re.findall(r"Flow spark_catalog\.default\.(\w+) has (\w+)", output))
 
@@ -95,8 +95,9 @@ def refresh(test_env, tmp_path):
 
 def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_path):
     """Correct February and add January 2025, which has another schema. Nothing else may be read again."""
-    # The test and the pipeline have different catalogs, so they share this table by its path.
-    cfg = replace(test_env.config("2024-12-01", "2025-01-01"), approvals=f"delta.`{tmp_path}/approved_files`")
+    # The test and the pipeline have different catalogs, so they share these tables by their paths.
+    shared = {name: f"delta.`{tmp_path}/{name}`" for name in ("approvals", "replaced")}
+    cfg = replace(test_env.config("2024-12-01", "2025-01-01"), **shared)
     december = [trip("2024-12-10 10:00:00", 30.0), trip("2025-01-01 00:00:10", 7.0)]
     files = {"2024-12": test_env.source("2024-12", december)}
 
@@ -113,7 +114,7 @@ def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_p
     assert changed == 1
     assert sum(name.startswith("bronze_from_") for name in flows) == len(CONTRACTS)
     assert {"silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"} < set(flows)
-    assert bronze.count() == 2 and gold.count() == 1  # January 2025 is not published yet.
+    assert bronze.count() == 2 and gold.count() == 2
 
     files["2024-12"] = test_env.source("2024-12", [december[0] | {"total_amount": 32.0}, december[1]])
     january = trip("2025-01-10 10:00:00", 5.0) | {"cbd_congestion_fee": 0.75}
@@ -126,6 +127,6 @@ def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_p
     assert sorted(tuple(row)[1:] for row in loads.collect()) == [(1, 1), (2, 1), (2, 1)]
     assert sorted((row.pickup_month, row.trips, int(row.total_amount)) for row in monthly.collect()) == [
         ("2024-12", 1, 32),
-        ("2025-01", 2, 12),  # One of them waited in the December file.
+        ("2025-01", 2, 12),  # One of them came in the December file.
     ]
     assert gold.count() == 3

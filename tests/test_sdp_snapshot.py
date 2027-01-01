@@ -12,7 +12,7 @@ from conftest import SOURCE_SCHEMAS
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from sdp.approvals import APPROVALS_DDL
+from sdp.approvals import APPROVALS, REPLACED, ddl
 from sdp.bronze import RESCUED_COLUMN, normalize
 from sdp.config import load_config, load_manifest
 from sdp.contracts import CONTRACTS, contract_for, delivery_month
@@ -63,20 +63,16 @@ def test_one_real_file_of_each_schema_reaches_gold(spark):
         files = spark.read.schema(contract.ddl).parquet(path)
         frames.append(normalize(files.withColumn(RESCUED_COLUMN, F.lit(None).cast("string")), contract))
     bronze = reduce(DataFrame.unionByName, frames)
-    # The cache has no hash in its paths. December 2022 is older than the published window.
-    opened = [None, *SAMPLES[1:]]
-    approvals = spark.createDataFrame(
-        [(entry.file_name, "", entry.rows, month) for entry, month in zip(entries, opened, strict=True)], APPROVALS_DDL
-    )
-    silver = build_silver(bronze, approvals)
-    validation = validate_batches(bronze, silver, approvals)
+    # The cache has no hash in its paths.
+    approvals = spark.createDataFrame([(entry.file_name, "", entry.rows) for entry in entries], ddl(APPROVALS))
+    silver = build_silver(bronze, spark.createDataFrame([], ddl(REPLACED)), cfg.start)
+    validation = validate_batches(bronze, silver, approvals, cfg.start)
     assert [row["ok"] for row in validation.collect()] == [True] * 4
-    released = publication_gate(validation)
-    in_months = F.substring(F.col("tpep_pickup_datetime").cast("string"), 1, 7).isin(*SAMPLES[1:])
-    source = source_trips(spark, paths, cfg).where(in_months)
-    assert compare_trips(source, build_gold(silver, released))["months"] == []
-    recount = source_monthly_trips(spark, paths, cfg).where(F.col("pickup_month").isin(*SAMPLES[1:]))
-    monthly = build_monthly_trips(silver, released)
+    gate = publication_gate(silver, validation, approvals)
+    source = source_trips(spark, paths, cfg)
+    assert compare_trips(source, build_gold(silver, gate))["months"] == []
+    recount = source_monthly_trips(spark, paths, cfg)
+    monthly = build_monthly_trips(silver, gate)
     assert multiset_difference(recount, monthly) == {"missing": 0, "unexpected": 0, "samples": []}
 
 

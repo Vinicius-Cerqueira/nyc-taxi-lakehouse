@@ -1,8 +1,8 @@
 """Declare the streaming Bronze table, Silver, validation and the two Gold views.
 
 The preceding job task stages the approved files and publishes their versions in a table. One Auto Loader
-flow per schema contract finds the new files. Gold runs its own checks because a failed validation view can
-retain earlier results. The pipeline settings give the project folder (taxi.root), its JSON config
+flow per schema contract finds the new files. Both Gold tables check their own input against the validation,
+because a failed validation can leave an earlier verdict visible. The pipeline settings give the project folder (taxi.root), its JSON config
 (taxi.config) and the catalog.schema of the target (taxi.schema)."""
 
 import hashlib
@@ -77,15 +77,11 @@ for _contract in CONTRACTS:
 
 @dp.materialized_view(
     name=SILVER,
-    comment="Approved trips by pickup month, normalized without deduplication.",
+    comment="Trips of the current file versions, normalized without deduplication.",
     table_properties=TRIPS,
 )
 def silver_trips():
-    return build_silver(spark.read.table(BRONZE), _approvals())
-
-
-def _batch_checks():
-    return validate_batches(spark.read.table(BRONZE), spark.read.table(SILVER), _approvals())
+    return build_silver(spark.read.table(BRONZE), spark.read.table(CFG.replaced), CFG.start)
 
 
 @dp.materialized_view(
@@ -94,7 +90,11 @@ def _batch_checks():
 )
 @dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in RULES})
 def batch_validation():
-    return _batch_checks()
+    return validate_batches(spark.read.table(BRONZE), spark.read.table(SILVER), _approvals(), CFG.start)
+
+
+def _gate():
+    return publication_gate(spark.read.table(SILVER), spark.read.table("batch_validation"), _approvals())
 
 
 @dp.materialized_view(
@@ -103,7 +103,7 @@ def batch_validation():
     table_properties=TRIPS,
 )
 def gold_trips():
-    return build_gold(spark.read.table(SILVER), publication_gate(_batch_checks()))
+    return build_gold(spark.read.table(SILVER), _gate())
 
 
 @dp.materialized_view(
@@ -111,4 +111,4 @@ def gold_trips():
     comment="Trips, charges and passenger coverage by pickup month and type of fare, behind the same checks.",
 )
 def gold_monthly_trips():
-    return build_monthly_trips(spark.read.table(SILVER), publication_gate(_batch_checks()))
+    return build_monthly_trips(spark.read.table(SILVER), _gate())

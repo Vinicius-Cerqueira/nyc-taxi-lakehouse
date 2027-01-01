@@ -32,6 +32,7 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
         (datetime(2023, 1, 31, 23, 59, 59), 2, 10.1),
         (datetime(2023, 1, 31, 23, 59, 59), None, 0.2),
         (datetime(2023, 2, 1), 0, -5.0),
+        (datetime(2023, 3, 1), 1, 99.0),  # March is not delivered yet.
     ]
     spark.createDataFrame(
         trips, "tpep_pickup_datetime TIMESTAMP_NTZ, passenger_count BIGINT, total_amount DOUBLE"
@@ -40,6 +41,7 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
         ("2023-01", "flex_fare", 1, Decimal("0.2"), 0, 0, 1),
         ("2023-01", "other", 1, Decimal("10.1"), 1, 2, 0),
         ("2023-02", "other", 1, Decimal("-5"), 0, 0, 0),
+        ("2023-03", "other", 1, Decimal("99"), 1, 1, 1),
     ]
     spark.createDataFrame(
         monthly,
@@ -47,7 +49,7 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
         "trips_with_passenger_count BIGINT, passengers BIGINT, trips_from_other_files BIGINT",
     ).createOrReplaceTempView(f"{view}_monthly")
     try:
-        results = run_queries(spark, ROOT / "analysis" / "answers.sql", view, f"{view}_monthly")
+        results = run_queries(spark, ROOT / "analysis" / "answers.sql", view, f"{view}_monthly", "2023-02")
     finally:
         spark.catalog.dropTempView(view)
         spark.catalog.dropTempView(f"{view}_monthly")
@@ -56,7 +58,7 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
     page = report.render(results, report.check_results(results))
     assert "| 2023-01 | 2 | 50.0% | 10.30 | 50.0% | 2.000 | 1 |" in page
     assert "| 2023-02 | 1 | 0.0% | -5.00 | 0.0% | no count | 0 |" in page
-    assert "\n".join(page).count("[OK]") == 2
+    assert "\n".join(page).count("[OK]") == 2 and "2023-03" not in "\n".join(page)
 
 
 def test_low_passenger_coverage_names_the_first_month_and_the_worst():
@@ -88,7 +90,7 @@ def test_changes_are_rounded_once_and_said_in_words():
 @pytest.mark.parametrize("limit", [90, -0.1])
 def test_coverage_limit_is_a_share_between_zero_and_one(limit):
     """90 instead of 0.9 would make every report warn."""
-    names = ("approvals", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
+    names = ("approvals", "replaced", "bronze", "silver", "gold", "gold_monthly", "publications", "rejections")
     with pytest.raises(ValueError, match="min_passenger_coverage"):
         Config(
             manifest="",
