@@ -2,7 +2,8 @@
 -- A row is one trip record. It counts in the month named by its file. Nothing is deduplicated.
 
 -- name: months
--- payment_type 0 is Flex Fare: an upfront price, requested through a licensed app.
+-- payment_type 0 is Flex Fare: a price agreed before the trip. A missing payment type is not Flex Fare.
+-- A contradiction is a trip whose passenger count is missing for any other reason.
 CREATE TEMP TABLE IF NOT EXISTS months (
     month           VARCHAR,
     trips           BIGINT,
@@ -17,15 +18,16 @@ SELECT regexp_extract(filename, 'yellow_tripdata_(\d{4}-\d{2})\.parquet$', 1),
        count(*) FILTER (payment_type = 0),
        count(*) FILTER (payment_type IS DISTINCT FROM 0),
        count(*) FILTER (passenger_count > 0),
-       count(*) FILTER ((passenger_count IS NULL) <> (payment_type = 0))
+       count(*) FILTER ((passenger_count IS NULL) <> (payment_type IS NOT DISTINCT FROM 0))
 FROM trips
 GROUP BY 1;
 
 CREATE TEMP VIEW IF NOT EXISTS first_halves AS
-SELECT month[:4]              AS year,
-       sum(trips)::BIGINT     AS trips,
-       sum(flex_fare)::BIGINT AS flex_fare,
-       sum(others)::BIGINT    AS others
+SELECT month[:4]                    AS year,
+       sum(trips)::BIGINT           AS trips,
+       sum(flex_fare)::BIGINT       AS flex_fare,
+       sum(others)::BIGINT          AS others,
+       sum(with_passengers)::BIGINT AS with_passengers
 FROM months
 WHERE month[6:] <= '06'
 GROUP BY 1;
@@ -48,7 +50,7 @@ SELECT source, count(*) FILTER (flex_fare) AS trips, count(*) FILTER (NOT flex_f
 FROM rides
 GROUP BY 1;
 
--- Could one ride appear twice, once from the app and once from the meter? Look for a trip outside
+-- Could one ride appear twice, once as Flex Fare and once from the meter? Look for a trip outside
 -- Flex Fare with the same zones, a distance within 0.1 mile and a pickup within 60 seconds. Moving the
 -- Flex Fare clock by 10 or 30 minutes breaks every true pair, so the shifted rows show how many
 -- look-alikes chance produces.
