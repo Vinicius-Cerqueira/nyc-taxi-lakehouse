@@ -2,6 +2,18 @@
 
 [Overview](../README.md) · [Decisions](decisions.md) · [Operations](operations.md) · [Databricks run](evidence/README.md) · [Databricks bundle](../databricks.yml)
 
+```mermaid
+flowchart LR
+    tlc[("TLC files")] -- "verify_files" --> landing["<b>Landing</b><br/>one folder per schema"]
+    landing -- "4 Auto Loader streams" --> bronze["<b>bronze_trips</b><br/>every file version"]
+    bronze --> silver["<b>silver_trips</b><br/>current versions"]
+    replaced["replaced_files"] --> silver
+    bronze & silver & approved["approved_files"] --> validation["<b>batch_validation</b><br/>7 rules per file"]
+    silver & validation --> gold["<b>gold_trips</b><br/>one row per record"]
+    silver & validation --> monthly["<b>gold_monthly_trips</b><br/>by month and type of fare"]
+    gold & monthly -- "compare_with_files" --> tlc
+```
+
 One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous one to succeed.
 
 | Task | What it does | If it fails |
@@ -20,6 +32,18 @@ One job, `sdp_workflow`, runs four tasks in order. Each one needs the previous o
 | Silver | Keep the trips of the current file versions, from the first published day on. | It leaves out the versions in `replaced_files`. A new month does not touch that table, so only the new rows are read. |
 | Validation | Reconcile Parquet, Bronze and Silver per file version with [seven rules](../src/sdp/quality.py). | One aggregate over the three tables. Only the changed versions are computed again. |
 | Gold | One row per trip in `gold_trips`, and monthly totals by type of fare in `gold_monthly_trips`. | Each query first checks that its Silver rows are the ones that were validated. |
+
+The files of one schema share a folder, and each folder has one stream. A new month goes into a folder that already exists. Only a new schema adds a stream:
+
+```text
+landing/
+  schema_2022-12/   2 files
+  schema_2023-02/  23 files
+  schema_2025-01/  17 files
+  schema_2026-06/   5 files
+    yellow_tripdata_2026-10/
+      sha256_<hash>/yellow_tripdata_2026-10.parquet
+```
 
 Every view reads only Delta tables with row tracking. When none of them changed, Databricks skips all four. [What each refresh cost](evidence/README.md).
 
