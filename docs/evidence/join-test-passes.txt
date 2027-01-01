@@ -1,4 +1,4 @@
-# The same test with one aggregate in the validation, commit 3bc6c1e
+# The same test with one aggregate in the validation
 
 code identity: sha256=d5527eba8e7a04804c4de61bc563978d8363f56647d1fe6e66592d1959b8e068 files=54
 spark.version=4.2.0

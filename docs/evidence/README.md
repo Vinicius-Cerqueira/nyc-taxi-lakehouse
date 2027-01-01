@@ -2,9 +2,9 @@
 
 [Overview](../../README.md) · [Architecture](../architecture.md) · [Decisions](../decisions.md) · [Operations](../operations.md) · [Bundle](../../databricks.yml)
 
-The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with CLI 1.34.0 and Spark 4.2.0. With the 47 files in place, Bronze had 169,547,590 rows and Gold had 166,147,888 trips.
+The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with [CLI 1.34.0](bundle.txt) and Spark 4.2.0. With the 47 files in place, Bronze had 169,547,590 rows and Gold had 166,147,888 trips.
 
-**Every row matched the source.** With all the files in place, the [comparison with the files](5-august-to-october-2026.txt) passed its 21 criteria. Nine of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
+**Every row matched the source.** With the final code, the [comparison with the files](9-final-checks.txt) passed its 23 criteria. Eleven of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
 
 ![A new month on Databricks. July 2026 arrives. One of four Auto Loader streams wrote 3,530,109 rows to Bronze. Silver read only those rows, in 10 seconds. Gold changed only what it had to. The job also verified the files before and compared every trip with them afterwards.](new-month.svg)
 
@@ -14,18 +14,24 @@ The picture was drawn from the job run and the pipeline event log. It is not a s
 
 | Run | Commit | Bronze wrote | Silver | `gold_trips` | Pipeline |
 | --- | --- | ---: | ---: | ---: | ---: |
-| [1. First load, 40 files](1-first-load.txt) | `afe3c2b` | 142,679,303 | everything, 52 s | everything, 40 s | 235 s |
-| [2. April 2026, first design](2-april-2026.txt) | `afe3c2b` | 3,831,240 | new rows, **184 s** | everything, 43 s | 293 s |
-| [3. June 2026, new schema](3-june-2026.txt) | `3baa2de` | 3,837,248 | new rows, 12 s | not published | [failed](#what-went-wrong-on-the-way) |
-| [4. July 2026](4-july-2026.txt) | `f85db50` | 3,530,109 | new rows, 10 s | changed rows, 18 s | 123 s |
-| [5. August to October 2026](5-august-to-october-2026.txt) | `43c6267` | 11,578,854 | new rows, 17 s | changed rows, 42 s | 152 s |
-| [6. The same 47 files again](6-same-files.txt) | `43c6267` | none | skipped | skipped | 55 s |
-| [7. April 2023 corrected](7-correction.txt) | `43c6267` | 3,288,250 | changed rows, 25 s | changed rows, 45 s | 166 s |
-| [8. April 2023 restored](8-rollback.txt) | `43c6267` | none | changed rows, 23 s | changed rows, 42 s | 145 s |
+| [1. First load, 40 files](1-first-load.txt) | `b9a6d50` | 142,679,303 | everything, 52 s | everything, 40 s | 235 s |
+| [2. April 2026, first design](2-april-2026.txt) | `b9a6d50` | 3,831,240 | new rows, **184 s** | everything, 43 s | 293 s |
+| [3. June 2026, new schema](3-june-2026.txt) | `d573af4` | 3,837,248 | new rows, 12 s | not published | [failed](#what-went-wrong-on-the-way) |
+| [4. July 2026](4-july-2026.txt) | `f1be24a` | 3,530,109 | new rows, 10 s | changed rows, 18 s | 123 s |
+| [5. August to October 2026](5-august-to-october-2026.txt) | `96d679c` | 11,578,854 | new rows, 17 s | changed rows, 42 s | 152 s |
+| [6. The same 47 files again](6-same-files.txt) | `96d679c` | none | skipped | skipped | 55 s |
+| [7. April 2023 corrected](7-correction.txt) | `96d679c` | 3,288,250 | changed rows, 25 s | changed rows, 45 s | 166 s |
+| [8. April 2023 restored](8-rollback.txt) | `96d679c` | none | changed rows, 23 s | changed rows, 42 s | 145 s |
+| [9. The final checks, on the same files](9-final-checks.txt) | `2814193` | none | everything, 58 s | every row as a change, 169 s | 347 s |
+| [10. The same files again](10-same-files.txt) | `294d937` | none | skipped | skipped | 54 s |
 
-The whole job takes about seven minutes. Half of that is the comparison with the source files, which reads all of them in every run.
+With a new month, the whole job takes about seven minutes. Half of that is the comparison with the source files, which reads all of them in every run.
 
-[Computing both Gold tables again](full-refresh.txt), after a change in their checks, took 54 and 55 seconds. In run 4 they took 18 and 33.
+**What the incremental refresh gains.** In Silver, a new month now takes 10 to 19 seconds, and everything takes 51 to 58. In Gold, the clock shows no gain at this size. [May 2026](may-2026.txt), with both Gold tables computed again, took 128 seconds in all. July, with only the changed rows, took 123.
+
+**What it costs.** In run 9 the definition of Silver had changed, so Silver was computed again and every row was a change for Gold. Applying those changes to `gold_trips` took 169 seconds, and computing the whole table had taken [31](stored-but-not-approved.txt) to [54](full-refresh.txt). [Why Gold still asks for it](../decisions.md#decisions).
+
+These are single runs, so small differences mean little.
 
 ## The correction and the way back
 
@@ -41,21 +47,39 @@ The other 46 files were not loaded again. After each run, every published trip w
 
 ## What went wrong on the way
 
-- **April took longer than a full refresh.** The engine read all of Bronze to add one month. [The join was inverted](../decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), and July took 10 seconds.
-- **June was rejected by mistake.** The [record in the error](3-june-2026.txt) has the June trips of Silver and none of Bronze, although both tables were complete. Databricks tried three times with the same result, and Gold kept its previous rows. [The checks no longer join tables](../decisions.md#2-checks-that-ran-in-the-middle-of-a-change), and June was published in a later run.
+- **April took longer than all of Silver.** The engine read all of Bronze to add one month. [The join was inverted](../decisions.md#1-the-incremental-refresh-was-slower-than-a-full-one), and July took 10 seconds.
+- **June was rejected by mistake.** The [record in the error](3-june-2026.txt) has the June trips of Silver and none of Bronze, although both tables were complete. Databricks tried three times with the same result, until the job was stopped by hand. Gold kept its previous rows. [The checks no longer join tables](../decisions.md#2-checks-that-ran-in-the-middle-of-a-change), and June was published in a later run.
+- **A wrong file blocked the way back.** [The tests](tests-find-blocked-rollback.txt) approved a file with 1.5 passengers and then restored the right one. Silver went on failing on the file that was already replaced. Silver raises no error any more, and the validation judges the result.
 - **A stopped run left a file behind.** One attempt stored the May file and failed before approving it, on a control table with an outdated column. [The next update](stored-but-not-approved.txt) loaded its 4,090,836 rows into Bronze. Silver left them out, because that run asked only for the months until April, and published them in the run that included May.
+
+## Tests on Databricks
+
+| Test | Commit | Result |
+| --- | --- | --- |
+| [A month is added, with joins in the validation](join-test-fails.txt) | `d573af4` | Failed as in run 3, on 51 rows |
+| [The same test, with one aggregate](join-test-passes.txt). Nothing else changed | `de5515f` | Passed |
+| [All the tests](tests-find-blocked-rollback.txt) | `6dd6f45` | 177 passed and 3 failed. One had found the blocked way back |
+| [All the tests, with the fix](tests.txt) | `294d937` | 191 passed |
+
+They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs DuckDB, the downloaded files or open-source Spark, and passes on Linux.
+
+Two other runs failed between the last two rows, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
 
 ## Check the code yourself
 
-Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git.
+Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git. The commits were split by subject after the runs. Each one in this table has exactly the code that ran.
 
 | Commit | Code identity | Runs |
 | --- | --- | --- |
-| `afe3c2b` | `9e2462123e3ad8d86e4f16ec6c8a9afea3ab0e84aab119493376f75600bf28a5` | 1 and 2 |
-| `6729d3e` | `0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584` | The stored file that was not approved |
-| `3baa2de` | `ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558` | 3 |
-| `f85db50` | `f5ac1ac8df7e38ef248556db53ba6d55ac5c8f56b74f33160874201b3cb5c895` | 4 and the full refresh of Gold |
-| `43c6267` | `4df5314ca27046596547910a7b392307fd585b06e2a879259b712403e358c25a` | 5 to 9 |
+| [`b9a6d50`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/b9a6d50) | `9e2462123e3ad8d86e4f16ec6c8a9afea3ab0e84aab119493376f75600bf28a5` | 1 and 2 |
+| [`00f12fe`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/00f12fe) | `0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584` | May 2026, and the stored file that was not approved |
+| [`d573af4`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d573af4) | `ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558` | 3 and the test with joins |
+| [`de5515f`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/de5515f) | `d5527eba8e7a04804c4de61bc563978d8363f56647d1fe6e66592d1959b8e068` | The test without joins |
+| [`f1be24a`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/f1be24a) | `f5ac1ac8df7e38ef248556db53ba6d55ac5c8f56b74f33160874201b3cb5c895` | 4, and the full refresh until June 2026 |
+| [`96d679c`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/96d679c) | `4df5314ca27046596547910a7b392307fd585b06e2a879259b712403e358c25a` | 5 to 8 |
+| [`6dd6f45`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/6dd6f45) | `f29f86d4d8c5f6e8a2d64341ace016784cb47636ebb24bf1ee5c4084c64cd054` | The tests that found the blocked way back |
+| [`2814193`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/2814193) | `8da6c5b3bb5cd773abeeda565c83de22dcb1e7e16b5e6c7878881f9dd42098db` | 9 |
+| [`294d937`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/294d937) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and the last tests |
 
 The logs come from the job and the pipeline event log, read through the Databricks API. `<user>` and `<run>` replace what identifies the account, and web addresses were left out. Dates and times are in UTC.
 

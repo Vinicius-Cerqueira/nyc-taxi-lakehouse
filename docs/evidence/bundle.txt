@@ -1,0 +1,27 @@
+# The bundle, checked by the CLI. Nothing was deployed to prod.
+
+$ databricks --version
+Databricks CLI v1.34.0
+
+$ databricks bundle validate --strict -t dev
+Name: nyc-taxi-lakehouse
+Target: dev
+Workspace:
+
+Validation OK!
+
+$ databricks bundle validate --strict -t prod
+Name: nyc-taxi-lakehouse
+Target: prod
+Workspace:
+
+Validation OK!
+
+$ databricks bundle plan -t prod
+create jobs.sdp_workflow
+create pipelines.sdp_pipeline
+create schemas.schema_sdp
+create volumes.landing_sdp
+create volumes.sdp_results
+
+Plan: 5 to add, 0 to change, 0 to delete, 0 unchanged

@@ -1,4 +1,4 @@
-# The end-to-end test with joins in the validation, commit 3baa2de
+# The end-to-end test with joins in the validation
 
 code identity: sha256=ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558 files=54
 spark.version=4.2.0
