@@ -18,6 +18,9 @@ tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[
 tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[correction] PASSED
 tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[loaded_twice] PASSED
 tests/test_acceptance.py::test_last_load_adds_new_versions_and_touches_no_other[version_lost] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'history': PermissionError('no access')}] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'history': []}] PASSED
+tests/test_acceptance.py::test_last_load_without_evidence_is_inconclusive[{'updates': 1}] PASSED
 tests/test_analysis.py::test_report_queries_run_on_spark_and_both_gold_tables_agree PASSED
 tests/test_analysis.py::test_low_passenger_coverage_names_the_first_month_and_the_worst PASSED
 tests/test_analysis.py::test_a_jump_in_the_average_charge_names_the_fare_and_both_values PASSED
@@ -92,6 +95,12 @@ tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[improvement_
 tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[total_amount] PASSED
 tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[congestion_surcharge] PASSED
 tests/test_landing.py::test_file_that_lost_a_column_is_never_staged[Airport_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2023-01-2023-02-changed type: VendorID is INT, approved BIGINT] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2023-02-2022-12-unexpected column: airport_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2024-12-2025-01-unexpected column: cbd_congestion_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2025-01-2023-02-missing column: cbd_congestion_fee] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2026-05-2026-06-unexpected column: request_source] PASSED
+tests/test_landing.py::test_a_schema_is_approved_only_from_its_month_on[2026-06-2025-01-missing column: request_source] PASSED
 tests/test_landing.py::test_contracts_mirror_the_delivered_schemas_and_bronze_keeps_every_column PASSED
 tests/test_landing.py::test_a_month_before_the_first_contract_has_no_schema PASSED
 tests/test_landing.py::test_incomplete_replacement_reports_all_missing_columns_and_keeps_the_old_version PASSED
