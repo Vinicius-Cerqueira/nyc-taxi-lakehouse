@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Architecture](architecture.md) · [Databricks runs](evidence/README.md) · [Demonstration](demo.md) · [Operations](operations.md)
 
-Three earlier designs of this pipeline were replaced. They come first, because the first two problems showed up only on Databricks. The table below has the other decisions, with the alternative that was rejected and what would reopen each one.
+Three earlier designs of this pipeline were replaced. They come first, because the first two problems showed up only on Databricks. Then comes [a gap that is still open](#gold-is-public-before-the-last-comparison). The [table](#decisions) has the other decisions, with the alternative that was rejected and what would reopen each one.
 
 ## Designs that were replaced
 
@@ -11,6 +11,8 @@ Three earlier designs of this pipeline were replaced. They come first, because t
 The first design joined Silver with the table of approved files. Each new month was a new row in that table, and a new row could match anything in Bronze, so the engine read all of it. Adding April 2026 took 184 seconds in Silver. Computing all of Silver had taken 52.
 
 The [current design](../src/sdp/silver.py) asks the opposite question. Silver keeps every version that is not in `replaced_files`. A new month does not change that table, so the refresh reads the new file and nothing else. June 2026 took 12 seconds and July took 10.
+
+These times come from other months and other conditions. They show what led to the change, and they do not measure its gain. [A fair comparison](#how-to-compare-the-refresh-designs) has not been run.
 
 ### 2. Checks that ran in the middle of a change
 
@@ -32,6 +34,40 @@ For the published report, yes. The [local runner](../analysis/reproduce.py) comp
 
 The pipeline earns its cost when several of these hold: consumers query a governed table all the time, files are corrected after publication, a wrong file must not replace a good result, and someone else has to find out which version of a file is being served.
 
+## Gold is public before the last comparison
+
+The pipeline checks the count and the total of every file before it replaces Gold. The comparison of every row with the files is another task, and it runs later. A lost trip passes the first check when another one with the same charge is there twice. [A test records the gap](../tests/test_scenarios.py): a direct query of Gold reads the wrong rows before and after the comparison fails.
+
+**What the platform allows**, read in the documentation on January 1, 2027:
+
+- A materialized view has [no time travel](https://docs.databricks.com/aws/en/ldp/limitations) and [cannot be cloned](https://docs.databricks.com/aws/en/delta/clone). So nobody can hold on to an earlier version of Gold, or publish a pointer to it.
+- A [transaction](https://docs.databricks.com/aws/en/transactions/) can change several tables at once. They have to be managed tables with catalog commits. It can read a materialized view and not write one.
+- Replacing two views one after the other is two changes. A reader between them gets one of each.
+
+| Option | How it works | Who still reads unchecked rows | Cost |
+| --- | --- | --- | --- |
+| **A. Copies behind one approval** (in use in `dev`) | After the comparison, the job copies both Gold tables with the number of the publication in every row. Inserting one row in a table of approvals makes that number public, and both public views read only it. | Whoever queries the pipeline's own tables | One copy of Gold for each publication that is kept |
+| B. Two tables in one transaction | `BEGIN ATOMIC` replaces both public tables at once | The same. And two queries of one reader can still get two versions | One copy. It depends on catalog commits, which nobody has tried here on Free Edition |
+| C. An export for each run | The job writes the monthly results to a folder, and the report reads only approved folders | Everybody who queries Gold | Almost nothing |
+
+**Why A.** One inserted row is one commit in any Delta table, so the whole design runs in [local tests](../tests/test_publication.py), and a reader can name the publication. The [comparison of both services](architecture.md#the-comparison-of-both-services) uses the same idea without copies, because its result is one small table.
+
+**The copies are checked, and not Gold.** Gold can change between the comparison and the copy. So [`publish_gold`](../validation/publish_gold.py) compares the rows that it copied, month by month, with what the comparison of the same run read from the files.
+
+| Situation | What a reader of the public views gets |
+| --- | --- |
+| First load | Nothing, until a publication is approved |
+| The comparison fails, or Gold changes after it | The last approved publication. The new copies have a number that no view shows, and the next approval deletes them |
+| The same files again | The same rows under the same number. The run checks the copies that are public, confirms them with one row and copies nothing, so the earlier publications stay |
+| The same run repaired | The same. An approved publication never changes. If another file was approved by then, the repair fails |
+| An old run that ends after a newer one | The newer one. Delta skips the approval of the old run, and its task fails |
+| Going back | The publication that somebody names. [One row is inserted](operations.md#read-gold-and-go-back) and no trip is copied |
+| Several queries on one version | Each row has the number of its publication. The views that end in `_by_publication` show the last three |
+
+**What was seen.** In `dev`, [the first publication](evidence/README.md#gold-published-after-the-comparison) copied 166,147,888 trips, and the next run found the same rows and copied nothing. Then an altered April was published and taken back by its number, while `gold_trips` still had it. Everything else in this table comes from [tests](../tests/test_publication.py) on synthetic trips, in local Delta and on Databricks.
+
+**What stays open.** `gold_trips` and `gold_monthly_trips` change as early as before, so readers should get the views and no grant on these tables. That was not tried with a second user. `prod` does not have the task.
+
 ## Decisions
 
 | Requirement | Choice | Rejected | Cost | Reopen when |
@@ -41,17 +77,32 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 | Stop when a file changes at the source | One replaced file stops the whole run, with the new month too, until somebody decides. `use_retained_copy` goes on with the approved version. | Going on with a warning | A change in an old file can delay a new month. | TLC replaces files often |
 | Leave the published rows alone when a month arrives | The pipeline asks for incremental refreshes with `refresh_policy`. A full refresh makes every row a change for the next table that reads Gold. | The automatic policy. It [computed Gold again for May](evidence/may-2026.txt), because the new row is a tenth of the bytes in the small table of approved files | It is [no faster at this size](evidence/README.md#what-each-run-did). And after a change in the definition of Silver, `gold_trips` took 169 seconds, when a full refresh takes less than a minute | No table reads Gold incrementally, or definitions change often |
 | Charge the right month | The local pickup time decides. | The month in the file name | A correction can change a neighboring month. | A consumer needs the months as delivered |
-| Keep every record | Nothing is deleted as a duplicate. Gold counts records and [rides](../analysis/app_trips.md#is-any-ride-counted-twice). | `DISTINCT`. It [misses the double records](../analysis/exploration.md#5-repeated-rows), and on a few columns it deletes different trips | The consumer has to choose between records and rides. | TLC publishes a trip ID |
+| Keep every record | Nothing is deleted as a duplicate. Gold counts records and [estimated rides](../analysis/ride_key.md). | `DISTINCT`. It [misses the probable duplicates](../analysis/exploration.md#5-repeated-rows), and on a few columns it deletes different trips | The consumer has to choose between records and rides. The rides are an estimate. | TLC publishes a trip ID |
+| Add a second taxi service | One [`Service`](../src/sdp/services.py) holds what differs: file names, schemas, columns and delays. The modules are shared, and each service has its own schema, manifest, landing folder and pipeline. | A copy of the pipeline, where each fix has to be made twice. One table for both, where a column would mean two things | A change in a shared module has to be tested for both | A source with another shape, such as [for-hire trips](hvfhv-pilot.md) |
+| Compare two services | Trip records by pickup month. A missing value, a zero, an unknown code and a file without the field have their own counts. | The yellow rule for Flex Fare. It [finds no green trip](../analysis/green.md#why-the-yellow-rule-does-not-work-here) | Fares and charges are not compared. The rides are, as [an estimate](../analysis/ride_key.md#green-taxis) outside the table | TLC fills in the payment type of requested green trips |
 | Notice a schema change | Each schema is a contract that a person approved. An unknown column stops the file. | Automatic schema evolution. A new column would arrive without anyone reading it | A new schema waits for a review. | |
-| Notice a change of meaning | The report warns about low passenger coverage, a jump in the average charge and rides recorded twice. | Schema and row counts alone. They saw none of the three | Each alarm needs a limit that someone chose. | An alarm rings without a reason |
+| Notice a change of meaning | The report warns about low passenger coverage, a jump in the average charge and probable duplicates. | Schema and row counts alone. They saw none of the three | Each alarm needs a limit that someone chose. | An alarm rings without a reason |
+| Notice missing values | Only the passenger count has a limit, and it warns. In October 2026 three in ten records had none, and they were right. | A limit that blocks for every column. It would have stopped correct months | A file without some pickup times would lose those trips, and no check would say so. None of the 94 files has a missing pickup time or charge | The validation changes next. The columns that were never empty can get a rule that blocks |
 | Do not download 2.9 GB in every run | Compare the server's ETag and check the hash of the stored copy. | Downloading everything to hash it | It trusts the server to change the ETag. | A file changes under the same ETag |
 | Never publish a failed validation | Each Gold query checks that its Silver rows are the ones that were validated. | Trusting the last result alone. A failed update leaves the earlier one in place | One more aggregate in each Gold table. | |
-| Trust the published rows | The same job reads the source files again and compares every trip with Gold. Each month is compared by its number of rows and the sum of a 64-bit hash of every row. Only a month that differs is [compared row by row](../validation/acceptance.py). | A separate job that someone has to remember, or a comparison row by row in every run. That one would shuffle 166 million trips each time | It takes half of the run time, and it runs after the publication. A view that changes only after the comparison would close that gap. | A consumer cannot wait for the job |
+| Trust the published rows | The same job reads the source files again and compares every trip with Gold. Each month is compared by its number of rows and the sum of a 64-bit hash of every row. Only a month that differs is [compared row by row](../validation/acceptance.py). | A separate job that someone has to remember, or a comparison row by row in every run. That one would shuffle 166 million trips each time | It takes half of the run time, and it runs after the publication. [How to close that gap](#gold-is-public-before-the-last-comparison). | A consumer cannot wait for the job |
 | Do not report an old result as current | The report requires the approved versions and one completed update, before and after its queries. | Trusting the state of the last update | It blocks when an event is late. | False blocks become frequent |
 
 ## What grows with the data
 
-- **The comparison with the files** reads all of them in every run. It is the first thing to restrict to the months that changed.
+- **The comparison with the files** reads all of them in every run. It is the first thing to restrict to the months that changed. The green job adds another reading of the yellow files.
 - **The manifest and the stored files** are hashed again in every run, 2.9 GB now.
-- **Storage** grows by a whole file with each correction. Nothing removes old versions, because a rollback needs them.
+- **Storage** grows by a whole file with each correction. Nothing removes old versions, because a rollback needs them. In `dev`, up to three published copies of Gold stay too, 2.2 GB each.
 - **`gold_trips` is one table without clustering.** At 2.2 GB it is not worth it. [Liquid clustering](https://docs.databricks.com/aws/en/delta/clustering) by pickup time would be the next step if consumers filtered by date.
+
+## How to compare the refresh designs
+
+Silver took 52 seconds to compute everything, 184 to add April 2026 with the first design and 10 to add July with the present one. These are single runs of different months. A comparison would need:
+
+- **The same start for all three:** the first 40 files loaded, and then the file of July 2026. The first design, the present one and a full refresh run from that state, with the same code and environment, each in a schema of its own.
+- **The same result.** Compare the rows of the three Silver tables first. A faster wrong answer is no gain.
+- **At least three runs of each, in turns,** because serverless compute is shared. Show every time, the median and the range. A difference smaller than the range says nothing.
+- **What was read,** from the pipeline event log, next to the time.
+- **The time of the whole job.** The comparison with the files takes about half of it, so a faster Silver changes the total by less than its own numbers suggest.
+
+Only time would be measured. Without the DBUs of each run, it would say nothing about cost.
