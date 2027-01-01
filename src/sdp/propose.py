@@ -25,10 +25,10 @@ def write_manifest(path: Path, data: dict) -> None:
     path.write_text(f'{{\n  "description": {description},\n  "files": [\n{files}\n  ]\n}}\n', encoding="utf-8")
 
 
-def propose(month: str, cache: Path, base_url: str = BASE_URL) -> dict:
+def propose(month: str, cache: Path) -> dict:
     """Describe the file that TLC serves now. Keep a copy in the cache."""
     name = f"yellow_tripdata_{month}.parquet"
-    path, url = cache / name, f"{base_url}/{name}"
+    path, url = cache / name, f"{BASE_URL}/{name}"
     if not path.exists():
         cache.mkdir(parents=True, exist_ok=True)
         partial = path.with_suffix(".part")
