@@ -127,22 +127,32 @@ def source_monthly_trips(spark, paths: Sequence[str], cfg) -> DataFrame:
     """Recount the monthly Gold table straight from the approved Parquets.
 
     The rules are written out again on purpose. A shared helper would repeat a mistake on both sides."""
-    columns = ("tpep_pickup_datetime", "payment_type", "passenger_count", "total_amount")
+    ride = ("VendorID", "tpep_pickup_datetime", "tpep_dropoff_datetime", "PULocationID", "DOLocationID", "trip_distance")
+    columns = (*ride, "payment_type", "passenger_count", "total_amount")
     source_trips(spark, paths, cfg, columns).createOrReplaceTempView("source_trips_to_recount")
-    return spark.sql("""
+    same_ride = " AND ".join(f"flex.{column} = trips.{column}" for column in ("file_month", *ride))
+    return spark.sql(f"""
         WITH trips AS (
-            SELECT *, substring(CAST(tpep_pickup_datetime AS STRING), 1, 7) AS pickup_month
+            SELECT *, substring(CAST(tpep_pickup_datetime AS STRING), 1, 7) AS pickup_month,
+                   if(payment_type <=> 0, 'flex_fare', 'other')             AS fare_type
             FROM source_trips_to_recount
+        ), recorded_twice AS (
+            SELECT pickup_month, fare_type, count(*) AS records
+            FROM trips LEFT SEMI JOIN (SELECT * FROM trips WHERE payment_type = 0) AS flex ON {same_ride}
+            WHERE fare_type = 'other'
+            GROUP BY ALL
+        ), monthly AS (
+            SELECT pickup_month, fare_type,
+                   count(*)                                                           AS trips,
+                   sum(CAST(total_amount AS DECIMAL(38,6)))                           AS total_amount,
+                   count_if(passenger_count > 0)                                      AS trips_with_passenger_count,
+                   CAST(sum(if(passenger_count > 0, passenger_count, 0)) AS BIGINT)   AS passengers,
+                   count_if(file_month <> pickup_month)                               AS trips_from_other_files
+            FROM trips
+            GROUP BY ALL
         )
-        SELECT pickup_month,
-               if(payment_type <=> 0, 'flex_fare', 'other')                       AS fare_type,
-               count(*)                                                           AS trips,
-               sum(CAST(total_amount AS DECIMAL(38,6)))                           AS total_amount,
-               count_if(passenger_count > 0)                                      AS trips_with_passenger_count,
-               CAST(sum(if(passenger_count > 0, passenger_count, 0)) AS BIGINT)   AS passengers,
-               count_if(file_month <> pickup_month)                               AS trips_from_other_files
-        FROM trips
-        GROUP BY ALL
+        SELECT monthly.*, coalesce(records, 0) AS trips_recorded_twice
+        FROM monthly LEFT JOIN recorded_twice USING (pickup_month, fare_type)
     """)
 
 

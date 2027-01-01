@@ -112,14 +112,16 @@ def count_months(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> 
 
 
 def study_requests(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
-    """Count who sent the requests in every file, then look for rides recorded twice in the last one."""
+    """Count who sent the requests and which rides have two records. Then look for near copies in the last file."""
     select(db, files)
     db.execute(QUERIES["requests"])
     others = db.sql("SELECT sum(others) FROM requests WHERE source IS NOT NULL").fetchone()[0]
     if others:
         raise ValueError(f"request_source is filled in on {others:,} trip(s) outside Flex Fare")
-    select(db, files[-1:])
-    db.execute(QUERIES["look_alikes"])
+    for file in files:
+        select(db, [file])
+        db.execute(QUERIES["recorded_twice"])
+    db.execute(QUERIES["look_alikes"])  # The last file is still selected.
 
 
 def study_rows(db: duckdb.DuckDBPyConnection, files: Sequence[PublicFile]) -> None:
@@ -181,6 +183,18 @@ def source_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     )
 
 
+def twice_table(db: duckdb.DuckDBPyConnection) -> list[str]:
+    rows = db.sql("""
+        SELECT month, coalesce(rides, 0), flex_fare, trips
+        FROM months LEFT JOIN recorded_twice USING (month)
+        WHERE month IN (SELECT month FROM requests) ORDER BY month
+    """).fetchall()
+    return markdown(
+        ["File", "Flex Fare rides with a second record", "Share of Flex Fare", "Share of all records"],
+        [(month, rides, percentage(rides, flex, 1), percentage(rides, trips, 1)) for month, rides, flex, trips in rows],
+    )
+
+
 def look_alike_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     flex = db.sql("SELECT count(*) FROM rides WHERE flex_fare").fetchone()[0]
     rows = []
@@ -203,11 +217,11 @@ def row_table(db: duckdb.DuckDBPyConnection) -> list[str]:
     db.execute(QUERIES["rows_left"])
     rows = db.sql("FROM rows_left ORDER BY year").fetchall()
     first, last = rows[0], rows[-1]
-    changes = [f"**{change(first[column], last[column])}**" for column in (5, 6)]
+    changes = [f"**{change(first[column], last[column])}**" for column in (6, 7)]
     return markdown(
-        ["Year", "Flex Fare refunds", "Other refunds", "Flex Fare repeats", "Other repeats"]
-        + ["All trips left", "Left outside Flex Fare"],
-        [*rows, (f"**{first[0]} to {last[0]}**", "", "", "", "", *changes)],
+        ["Year", "Flex Fare refunds", "Other refunds", "Flex Fare repeats", "Other repeats", "Second records"]
+        + ["All rides left", "Left outside Flex Fare"],
+        [*rows, (f"**{first[0]} to {last[0]}**", "", "", "", "", "", *changes)],
     )
 
 
@@ -228,7 +242,7 @@ def main(argv: list[str] | None = None) -> None:
                 time.sleep(PAUSE)
                 check_versions(batch)
                 count_months(db, batch)
-            tables = [year_table(db), source_table(db), look_alike_table(db), month_table(db)]
+            tables = [year_table(db), source_table(db), twice_table(db), look_alike_table(db), month_table(db)]
             if args.rows:
                 study_rows(db, compared)
                 tables.append(row_table(db))

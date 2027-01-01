@@ -21,7 +21,7 @@ CFG = load_config(ROOT / "config/sdp.json")
 def month(name, trips, counted, **other):
     """Write one row of the months query."""
     row = {"flex_fare": trips - counted, "total_amount": Decimal(10), "flex_fare_amount": None}
-    row |= {"passengers": counted, "from_other_files": 0}
+    row |= {"passengers": counted, "from_other_files": 0, "recorded_twice": 0}
     return {"pickup_month": name, "trips": trips, "with_passenger_count": counted, **row, **other}
 
 
@@ -39,15 +39,16 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
         trips, "tpep_pickup_datetime TIMESTAMP_NTZ, passenger_count BIGINT, total_amount DOUBLE"
     ).createOrReplaceTempView(view)
     monthly = [
-        ("2023-01", "flex_fare", 1, Decimal("0.2"), 0, 0, 1),
-        ("2023-01", "other", 1, Decimal("10.1"), 1, 2, 0),
-        ("2023-02", "other", 1, Decimal("-5"), 0, 0, 0),
-        ("2023-03", "other", 1, Decimal("99"), 1, 1, 1),
+        ("2023-01", "flex_fare", 1, Decimal("0.2"), 0, 0, 1, 0),
+        ("2023-01", "other", 1, Decimal("10.1"), 1, 2, 0, 1),
+        ("2023-02", "other", 1, Decimal("-5"), 0, 0, 0, 0),
+        ("2023-03", "other", 1, Decimal("99"), 1, 1, 1, 0),
     ]
     spark.createDataFrame(
         monthly,
         "pickup_month STRING, fare_type STRING, trips BIGINT, total_amount DECIMAL(38,6), "
-        "trips_with_passenger_count BIGINT, passengers BIGINT, trips_from_other_files BIGINT",
+        "trips_with_passenger_count BIGINT, passengers BIGINT, trips_from_other_files BIGINT, "
+        "trips_recorded_twice BIGINT",
     ).createOrReplaceTempView(f"{view}_monthly")
     try:
         results = run_queries(spark, ROOT / "analysis" / "answers.sql", view, f"{view}_monthly", "2023-02")
@@ -57,8 +58,8 @@ def test_report_queries_run_on_spark_and_both_gold_tables_agree(spark):
 
     assert all(report.check_results(results).values())
     page = report.render(results, report.check_results(results))
-    assert "| 2023-01 | 2 | 50.0% | 10.30 | 0.20 | 10.10 | 50.0% | 2.000 | 1 |" in page
-    assert "| 2023-02 | 1 | 0.0% | -5.00 | no trips | -5.00 | 0.0% | no count | 0 |" in page
+    assert "| 2023-01 | 2 | 50.0% | 0.0 | 0.20 | 10.10 | 50.0% | 1 | 1 |" in page
+    assert "| 2023-02 | 1 | 0.0% | 0.0 | no trips | -5.00 | 0.0% | 0 | 0 |" in page
     assert "\n".join(page).count("[OK]") == 2 and "2023-03" not in "\n".join(page)
 
 
@@ -92,6 +93,18 @@ def test_a_jump_in_the_average_charge_names_the_fare_and_both_values():
     assert "Other fares" not in note
     assert report.charge_note(months[:2], CFG.max_charge_change) == []
     assert report.charge_note([month("2023-01", 9, 9), months[0]], 0.25) != []  # Only one fare has an average.
+
+
+def test_rides_recorded_twice_are_reported_from_the_first_month_on():
+    """One provider sends some Flex Fare rides twice since July 13, 2026. Nothing else in the files says so."""
+    months = [
+        month("2026-06", 3_837_248, 2_813_332),
+        month("2026-07", 3_530_109, 2_551_780, recorded_twice=58_380),
+        month("2026-08", 3_336_716, 2_408_057, recorded_twice=86_858),
+    ]
+    [note] = report.twice_note(months)
+    assert "145,238 since 2026-07, 2.6% of the records of 2026-08" in note
+    assert report.twice_note(months[:1]) == []
 
 
 def test_late_trips_keep_the_last_two_months_open():

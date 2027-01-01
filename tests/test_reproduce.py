@@ -48,6 +48,8 @@ def results(tmp_path):
                 trip("2023-01-05 08:30:00", 3.0) | APP,
                 trip("2023-01-05 08:30:00", 3.0) | APP,  # An identical trip is still a trip.
                 trip("2023-01-06 08:40:00", 4.0, passengers=4) | {"payment_type": None},
+                trip("2023-01-07 08:50:00", 5.0) | APP,
+                trip("2023-01-07 08:50:00", 5.5),  # The same ride sent again as an ordinary trip
                 trip("2023-02-01 00:00:00", -5.0, passengers=1),  # February pickup in the January file
             ],
         ),
@@ -61,15 +63,15 @@ def results(tmp_path):
 
 def test_months_follow_the_pickup_and_occupancy_needs_a_count_above_zero(results):
     columns = ("pickup_month", "trips", "flex_fare", "total_amount", "flex_fare_amount")
-    columns += ("with_passenger_count", "passengers", "from_other_files")
+    columns += ("with_passenger_count", "passengers", "from_other_files", "recorded_twice")
     assert [tuple(row[column] for column in columns) for row in results["months"]] == [
-        # 10.1 from the December file, then 1 + 2 + 3 + 3 + 4. Counts of 1, 2 and 4 passengers.
-        ("2023-01", 6, 2, Decimal("23.1"), Decimal(6), 3, 7, 1),
-        ("2023-02", 2, 0, Decimal("15.2"), None, 2, 2, 1),
+        # 10.1 from the December file, then 1 + 2 + 3 + 3 + 4 + 5 + 5.5. Counts of 1, 2, 4 and 1 passengers.
+        ("2023-01", 8, 3, Decimal("33.6"), Decimal(11), 4, 8, 1, 1),
+        ("2023-02", 2, 0, Decimal("15.2"), None, 2, 2, 1, 0),
     ]
     assert all(check_results(results).values())
     page = render_answers(results)
-    assert "| 2023-01 | 6 | 33.3% | 23.10 | 3.00 | 4.28 | 50.0% | 2.333 | 1 |" in page
+    assert "| 2023-01 | 8 | 37.5% | 0.0 | 3.67 | 4.52 | 50.0% | 1 | 1 |" in page
     assert not any("January–" in line for line in page)  # A single year has nothing to be compared with.
 
 
@@ -84,21 +86,26 @@ def test_tables_that_disagree_or_skip_a_month_are_named(results):
 def test_years_are_compared_on_the_same_months_and_in_three_populations(tmp_path):
     env = Environment(tmp_path, "default", "local")
     cfg = env.config("2023-02-01", "2025-04-01")
-    metered, app = (lambda m: trip(f"{m}-10 10:00:00", 10.0)), (lambda m: trip(f"{m}-10 10:00:00", 9.0) | APP)
-    unknown = lambda m: trip(f"{m}-10 10:00:00", 8.0, passengers=0)  # noqa: E731
-    # In 2025 every month loses one counted trip and gains two others. 2023 has no January to compare.
-    rows = {m: [metered(m)] * 4 if m < "2025" else [metered(m)] * 3 + [app(m), unknown(m)] for m in cfg.months()}
+    metered, app = (lambda m: trip(f"{m}-10 10:00:00", 10.0)), (lambda m: trip(f"{m}-10 12:00:00", 9.0) | APP)
+    again, unknown = (lambda m: trip(f"{m}-10 12:00:00", 9.5)), (lambda m: trip(f"{m}-11 10:00:00", 8.0, passengers=0))
+    # In 2025 every month has two counted trips, an uncounted one and a Flex Fare ride with a second, counted
+    # record. 2023 has no January to compare.
+    rows = {
+        m: [metered(m)] * 4 if m < "2025" else [metered(m)] * 2 + [app(m), again(m), unknown(m)] for m in cfg.months()
+    }
     results = reproduce.run_queries([env.source(month, rows[month]) for month in rows], cfg)
     page = render_answers(results)
-    assert page[4:10] == [
+    assert page[4:11] == [
         "| January–March | 2024 | 2025 | 2024 to 2025 |",
         "| --- | ---: | ---: | ---: |",
-        "| All trips | 12 | 15 | **+25.0%** |",
-        "| Outside Flex Fare | 12 | 12 | **+0.0%** |",
-        "| With a passenger count | 12 | 9 | **−25.0%** |",
+        "| Records | 12 | 15 | **+25.0%** |",
+        "| Rides, each counted once | 12 | 12 | **+0.0%** |",
+        "| Rides outside Flex Fare | 12 | 9 | **−25.0%** |",
+        "| Records with a passenger count | 12 | 9 | **−25.0%** |",
         "| Passenger coverage | 100.00% | 60.00% | |",
     ]
-    assert "recorded trips rose 25.0%" in page[2] and "say that trips fell 25.0%" in page[2]
+    assert "records rose 25.0%. With each ride counted once, because 3 rides have two" in page[2]
+    assert "say that trips fell 25.0%" in page[2]
 
 
 # The published page and the fixed totals. These checks need no TLC file.
@@ -115,9 +122,10 @@ def test_fixed_totals_add_up_the_published_page_and_name_the_approved_files():
     entries = load_manifest(cfg.manifest)
     months = published_months()
     assert [row[0] for row in months] == cfg.months()
-    assert sum(int(row[1]) for row in months) == REFERENCE["trips"]
-    assert sum(Decimal(row[3]) for row in months) == REFERENCE["total_amount"]
-    assert sum(int(row[8]) for row in months) == REFERENCE["trips_from_other_files"]
+    for column, name in ((1, "trips"), (7, "trips_from_other_files"), (8, "trips_recorded_twice")):
+        assert sum(int(row[column]) for row in months) == REFERENCE[name]
+    millions = sum(Decimal(row[3]) for row in months)  # Each month is rounded to 0.1 million.
+    assert abs(millions * 1_000_000 - REFERENCE["total_amount"]) < 50_000 * len(months)
     assert sum(entry.rows for entry in entries) == REFERENCE["file_rows"]
     assert [entry.file_name for entry in entries] == cfg.expected_files()
     assert versions_digest((entry.file_name, entry.sha256) for entry in entries) == REFERENCE_VERSIONS
@@ -130,17 +138,25 @@ def test_years_of_the_page_add_up_its_months():
     [header] = [line for line in lines if line.startswith(f"| {months_from_january(last)} |")]
     years = [cell.strip() for cell in header.split("|")[2:-2]]
     assert years == ["2023", "2024", "2025", "2026"]
-    [total] = [line for line in lines if line.startswith("| All trips |")]
-    trips = dict.fromkeys(years, 0)
-    for month, count, *_ in months:
-        if month[5:] <= last[5:]:
-            trips[month[:4]] += int(count)
-    assert [cell.strip() for cell in total.split("|")[2:-2]] == [f"{trips[year]:,}" for year in years]
+    records, twice = dict.fromkeys(years, 0), dict.fromkeys(years, 0)
+    for row in months:
+        if row[0][5:] <= last[5:]:
+            records[row[0][:4]] += int(row[1])
+            twice[row[0][:4]] += int(row[8])
+    for name, totals in (
+        ("Records", records),
+        ("Rides, each counted once", {year: records[year] - twice[year] for year in years}),
+    ):
+        [line] = [line for line in lines if line.startswith(f"| {name} |")]
+        assert [cell.strip() for cell in line.split("|")[2:-2]] == [f"{totals[year]:,}" for year in years]
 
 
-def test_command_recomputes_the_page_from_the_cached_files():
-    """Every line of the page, from 2.9 GB of files, in about a minute."""
+def test_command_recomputes_the_page_and_the_fixed_totals_from_the_cached_files(capsys):
+    """Every line of the page, from 2.9 GB of files, in about two minutes."""
     names = [f["file_name"] for f in json.loads((ROOT / "config/manifest.json").read_text(encoding="utf-8"))["files"]]
     if not all((ROOT / "data" / name).exists() for name in names):
         pytest.skip("Run python -m analysis.reproduce to cache the TLC files")
-    reproduce.main([])
+    reproduce.main(["--references"])
+    printed = capsys.readouterr().out.splitlines()
+    assert [line for line in printed if line.startswith('"')] == [f'"{k}": {v!r}' for k, v in REFERENCE.items()]
+    assert f"versions: {REFERENCE_VERSIONS}" in printed

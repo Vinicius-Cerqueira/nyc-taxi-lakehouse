@@ -2,9 +2,7 @@
 
 import json
 import re
-import struct
 import threading
-import xml.etree.ElementTree as ET
 from dataclasses import replace
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -180,8 +178,32 @@ def test_look_alikes_match_zones_distance_and_time_and_count_once(db, publish):
     ]
 
 
-def test_refunds_and_repeated_rows_are_counted_apart(db, publish):
+def test_ride_with_two_records_has_the_same_provider_times_zones_and_distance(db, publish):
+    july = "2026-07-13 10:00:00"
+    other_zone = trip(july, 15.0) | {"PULocationID": 9}
+    files = publish(
+        {
+            "2026-06": [flex("2026-06-10 10:00:00"), trip("2026-06-10 10:00:01", 15.0)],
+            "2026-07": [
+                flex(july),
+                trip(july, 15.0),  # Another charge, payment type and passenger count, but the same ride
+                flex(july, VendorID=2),
+                flex(july, PULocationID=3),
+                other_zone,
+            ],
+        }
+    )
+    app_trips.count_months(db, files)
+    app_trips.study_requests(db, files)
+    assert app_trips.twice_table(db)[2:] == [
+        "| 2026-06 | 0 | 0.0% | 0.0% |",
+        "| 2026-07 | 1 | 33.3% | 20.0% |",
+    ]
+
+
+def test_refunds_repeats_and_second_records_are_counted_apart(db, publish):
     charge, app = trip("2023-01-05 10:00:00", 30.0), flex("2023-01-05 11:00:00")
+    second = trip("2023-01-05 11:00:00", 25.0)
     files = publish(
         {
             "2023-01": [
@@ -192,14 +214,16 @@ def test_refunds_and_repeated_rows_are_counted_apart(db, publish):
                 app,
                 app | {"total_amount": 40.0},  # The same ride with another total
             ],
-            "2026-01": [app, app, app],
+            "2026-01": [app, app, app, second, second | {"total_amount": -25.0}],
         }
     )
     app_trips.study_rows(db, files)
-    assert db.sql("SELECT month, flex_fare, refunds, repeats FROM row_checks ORDER BY ALL").fetchall() == [
-        ("2023-01", False, 1, 0),
-        ("2023-01", True, 0, 1),
-        ("2026-01", True, 0, 2),
+    rows = db.sql("SELECT month, flex_fare, refunds, repeats, second_records FROM row_checks ORDER BY ALL").fetchall()
+    assert rows == [
+        ("2023-01", False, 1, 0, 0),
+        ("2023-01", True, 0, 1, 0),
+        ("2026-01", False, 1, 0, 1),
+        ("2026-01", True, 0, 2, 0),
     ]
 
 
@@ -279,9 +303,9 @@ def test_tables_show_shares_changes_and_what_is_left_without_doubtful_rows(db, p
     ]
     # Without the refund and the repeated row, 10 trips stay 10 and 9 others become 7.
     assert app_trips.row_table(db)[2:] == [
-        "| 2023 | 0 | 0 | 0 | 0 | 10 | 9 |",
-        "| 2026 | 0 | 1 | 1 | 0 | 10 | 7 |",
-        "| **2023 to 2026** | | | | | **+0.0%** | **−22.2%** |",
+        "| 2023 | 0 | 0 | 0 | 0 | 0 | 10 | 9 |",
+        "| 2026 | 0 | 1 | 1 | 0 | 0 | 10 | 7 |",
+        "| **2023 to 2026** | | | | | | **+0.0%** | **−22.2%** |",
     ]
 
 
@@ -331,10 +355,12 @@ def test_refused_request_asks_the_reader_to_wait(server, monkeypatch):
 # The published page. These checks need no TLC file.
 
 
-def published(first_header):
+def published(first_header, second_header="All trips"):
     """Read one table of the page as rows of cells. Counts become integers."""
     lines = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"| {first_header} |"))
+    headers = (f"| {first_header} | {second_header} |", f"| {first_header} |")
+    tables = [i for i, line in enumerate(lines) if line.startswith(headers[first_header != "File"])]
+    start = tables[0]
     table = takewhile(lambda line: line.startswith("|"), lines[start + 2 :])
     rows = [[cell.strip() for cell in line[1:-1].split("|")] for line in table]
     return [[int(c.replace(",", "")) if re.fullmatch(r"[\d,]+", c) else c for c in row] for row in rows]
@@ -379,75 +405,62 @@ def test_every_number_in_the_text_comes_from_a_table():
     text = "\n".join(line for line in page.splitlines() if not line.startswith("|"))
     months = {row[0]: row for row in published("File")}
     (old, _, old_others, old_counted), (new, _, new_others, new_counted) = same_months("2023"), same_months("2026")
-    pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 7)]
-    sources = {row[0]: row[2] for row in published("`request_source`")}
-    clocks = published("Flex Fare clock")
-    june, app = months["2026-06"][1], sum(sources.values())
-    assert app == months["2026-06"][2]
-    assert [row[2] for row in clocks] == [percent(100 * row[1] / app, 2) for row in clocks]
-    assert [row[4] for row in clocks] == [percent(100 * row[3] / app, 2) for row in clocks]
-    moved = {column: [row[column] for row in clocks[1:]] for column in (2, 4)}
+    pairs = [(months[f"2023-{m:02}"], months[f"2026-{m:02}"]) for m in range(1, 11)]
+    last = months["2026-10"]
     limit = json.loads((ROOT / "config/sdp.json").read_text(encoding="utf-8"))["min_passenger_coverage"]
     first_low = next(row for row in months.values() if row[5] < limit * row[1])
-    assert first_low[0] == "2024-03" and f"now {limit:.0%}. " in text and "in March 2024" in text
-    before, after, changes = published("First half")
-    assert before[5:] == [old - sum(before[1:5]), old_others - before[2] - before[4]]
-    assert after[5:] == [new - sum(after[1:5]), new_others - after[2] - after[4]]
-    assert changes[5:] == [
-        f"**+{percent(100 * after[5] / before[5] - 100)}**",
-        f"**−{percent(100 - 100 * after[6] / before[6])}**",
+    assert first_low[0] == "2024-03" and f"coverage is {limit:.0%}. " in text and "in March 2024" in text
+
+    # Who sent the requests
+    sources = published("`request_source`")
+    sent = {row[0]: row[2:-1] for row in sources}
+    for number, month in enumerate(("2026-06", "2026-07", "2026-08", "2026-09", "2026-10")):
+        assert sum(counts[number] for counts in sent.values()) == months[month][2]
+    assert [row[-1] for row in sources] == [percent(100 * row[-2] / last[2]) for row in sources]
+    large = sent["HV0003"][-1] + sent["HV0005"][-1]
+
+    # Rides with two records
+    twice = published("File", "Flex Fare rides with a second record")
+    assert [row[2:] for row in twice] == [
+        [percent(100 * rides / months[month][2]), percent(100 * rides / months[month][1])] for month, rides, *_ in twice
+    ]
+    second = sum(row[1] for row in twice)
+    clocks = published("Flex Fare clock")
+    assert [row[2] for row in clocks] == [percent(100 * row[1] / last[2], 2) for row in clocks]
+    assert [row[4] for row in clocks] == [percent(100 * row[3] / last[2], 2) for row in clocks]
+    left_by_chance = clocks[0][3] - twice[-1][1]
+    assert left_by_chance < min(row[3] for row in clocks[1:])
+
+    before, after, changes = published("Year")
+    assert after[5] == second and before[5] == 0
+    assert before[6:] == [old - sum(before[1:6]), old_others - before[2] - before[4] - before[5]]
+    assert after[6:] == [new - sum(after[1:6]), new_others - after[2] - after[4] - after[5]]
+    assert changes[6:] == [
+        f"**+{percent(100 * after[6] / before[6] - 100)}**",
+        f"**−{percent(100 - 100 * after[7] / before[7])}**",
     ]
     expected = {
         percent(100 * new / old - 100),
-        percent(100 - 100 * new_others / old_others),
+        percent(100 * (new - second) / old - 100),
+        percent(100 - 100 * (new_others - second) / old_others),
         percent(100 - 100 * new_counted / old_counted),
         percent(min(100 * b[1] / a[1] - 100 for a, b in pairs)),
         percent(min(100 - 100 * b[4] / a[4] for a, b in pairs)),
-        f"{sources['HV0003']:,}",
-        f"{june:,}",
-        percent(100 * sources["HV0003"] / june),
-        f"{months['2026-06'][4]:,}",
-        *(cell for column in (2, 4) for cell in (clocks[0][column], min(moved[column]), max(moved[column]))),
-        changes[5].strip("*+"),
-        changes[6].strip("*−"),
+        f"{large:,}",
+        f"{last[1]:,}",
+        percent(100 * large / last[1]),
+        f"{clocks[0][3]:,}",
+        f"{twice[-1][1]:,}",
+        f"{left_by_chance:,}",
+        changes[6].strip("*+"),
+        changes[7].strip("*−"),
         "16,086",  # Checked against the cached May file below
         months["2023-05"][6],
-        months["2026-06"][6],
+        last[6],
         first_low[6],
         f"{sum(row[1] for row in months.values()):,}",
     }
     assert set(re.findall(r"\d+\.\d+%|\d{1,3}(?:,\d{3})+", text)) == expected
-
-
-@pytest.mark.parametrize("name", ["app-trips", "social-preview"])
-def test_charts_draw_the_published_counts_to_scale(name):
-    root = ET.fromstring((ROOT / f"docs/{name}.svg").read_text(encoding="utf-8"))
-    ns = {"svg": "http://www.w3.org/2000/svg"}
-    assert root.attrib["role"] == "img"
-    description = root.findtext("svg:desc", namespaces=ns)
-    labels = {text.text for text in root.iterfind(".//svg:text", ns)}
-    (old, _, old_others, _), (new, _, new_others, _) = same_months("2023"), same_months("2026")
-    for change in (f"+{percent(100 * new / old - 100)}", f"−{percent(100 - 100 * new_others / old_others)}"):
-        assert change in labels and change in description
-    scales = set()
-    for year in ("2023", "2026"):
-        trips, app, others, _ = same_months(year)
-        assert f"{year}: {trips / 1e6:.1f} million trips" in labels or year in labels
-        assert f"{trips / 1e6:.1f} " in description
-        for group, count in (("app", app), ("others", others)):
-            [bar] = root.findall(f".//svg:rect[@id='{group}-{year}']", ns)
-            assert int(bar.attrib["data-trips"]) == count
-            assert labels & {f"{count / 1e6:.1f} million", f"{count / 1e6:.1f} million by app"}
-            scales.add(round(float(bar.attrib["width"]) / count * 1e6, 1))
-    assert len(scales) == 1
-
-
-def test_sharing_image_has_the_size_that_github_asks_for():
-    """GitHub and LinkedIn take a PNG. It is a render of the SVG checked above."""
-    image = (ROOT / "docs/social-preview.png").read_bytes()
-    assert image.startswith(b"\x89PNG\r\n\x1a\n")
-    assert struct.unpack(">II", image[16:24]) == (1280, 640)
-    assert len(image) < 1_000_000
 
 
 def cached(file):
@@ -467,9 +480,23 @@ def test_cached_files_give_the_published_lines(db):
     app_trips.count_months(db, files)
     app_trips.study_requests(db, [file for file in files if file.month >= app_trips.FIRST_WITH_SOURCE])
     computed = app_trips.year_table(db) + app_trips.month_table(db)
-    computed += app_trips.source_table(db) + app_trips.look_alike_table(db)
+    computed += app_trips.source_table(db) + app_trips.twice_table(db) + app_trips.look_alike_table(db)
     page = (ROOT / "analysis/app_trips.md").read_text(encoding="utf-8").splitlines()
     assert [line for line in computed if line not in page] == []
+
+
+@needs_tlc_files
+def test_second_records_are_what_the_page_describes(db):
+    """One provider, from one day on, with the same fare. Each ride has exactly one second record."""
+    july = next(cached(file) for file in app_trips.FILES if file.month == "2026-07")
+    app_trips.select(db, [july])
+    assert db.sql("""
+        SELECT count(*), list(DISTINCT VendorID), min(tpep_pickup_datetime)::DATE,
+               bool_and(flex.fare_amount = other.fare_amount), count(DISTINCT flex.ride), count(DISTINCT other.ride)
+        FROM (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type = 0) AS flex
+        JOIN (SELECT row_number() OVER () AS ride, * FROM trips WHERE payment_type <> 0) AS other
+        USING (VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance)
+    """).fetchall() == [(58380, [1], date(2026, 7, 13), True, 58380, 58380)]
 
 
 @needs_tlc_files

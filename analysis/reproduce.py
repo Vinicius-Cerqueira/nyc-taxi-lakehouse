@@ -52,18 +52,39 @@ def rebuild_gold(db: duckdb.DuckDBPyConnection, files: list[Path], cfg: Config) 
         CREATE OR REPLACE TEMP VIEW trips AS
         SELECT * FROM source_files WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
     """)
+    ride = "VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID, trip_distance"
+    db.execute("CREATE OR REPLACE TEMP TABLE recorded_twice (pickup_month VARCHAR, records BIGINT)")
+    for path in files:  # A provider sends both records in one file. Reading one at a time needs little memory.
+        db.execute(
+            f"""
+            INSERT INTO recorded_twice
+            SELECT strftime(tpep_pickup_datetime, '%Y-%m'), count(*)
+            FROM (SELECT {ride} FROM read_parquet($1) WHERE payment_type IS DISTINCT FROM 0)
+            SEMI JOIN (SELECT {ride} FROM read_parquet($1) WHERE payment_type = 0) USING ({ride})
+            WHERE tpep_pickup_datetime >= TIMESTAMP '{cfg.start}'
+            GROUP BY 1
+            """,
+            [str(path)],
+        )
     db.execute("""
         CREATE OR REPLACE TEMP TABLE monthly_trips AS
-        SELECT strftime(tpep_pickup_datetime, '%Y-%m')                        AS pickup_month,
-               if(payment_type IS NOT DISTINCT FROM 0, 'flex_fare', 'other')  AS fare_type,
-               count(*)                                                       AS trips,
-               sum(CAST(total_amount AS DECIMAL(38,6)))                       AS total_amount,
-               count(*) FILTER (passenger_count > 0)                          AS trips_with_passenger_count,
-               coalesce(sum(passenger_count) FILTER (passenger_count > 0), 0)::BIGINT AS passengers,
-               count(*) FILTER (regexp_extract(filename, '(\\d{4}-\\d{2})\\.parquet$', 1)
-                                <> strftime(tpep_pickup_datetime, '%Y-%m'))   AS trips_from_other_files
-        FROM trips
-        GROUP BY 1, 2
+        WITH monthly AS (
+            SELECT strftime(tpep_pickup_datetime, '%Y-%m')                        AS pickup_month,
+                   if(payment_type IS NOT DISTINCT FROM 0, 'flex_fare', 'other')  AS fare_type,
+                   count(*)                                                       AS trips,
+                   sum(CAST(total_amount AS DECIMAL(38,6)))                       AS total_amount,
+                   count(*) FILTER (passenger_count > 0)                          AS trips_with_passenger_count,
+                   coalesce(sum(passenger_count) FILTER (passenger_count > 0), 0)::BIGINT AS passengers,
+                   count(*) FILTER (regexp_extract(filename, '(\\d{4}-\\d{2})\\.parquet$', 1)
+                                    <> strftime(tpep_pickup_datetime, '%Y-%m'))   AS trips_from_other_files
+            FROM trips
+            GROUP BY 1, 2
+        )
+        SELECT monthly.*,
+               if(fare_type = 'other', coalesce((SELECT sum(records) FROM recorded_twice r
+                                                 WHERE r.pickup_month = monthly.pickup_month), 0), 0)::BIGINT
+                   AS trips_recorded_twice
+        FROM monthly
     """)
 
 
@@ -93,6 +114,7 @@ def references(results: dict, entries: list[ManifestEntry]) -> list[str]:
         ("trips_with_passenger_count", "with_passenger_count"),
         ("passengers", "passengers"),
         ("trips_from_other_files", "from_other_files"),
+        ("trips_recorded_twice", "recorded_twice"),
     ):
         totals[name] = sum(row[column] for row in months)
     return [f'"{name}": {value!r}' for name, value in totals.items()]
