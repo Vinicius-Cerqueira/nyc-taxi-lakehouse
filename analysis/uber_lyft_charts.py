@@ -107,7 +107,8 @@ def places_picture(months: list[dict[str, list[dict]]]) -> str:
         body += heading(place, shares, top + 18)
         body += panel(place, shares, months, bottom)
         if not number:
-            body.append(text(FIRST + (MONTH + 3 * WEEK) / 2, bottom - 0.2 * PIXELS_PER_SHARE + 20, "1 in 5", anchor="middle"))
+            middle = FIRST + (MONTH * (len(months) - 1) + 3 * WEEK) / 2
+            body.append(text(middle, bottom - 0.2 * PIXELS_PER_SHARE + 20, "1 in 5", anchor="middle"))
         for service, each in shares.items():
             for tables, weeks in zip(months, each, strict=True):
                 spelled = ", ".join(f"{round_half_up(repr(share * 100), 0)}%" for share in weeks)
