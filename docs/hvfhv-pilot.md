@@ -51,13 +51,18 @@ The times of the city, and who was sooner in its two parts, when another rule de
 
 | Which trips count | Trips | City, median of Uber and Lyft | City, P90 of Uber and Lyft | Central Manhattan, median | Central Manhattan, P90 | Everywhere else, median | Everywhere else, P90 | First three places |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Every usable interval | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | Uber, 9 s | Lyft, 119 s | the same |
-| No request on a full five minutes | 22,269,858 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 50 s | Uber, 49 s | Uber, 8 s | Lyft, 118 s | the same |
+| Every usable interval | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | too close, 9 s | Lyft, 119 s | the same |
+| No request on a full five minutes | 22,269,858 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 50 s | Uber, 49 s | too close, 8 s | Lyft, 118 s | the same |
 | No driver there before the request | 22,302,060 | 4:30 and 4:54 | 10:36 and 9:30 | Uber, 51 s | Uber, 50 s | Uber, 10 s | Lyft, 115 s | the same |
 | Neither of them | 22,213,208 | 4:30 and 4:54 | 10:36 and 9:30 | Uber, 51 s | Uber, 50 s | Uber, 10 s | Lyft, 115 s | the same |
-| Negative intervals stay in the order | 22,711,570 | 4:27 and 4:51 | 10:36 and 9:27 | Uber, 50 s | Uber, 49 s | Uber, 9 s | Lyft, 118 s | the same |
+| Negative intervals stay in the order | 22,711,570 | 4:27 and 4:51 | 10:36 and 9:27 | Uber, 50 s | Uber, 49 s | too close, 9 s | Lyft, 118 s | the same |
 | No shared, wheelchair or MTA request | 22,292,324 | 4:29 and 4:53 | 10:35 and 9:28 | Uber, 51 s | Uber, 51 s | Uber, 10 s | Lyft, 116 s | the same |
-| Hours and days of the request | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | Uber, 9 s | Lyft, 119 s | the same |
+| No pickup at JFK or LaGuardia | 21,599,873 | 4:26 and 4:52 | 10:21 and 9:18 | Uber, 51 s | Uber, 49 s | Uber, 12 s | Lyft, 112 s | others |
+| Hours and days of the request | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | too close, 9 s | Lyft, 119 s | the same |
+
+The rule without JFK and LaGuardia is about places, and not about intervals. Lyft's slow pickups stay shorter without them. The first three places are others, because these two were the first.
+
+Outside central Manhattan, the gap at the median stays around [the limit of 10 seconds](#rules-fixed-before-september-was-read), between 8 and 12. So it depends on the rule whether the table names Uber there.
 
 ### Two engines
 
@@ -132,7 +137,7 @@ September has the same signs:
 The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d5c15ff) before any interval of September was read. Only its number of records and its first and last pickup times were known, from the footer of the file.
 
 - **The method does not change.** The interval, the hours, the weeks, the minimums and the parts of the city are the ones above. The line of central Manhattan came after a first look at October. For September it was fixed in advance.
-- **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps.
+- **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps. It is a choice for reading the results, and not a measured error.
 - **A place is the same when it is slow again.** One in five trips of each service has to take more than ten minutes in each of the four weeks.
 - **Thirteen answers are compared:** the six of the first table of the study, two with the same mix on both sides, the most common order in all four weeks, the three places, and the first one of the list.
 - **If LaGuardia is not slow again, the study stops recommending it first.** If one of the first six answers changes, the study says so at the top.

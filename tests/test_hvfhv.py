@@ -33,6 +33,8 @@ ODD = [
     ride(AT, 120, zone=None),
     ride("2026-10-02 23:59:59", 601),
     ride("2026-10-03 00:00:00", 600),
+    ride("2026-10-06 00:00:00", 300),
+    ride("2026-10-06 00:00:00", 301),
     ride("2026-10-31 23:59:59", 700, "HV0005"),
     ride("2026-09-30 23:59:59", 60),
     ride("2026-11-01 00:00:00", 60),
@@ -92,7 +94,7 @@ def test_comparison_names_what_is_different(both):
     level = ("service", "zone_id")
     expected, found = compare_uber_lyft.at_level(db, trips.where("seconds IS NULL OR seconds <> 601"), level)
     [reason] = compare_uber_lyft.differences(expected, found, level)
-    assert reason.startswith("Uber, 236: records 5 instead of 6")
+    assert reason.startswith("Uber, 236: records 7 instead of 8")
 
 
 def test_limit_for_percentiles_is_a_thousandth_of_a_second():
