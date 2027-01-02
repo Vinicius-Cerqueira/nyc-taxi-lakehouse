@@ -13,6 +13,13 @@ from statistics import median
 
 from sdp.gaps import ESTIMATES, KnownGap
 
+# Who teaches the filter on the passenger count, on the New York taxi files
+TAUGHT_BY = (
+    "[Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/"
+    "get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/"
+    "data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the "
+    "New York taxi files. They taught it before Flex Fare grew."
+)
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
 INDICATOR_LIMIT = Decimal("1.5")  # Points between a month's difference from TLC's report and the usual one
 
@@ -376,7 +383,7 @@ def render_answers(results: dict, gaps: Sequence[KnownGap] = ()) -> list[str]:
             f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, trip records "
             f"{records}. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The "
             f"estimated rides {rides}, and outside Flex Fare they {others}. Keep only the rows with a passenger count "
-            f"above zero, as a routine cleaning step would, and the same files say that trips {counted}.",
+            f"above zero, as a cleaning step would, and the same files say that trips {counted}. {TAUGHT_BY}",
             "",
             *year_table(years, period),
             "",
