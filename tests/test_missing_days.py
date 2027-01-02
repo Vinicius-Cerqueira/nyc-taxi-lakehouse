@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -529,6 +530,29 @@ def test_clue_was_in_the_flex_fare_study():
     page = missing_days.PAGE.read_text(encoding="utf-8")
     assert missing_days.clue_table(trips, LAST_MONTH)[2] in page.splitlines()
     assert missing_days.clue_line(trips, LAST_MONTH, DECLARED) in page
+
+
+# The picture
+
+
+def test_picture_draws_the_published_days_to_one_scale():
+    svg = {"svg": "http://www.w3.org/2000/svg"}
+    text = (ROOT / "docs/missing-days.svg").read_text(encoding="utf-8")
+    assert text == missing_days.picture(DAYS)
+    root, levels, scales = ET.fromstring(text), {row["day"]: row for row in DAYS}, set()
+    for name, first in (("2023", date(2023, 9, 17)), ("2026", date(2026, 2, 17))):
+        for line, column in (("yellow", "street_level"), ("green", "green_level")):
+            [drawn] = root.findall(f".//svg:path[@id='{line}-{name}']", svg)
+            values = [levels[str(first + timedelta(days=n))][column] for n in range(13)]
+            assert drawn.attrib["data-values"] == " ".join(map(str, values))
+            heights = [float(point.split()[1]) for point in drawn.attrib["d"][1:].split(" L")]
+            zero = float(root.find(".//svg:path[@id='zero']", svg).attrib["d"].split()[1])
+            scales |= {round((zero - y) / float(value)) for y, value in zip(heights, values, strict=True) if value > 0.5}
+    assert len(scales) == 1
+    description = root.findtext("svg:desc", namespaces=svg)
+    for value in ("September 23, 2023", "0%", "93%", "February 23, 2026", "11%", "10%"):
+        assert value in description
+    assert "(../docs/missing-days.svg)" in missing_days.PAGE.read_text(encoding="utf-8")
 
 
 # The real files
