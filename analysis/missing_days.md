@@ -87,6 +87,8 @@ Each check asks whether the tables are equal to the file: its bytes, schema, row
 | The other service of the same providers, by day | Which provider falls alone, and on which day | A few hours, a small provider, Flex Fare, or a day on which both services are lost |
 | TLC's trips per day, by month | A month that moves away from the report, whatever the provider | The day, a loss that is small for a month, or one that the report has too |
 
+The [report job](run_analysis.py) now makes the second comparison every time. It warns when a month differs from TLC's report by more than one and a half points from the usual difference of the three months before.
+
 ## A rule for the days
 
 **A provider with a usual level of at least 1,000 trips a day falls under 40% of it, while the other service stays at 75% or more of its own.** It takes yellow taxis against green ones and green against yellow, always outside Flex Fare. In 1,400 days it finds September 21 to 24, 2023, for yellow providers 1 and 2, and nothing else.

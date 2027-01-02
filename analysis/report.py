@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import re
-from calendar import month_name
+from calendar import month_name, monthrange
+from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
+from statistics import median
+
+from sdp.gaps import ESTIMATES, KnownGap
 
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
+INDICATOR_LIMIT = Decimal("1.5")  # Points between a month's difference from TLC's report and the usual one
 
 
 def load_queries(path: str | Path) -> dict[str, str]:
@@ -136,6 +141,50 @@ def coverage_note(months: list[dict], limit: float) -> list[str]:
         f"- **Low passenger coverage**: {len(low)} of {len(months)} months are below {limit:.0%}, from "
         f"{name(low[0])} on. The lowest is {name(worst)}. Passengers per trip describe only the covered trips."
     ]
+
+
+def gap_note(gaps: Sequence[KnownGap], months: list[dict]) -> list[str]:
+    """Name the declared gaps of the published months. No check can see them, because each one believes the file."""
+    published = {row["pickup_month"] for row in months}
+    return [
+        f"- **Days that the files miss**: TLC's files lack trips from {spoken_day(gap.first.date())} at {gap.first:%H:%M} "
+        f"to {spoken_day(gap.last.date())} at {gap.last:%H:%M}. About {about(gap.missing_records[1])} records of providers "
+        f"{' and '.join(map(str, gap.vendor_ids))} are missing, by estimate ([study]({Path(gap.evidence).name}))."
+        for gap in gaps
+        if gap.service == "yellow" and published & {f"{day:%Y-%m}" for day in gap.days()}
+    ]
+
+
+def indicator_note(months: list[dict], indicators: dict[tuple[str, str], float], service: str) -> list[str]:
+    """Warn when a month leaves TLC's trips per day by more than the three months before it did. The limit is 1.5
+    points, because 2 would miss the loss of the green files in May 2026."""
+    differences, without = [], []
+    for row in months:
+        name = row["pickup_month"]
+        if official := indicators.get((service, name)):
+            per_day = Decimal(row["trips"]) / monthrange(int(name[:4]), int(name[5:]))[1]
+            differences.append((name, round_half_up((per_day / Decimal(official) - 1) * 100) + 0))
+        else:
+            without.append(name)
+    away = []
+    for number in range(3, len(differences)):
+        name, here = differences[number]
+        usual = median(value for _, value in differences[number - 3 : number])
+        if abs(here - usual) > INDICATOR_LIMIT:
+            shown, before = (f"{value:+.1f}%".replace("-", "−") for value in (here, usual))
+            away.append(f"{name} ({shown} against {before})")
+    notes = []
+    if away:
+        notes.append(
+            f"- **Away from TLC's monthly report**: the records per day are more than {INDICATOR_LIMIT} points from the "
+            f"usual difference of the three months before in {', '.join(away)}. The files may be short or repeat records."
+        )
+    if without:
+        notes.append(
+            f"- **No indicator**: TLC's trips per day are not copied for {', '.join(without)}, so nothing outside the files "
+            "counts these months."
+        )
+    return notes
 
 
 def average_charges(row: dict) -> dict[str, Decimal | None]:
@@ -276,7 +325,41 @@ def month_table(rows: list[dict]) -> list[str]:
     )
 
 
-def render_answers(results: dict) -> list[str]:
+def gap_lines(first: dict, last: dict, last_month: str, gaps: Sequence[KnownGap]) -> list[str]:
+    """Say which compared period the files cut short, and show the changes with an estimate in the gap."""
+    numbers = range(1, int(last_month[5:]) + 1)
+    inside = [
+        [gap for gap in gaps if gap.service == "yellow" and any(f"{day:%Y-%m}" in period for day in gap.days())]
+        for period in ({f"{row['year']}-{number:02}" for number in numbers} for row in (first, last))
+    ]
+    if not any(inside):
+        return []
+    before, after = (
+        {name: tuple(map(sum, zip((0, 0, 0), *(getattr(gap, name) for gap in found), strict=False))) for name in ESTIMATES}
+        for found in inside
+    )
+    found = [gap for period in inside for gap in period]
+    short = " and ".join(dict.fromkeys(f"{month_name[day.month]} {day.year}" for gap in found for day in gap.days()))
+    rows = []
+    for title, column, name in (
+        ("Trip records", "trips", "missing_records"),
+        ("Estimated rides", "rides", "missing_rides"),
+        ("Records with a passenger count above zero", "with_passenger_count", "missing_with_passengers"),
+    ):
+        filled, limits = filled_changes(first[column], last[column], before[name], after[name])
+        rows.append((title, change(first[column], last[column]), f"**{filled}**", limits))
+    header = f"{months_from_january(last_month)}, {first['year']} to {last['year']}"
+    total = sum(gap.missing_records[1] for gap in found)
+    return [
+        f"**The files of {short} are short.** About {about(total)} records are missing. With an estimate in their place, "
+        f"the changes above are these ([how it is estimated]({Path(found[0].evidence).name})):",
+        "",
+        *markdown([header, "Published", "Gap filled", "Lowest and highest"], rows),
+        "",
+    ]
+
+
+def render_answers(results: dict, gaps: Sequence[KnownGap] = ()) -> list[str]:
     """Write the answers, whatever engine computed them."""
     years, months = results["same_months"], results["months"]
     md = []
@@ -302,6 +385,7 @@ def render_answers(results: dict) -> list[str]:
             "",
             *passenger_table(years, results["recount"], last_month),
             "",
+            *gap_lines(first, last, last_month, gaps),
             "## What changed in the last year?",
             "",
             *last_year(years, period),
@@ -319,10 +403,10 @@ def render_answers(results: dict) -> list[str]:
     ]
 
 
-def render(results: dict, checks: dict[str, bool]) -> list[str]:
+def render(results: dict, checks: dict[str, bool], gaps: Sequence[KnownGap] = ()) -> list[str]:
     """Build the answers and their checks. The job supplies the header."""
     return [
-        *render_answers(results),
+        *render_answers(results, gaps),
         "## Checks",
         "",
         *(f"- [{'OK' if ok else 'MISMATCH'}] {name}" for name, ok in checks.items()),

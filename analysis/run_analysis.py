@@ -6,8 +6,18 @@ from datetime import UTC, datetime
 
 from pyspark.sql import SparkSession
 
-from analysis.report import charge_note, check_results, coverage_note, load_queries, render, twice_note
+from analysis.report import (
+    charge_note,
+    check_results,
+    coverage_note,
+    gap_note,
+    indicator_note,
+    load_queries,
+    render,
+    twice_note,
+)
 from sdp.config import PublicationBlocked, add_options, approved_files, config_from, load_manifest
+from sdp.gaps import load_indicators, load_known_gaps
 from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
 from sdp.propose import unlisted_month
@@ -76,6 +86,7 @@ def main(argv=None) -> None:
     retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
     months = cfg.months()
     new_month = unlisted_month(cfg.end, manifest)
+    gaps = load_known_gaps(cfg.known_gaps)
     md = [
         f"# New York yellow taxis, {months[0]} to {months[-1]}",
         "",
@@ -85,13 +96,15 @@ def main(argv=None) -> None:
         *([f"- **Not the reviewed manifest**: this run read `{args.manifest}`."] if args.manifest else []),
         *([f"- **New file**: TLC has published {new_month}, and the manifest does not list it."] if new_month else []),
         *source_notes(pending, retained),
+        *gap_note(gaps, results["months"]),
+        *indicator_note(results["months"], load_indicators(cfg.indicators), "yellow"),
         *coverage_note(results["months"], cfg.min_passenger_coverage),
         *charge_note(results["months"], cfg.max_charge_change),
         *twice_note(results["months"], cfg.max_recorded_twice),
         f"- **Code**: SHA-256 `{identity['sha256']}` ({identity['files']} files), Spark {spark.version}.",
         f"- **Run**: {args.run_id or 'no identifier'}, generated at {utc(datetime.now(UTC))}.",
         "",
-    ] + render(results, checks)
+    ] + render(results, checks, gaps)
 
     print("----- begin answers.md -----")
     print("\n".join(md))

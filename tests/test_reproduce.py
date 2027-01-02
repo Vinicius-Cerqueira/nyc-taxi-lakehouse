@@ -149,7 +149,7 @@ def test_years_of_the_page_add_up_its_months():
         for row in months:
             if row[0][5:] <= last[5:]:
                 totals[row[0][:4]] += int(row[column])
-        [line] = [line for line in lines if line.startswith(f"| {name} |")]
+        line = next(line for line in lines if line.startswith(f"| {name} |"))  # The first table with that row
         assert [cell.strip() for cell in line.split("|")[2:-2]] == [f"{totals[year]:,}" for year in years]
 
 

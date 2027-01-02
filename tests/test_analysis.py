@@ -13,6 +13,7 @@ import pytest
 from analysis import report
 from analysis.run_analysis import run_queries, utc
 from sdp.config import Config, load_config
+from sdp.gaps import KnownGap
 from validation.reference import MONTHLY_CONTRACT
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -251,3 +252,73 @@ def test_report_times_are_converted_to_utc(monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def known_gap(first: str, last: str, service: str = "yellow", with_passengers=(5, 10, 20)) -> KnownGap:
+    return KnownGap(
+        service,
+        "other",
+        (1, 2),
+        datetime.fromisoformat(first),
+        datetime.fromisoformat(last),
+        (10, 20, 30),
+        (10, 20, 30),
+        with_passengers,
+        "analysis/missing_days.md",
+        date(2027, 1, 2),
+    )
+
+
+def test_a_gap_in_a_compared_period_follows_the_first_answer():
+    years = [
+        {"year": "2023", "trips": 80, "rides": 80, "flex_rides": 10, "other_rides": 70, "with_passenger_count": 70},
+        {"year": "2026", "trips": 95, "rides": 95, "flex_rides": 50, "other_rides": 45, "with_passenger_count": 45},
+    ]
+    months = [month(f"2026-0{number}", 9, 9) for number in (1, 2, 3)]
+    results = {"same_months": years, "months": months, "recount": []}
+    plain = report.render_answers(results)
+    page = report.render_answers(results, [known_gap("2023-02-27 13:00", "2023-02-28 23:59")])
+    [start] = [number for number, line in enumerate(page) if line.startswith("**The files of")]
+    assert "**The files of February 2023 are short.** About 20 records are missing." in page[start]
+    assert page[:start] + page[start + 8 :] == plain
+    # 95 against 80 as published. Against 80 + 20 with the middle estimate, and 80 + 30 and 80 + 10 around it.
+    assert page[start + 2 : start + 7] == [
+        "| January–March, 2023 to 2026 | Published | Gap filled | Lowest and highest |",
+        "| --- | ---: | ---: | ---: |",
+        "| Trip records | +18.8% | **−5.0%** | −13.6% to +5.6% |",
+        "| Estimated rides | +18.8% | **−5.0%** | −13.6% to +5.6% |",
+        "| Records with a passenger count above zero | −35.7% | **−43.8%** | −50.0% to −40.0% |",
+    ]
+    assert start < page.index("## What changed in the last year?")
+    assert start > next(n for n, line in enumerate(page) if line.startswith("| Passenger count,"))
+    # Outside January to March, in a year that is not compared, or of green taxis.
+    for first, service in (("2023-04-01", "yellow"), ("2024-02-01", "yellow"), ("2023-02-01", "green")):
+        assert report.render_answers(results, [known_gap(f"{first} 00:00", f"{first} 23:59", service)]) == plain
+
+
+def test_the_head_of_the_report_names_the_gaps_of_the_published_months():
+    months = [month("2023-08", 9, 9), month("2023-09", 9, 9)]
+    gaps = [
+        known_gap("2023-09-21 13:07", "2023-09-24 23:59"),
+        known_gap("2023-10-01 00:00", "2023-10-01 23:59"),  # Not published
+        known_gap("2023-08-01 00:00", "2023-08-01 23:59", "green"),
+    ]
+    [note] = report.gap_note(gaps, months)
+    assert "from September 21, 2023 at 13:07 to September 24, 2023 at 23:59" in note
+    assert "About 20 records of providers 1 and 2" in note
+    assert report.gap_note(gaps, months[:1]) == []
+
+
+def test_a_month_that_leaves_the_official_trips_per_day_is_named():
+    """April has 30 days. Its 29,520 records are 984 a day, against 1,000, 1.6 points under the three months before."""
+    per_day = {"2023-01": 100, "2023-02": 100, "2023-03": 100, "2023-04": Decimal("98.4"), "2023-05": Decimal("101.5")}
+    days = {"2023-01": 31, "2023-02": 28, "2023-03": 31, "2023-04": 30, "2023-05": 31}
+    months = [month(name, int(count * days[name] * 10), 0) for name, count in per_day.items()]
+    official = {("yellow", name): 1000.0 for name in per_day} | {("green", "2023-05"): 1.0}
+    [note] = report.indicator_note(months, official, "yellow")
+    assert "more than 1.5 points" in note and "2023-04 (−1.6% against +0.0%)" in note
+    assert "2023-05" not in note  # 1.5 points are within the limit.
+    del official["yellow", "2023-05"]
+    assert report.indicator_note(months[:3], official, "yellow") == []
+    _, missing = report.indicator_note(months, official, "yellow")
+    assert "2023-05" in missing and "2023-04" not in missing
