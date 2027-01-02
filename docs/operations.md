@@ -52,8 +52,9 @@ TLC publishes each file [about two months later](https://www.nyc.gov/site/tlc/ab
 
 1. `python -m sdp.propose 2026-11` downloads the file, compares it with the [schema contract](architecture.md#schemas-that-changed) and adds its hash, size, rows and ETag to the [manifest](../config/manifest.json) as `pending`.
 2. Review the content, and not only the line. Run the [checks of the study](../analysis/app_trips.md) on the new month. The files of July to October 2026 had the right schema and [probable duplicates](../analysis/app_trips.md#is-any-ride-counted-twice). Then change `pending` to `approved`, and move the end of the window in [sdp.json](../config/sdp.json) one month forward.
-3. Deploy and run the job. Only the new file is downloaded and loaded.
-4. Compute the new fixed totals with `python -m analysis.reproduce --references` and copy them to [reference.py](../validation/reference.py).
+3. Copy TLC's trips per day of that month, for both services, from its [monthly report](https://www.nyc.gov/assets/tlc/downloads/csv/data_reports_monthly.csv) to [tlc_indicators.csv](../config/tlc_indicators.csv). Without them, the report of the job says that nothing outside the files counts the month.
+4. Deploy and run the job. Only the new file is downloaded and loaded.
+5. Compute the new fixed totals with `python -m analysis.reproduce --references` and copy them to [reference.py](../validation/reference.py).
 
 **If the schema changed,** step 1 stops and names the column. Decide what it means, add a contract to [contracts.py](../src/sdp/contracts.py) and the column to [bronze.py](../src/sdp/bronze.py), and describe the delivered file in the [test fixtures](../tests/conftest.py). Silver and Gold then have a new definition, and their next refresh is a full one.
 
@@ -99,7 +100,9 @@ The message looks like this: `yellow provider 1 on 2023-09-22: 0% of its usual t
 2. **Compare with a count that does not come from the files.** TLC's [monthly report](https://www.nyc.gov/assets/tlc/downloads/csv/data_reports_monthly.csv) has the trips per day of each service. Divide the records of the month by its days, and see whether the two are further apart than in the months around it.
 3. **Declare it or refuse the file.** If the trips are missing, add the gap to [known_gaps.json](../config/known_gaps.json), with its hours, its providers, an estimate of what is missing and the page that shows it. After a review and a deployment, the next run publishes the month and counts the day in `days_with_gap`. To wait for another file, undo the change that approved this one, as in [going back](#correct-a-file-and-go-back), and run both jobs.
 
-Do not declare a day only to make the run pass. Consumers read the list as what is known to be missing.
+**If no trip is missing, neither one is right.** A provider can close, start with many taxis at once, or pass its taxis to another one. The rule names a week of such days, and names it again in every later run. Then [the rule](../src/sdp/completeness.py) needs an exception with its evidence, reviewed like any other change. Until then readers keep the last comparison.
+
+Never declare a gap only to make the run pass. Consumers read the list as what is known to be missing.
 
 ## Correct a file and go back
 
