@@ -1,0 +1,61 @@
+# Green taxis with the declared gap: quiet days, and the month that says so
+
+Job green_workflow, 2027-01-02 09:59:46Z to 2027-01-02 10:06:06Z, 381 s, SUCCESS
+Parameters: none
+    verify_green_files     SUCCESS        35 s
+    refresh_green_tables   SUCCESS        72 s
+    publish_comparison     SUCCESS        273 s
+
+## verify_green_files
+
+code identity: sha256=9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50 files=42
+10:00:07 spark.version=4.2.0
+10:00:17 Approved versions that changed: 0 of 47
+47 files with the approved SHA-256 and 2,544,426 rows. The last one: green_tripdata_2026-10.parquet sha256=7378ff5fb5ecb6d53dd6ab05edce6c78f8101513b7542b032170f05a294eb772 rows=49544
+
+## refresh_green_tables, from the pipeline event log
+
+<update 1> | 10:00:22Z to 10:01:20Z, 58 s | COMPLETED
+    batch_validation         COMPLETED               47 rows    6 s  COMPLETE_RECOMPUTE
+    bronze_from_green_2022_12 COMPLETED           no new file    4 s
+    bronze_from_green_2023_02 COMPLETED           no new file    5 s
+    bronze_from_green_2025_01 COMPLETED           no new file    3 s
+    bronze_from_green_2026_06 COMPLETED           no new file    4 s
+    daily_volume             COMPLETED            3,430 rows    4 s  COMPLETE_RECOMPUTE
+    silver_trips             COMPLETED        2,471,962 rows    1 s  NO_OP
+
+## publish_comparison
+
+code identity: sha256=9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50 files=42
+[OK] the services have months in common: reference [] | observed []
+[OK] yellow: every file of the common months is approved: reference [] | observed []
+[OK] yellow: every approved version passed its validation: reference [] | observed []
+[OK] green: every file of the common months is approved: reference [] | observed []
+[OK] green: every approved version passed its validation: reference [] | observed []
+[OK] Spark and DuckDB count the same records in every file: reference [] | observed []
+[OK] every service has records in every month: reference [] | observed []
+[OK] yellow: the daily volumes add up to the records of every month: reference [] | observed []
+[OK] green: the daily volumes add up to the records of every month: reference [] | observed []
+--- quiet_days
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 1, 'level': 0.3291204362663557, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 2, 'level': 0.303177306051829, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 1, 'level': 0.0007495970915632847, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 1, 'level': 0.0007335262235624924, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 1, 'level': 0.005292492154934195, 'control': 0.886002886002886}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 2, 'level': 0.0001624893366372832, 'control': 0.886002886002886}
+[OK] every day on which a provider went quiet is a declared gap: reference [] | observed []
+[OK] this run is the newest publication: reference True | observed True
+criteria: 11; mismatches: 0; inconclusive: 0
+result saved to /Volumes/workspace/dev_<user>_nyc_green_taxi/results/service_months_<run>.json
+
+## The tables after the run, read in a SQL warehouse
+
+== service_months, September 2023: service, month, records, days_with_gap
+green | 2023-09 | 65439 | 0
+yellow | 2023-09 | 2846741 | 4
+== Versions of service_months: version, time (UTC), operation, rows written
+0 | 19:30:02 | CREATE OR REPLACE TABLE AS SELECT | 92
+1 | 20:08:26 | CREATE OR REPLACE TABLE AS SELECT | 92
+2 | 10:06:00 | CREATE OR REPLACE TABLE AS SELECT | 92

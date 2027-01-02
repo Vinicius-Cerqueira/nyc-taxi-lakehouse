@@ -95,7 +95,7 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 - **Uber and Lyft are a study of two months.** No table of the lakehouse has them, and the files have no request that got no car.
 - **A short file can still pass unseen.** [The rule for missing days](analysis/missing_days.md#what-stays-open) cannot see a few lost hours, a small provider, or a day that all services lose.
 - **Gold changes before the last comparison with the source.** [Public views behind an approval](docs/decisions.md#gold-is-public-before-the-last-comparison) close this gap in `dev`.
-- **No cost was measured.** The times are single runs on shared compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
+- **One run is not a price.** The same job on the same 47 files [used from 0.52 to 2.14 DBU](docs/evidence/README.md#what-the-runs-used), and Free Edition has no bill. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 
 **More:** [what the 47 files look like](analysis/exploration.md) · [when taxi flow reverses in Midtown](analysis/midtown.md) · [what is still open about Uber and Lyft](docs/hvfhv-pilot.md)
 

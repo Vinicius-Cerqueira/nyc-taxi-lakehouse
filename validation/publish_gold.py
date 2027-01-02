@@ -2,7 +2,10 @@
 
 The comparison looked at Gold, and Gold can change after it. So this task checks the copies that it publishes, row by
 row of each month, against what the comparison read from the files. When the public copies already have those rows, it
-confirms them and copies nothing. --approve goes back to a publication that is still there."""
+confirms them and copies nothing. --approve goes back to a publication that is still there.
+
+The public months also say on how many days the source lost trips. This task takes them from the reviewed list and never
+looks for such days. It runs before the green job, so a new month has nothing to be compared with yet."""
 
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from pyspark.sql import SparkSession
 
 from sdp import publication
 from sdp.config import Config, add_options, approved_files, config_from, load_manifest
+from sdp.gaps import load_known_gaps, split_by_version
 from sdp.identity import print_code_identity
 from validation.acceptance import AcceptanceReport, ChecksStopped, month_signatures, source_details
 from validation.reference import versions_digest
@@ -62,7 +66,12 @@ def publish(spark: SparkSession, report: AcceptanceReport, cfg: Config, evidence
     compared = [tuple(version) for version in details["approved_versions"]]
     report.require("the comparison was about the approved files", [], different(versions, compared))
 
+    # Another version of the file may have the trips, and the public months would still call themselves short.
+    gaps, changed = split_by_version(load_known_gaps(cfg.known_gaps), versions)
+    report.require("every declared gap was measured in the approved files", [], [n for gap in changed for n, _ in gap.files])
+
     publication.prepare(spark, cfg)
+    publication.publish_gaps(spark, cfg, gaps)
     digest, last = versions_digest(versions), publication.last_approval(spark, cfg)
     public = check_copies(spark, cfg, last["publication"], details) if last and last["versions"] == digest else None
     if public and not any(public.wrong.values()):

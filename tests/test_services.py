@@ -142,7 +142,7 @@ def test_green_settings_share_nothing_with_the_yellow_ones():
     yellow, green = (load_config(ROOT / "config" / name) for name in ("sdp.json", "green.json"))
     assert (yellow.service, green.service) == (YELLOW, GREEN)
     assert yellow.manifest != green.manifest and yellow.landing != green.landing
-    names = ("approvals", "replaced", "bronze", "silver", "validation", "publications", "rejections")
+    names = ("approvals", "replaced", "bronze", "silver", "validation", "daily_volume", "publications", "rejections")
     used = [getattr(cfg, name) for cfg in (yellow, green) for name in names] + [yellow.gold, yellow.gold_monthly]
     assert len(set(used)) == len(used)
     assert green.gold == green.gold_monthly == ""  # Green has no public Gold table yet.

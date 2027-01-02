@@ -446,7 +446,7 @@ def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
     validation = validate_batches(run.bronze, damaged, run.approvals, cfg.start)
     gold = build_gold(damaged, publication_gate(damaged, validation, run.approvals))
 
-    # All seven publication rules, the row count and the monthly totals still agree.
+    # Every rule of the validation, the row count and the monthly totals still agree.
     assert validation.where("ok").count() == 2
     assert gold.count() == run.gold.count()
     assert monthly_totals(gold) == monthly_totals(run.gold)
@@ -551,7 +551,8 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["last load"]
-    assert len(result["criteria"]) == 22  # docs/operations.md tells the operator to expect this number.
+    # docs/operations.md tells the operator to expect this number. There, the last load is one more.
+    assert len(result["criteria"]) == 23
     assert result["details"]["files_after_the_pickup_month"] == ["+0: 5", "+1: 1"]
     # What the files hold, for the publication of Gold: two months of trips, and a row per month and type of fare
     assert {month: count for month, (count, _) in result["details"]["source_trips"].items()} == {"2023-03": "2", "2023-04": "4"}
@@ -594,6 +595,22 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     assert accept(config)["mismatches"] == [same_months, "every delivered month has trips"]
     with pytest.raises(PublicationBlocked, match="month without trips in Gold: 2023-04"):
         report(config)
+
+
+def test_acceptance_asks_for_every_row_of_a_file(spark, test_env, publish, accept):
+    """A row can stay out of Silver, but not without a count. This is the only check that starts from all the rows."""
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    files = two_months(test_env)
+    test_env.source("2023-03", [trip("2023-03-10 10:00:00", 40.0), trip("2023-02-28 23:59:59", 9.0)])
+    test_env.write_manifest(files)
+    run = run_locally(spark, cfg)
+    assert accept(publish(cfg, run))["mismatches"] == []
+
+    uncounted = run.validation.withColumn("rows_before_window", F.lit(0).cast("bigint"))
+    result = accept(publish(cfg, replace(run, validation=uncounted)))
+    assert [(item["criterion"], item["observed"]) for item in result["criteria"] if not item["match"]] == [
+        ("every row of the approved files is published or is from before the first published day", f"['{MAR}: 1 of 2']")
+    ]
 
 
 def test_report_fails_when_the_gold_tables_disagree(spark, test_env, publish, report):
