@@ -39,7 +39,7 @@ Its monthly schedule is paused in both targets. Nobody gets an email until `fail
 | `verify_files` | One line per file with its hash and rows, then how many approved versions changed. |
 | `refresh_tables` | The pipeline update. `planning_information` events in `pipeline_events` say how each view was refreshed, such as `NO_OP` or `APPEND_ONLY`. |
 | `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 23; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the eleven checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
-| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, probable duplicate records, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
+| `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, probable duplicate records, declared days that the files miss, a month whose records per day move away from TLC's trips per day, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
 | `publish_gold`, only in `dev` | `publication` has the number, the trips and the months, and says whether the run copied Gold or found the same rows. The last lines list the publications that can be approved again. When a copy differs from the files, the check names the month and both values. |
 
 To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Every Python task prints a code identity, computed from the [files that Databricks received](../src/sdp/identity.py). To compute it from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
@@ -83,7 +83,7 @@ The green job is apart from everything above. It has its own schema, landing fol
 | Spark and DuckDB count a file differently | The same. The message names the file and the month, and the JSON in the green `results` Volume has the counts | Not touched |
 | An older run ends after a newer one | The newer one. The older run fails and says so | Not touched |
 
-Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`.
+Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`. Its log also names the months whose trips per day moved more than 1.5 points away from TLC's [monthly report](https://www.nyc.gov/assets/tlc/downloads/csv/data_reports_monthly.csv). Somebody has to look at them, and nothing stops.
 
 A new month needs the same steps as for yellow taxis, with `python -m sdp.propose 2026-11 --service green` and the window in [green.json](../config/green.json). To go back, restore the earlier manifest entry with `"use_retained_copy": true` and run the job.
 
@@ -91,7 +91,7 @@ A new month needs the same steps as for yellow taxis, with `python -m sdp.propos
 
 When TLC replaces a file, its ETag changes. The next run downloads it, finds another hash, records the rejection in `rejection_log` and stops. Gold keeps the approved version.
 
-- **To accept the correction,** compare the rows and totals, then change the size, hash, rows and ETag in the manifest. Bronze keeps both versions, and Silver drops the replaced one.
+- **To accept the correction,** compare the rows and totals, then change the size, hash, rows and ETag in the manifest. If [known_gaps.json](../config/known_gaps.json) has a gap in that file, measure it again in the same change. A test fails until then. Bronze keeps both versions, and Silver drops the replaced one.
 - **To go back,** restore the earlier line and add `"use_retained_copy": true`, because the source no longer serves those bytes. Staging then verifies its own copy. Remove the flag when the source serves an approved version again. While it is set, changes to that file go unnoticed, and the report says so.
 
 A file can change a neighboring month, so look at the totals by pickup month.

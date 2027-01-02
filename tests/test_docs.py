@@ -84,8 +84,9 @@ def numbers_of(page: str) -> tuple[set[str], set[str]]:
 def test_every_number_in_the_answers_comes_from_their_tables():
     known, said = numbers_of("analysis/answers.md")
     known |= {f"{REFERENCE['trips']:,}", second_records(), f"{REFERENCE['total_amount'] / 10**9:.1f}"}
-    # The study has the charges of the second records, in millions. 2.9 GB is the size of the files.
-    assert said - known <= {"2.9", "9.7"}
+    # The study has the charges of the second records, in millions. 2.9 GB is the size of the files. 392,000 is the
+    # estimate of config/known_gaps.json in three digits.
+    assert said - known <= {"2.9", "9.7", "392,000"}
 
 
 GREEN_RECORDS = sum(entry.rows for entry in load_manifest(load_config(ROOT / "config/green.json").manifest))
@@ -95,7 +96,14 @@ GREEN_RECORDS = sum(entry.rows for entry in load_manifest(load_config(ROOT / "co
     "page, others",
     [
         ("analysis/ride_key.md", {"2.9", "0.1"}),  # The size of the files, in GB, and the limit of a near pair, in miles
-        ("analysis/green.md", {f"{GREEN_RECORDS:,}", "3.12"}),  # The manifest has the first one.
+        ("analysis/green.md", {f"{GREEN_RECORDS:,}", "12.5%", "3.12"}),  # The manifest has the first one.
+        # The command compares these sentences with the page too. The last four are a limit of the rule, the version of
+        # Python, the size of the files and the memory, in GB.
+        (
+            "analysis/missing_days.md",
+            {"392,000", "1,171", "1,821", "1,512", "2,405", "4,633", "5,732", "385,589", "1,400", "1.95%", "0.03%", "12.5%", "12.7%"}
+            | {"1,000", "1.5", "3.12", "2.9", "2.3"},
+        ),
     ],
 )
 def test_every_number_in_the_text_of_a_study_comes_from_its_tables(page, others):

@@ -11,13 +11,28 @@ import time
 
 from pyspark.sql import SparkSession
 
+from analysis.report import signed
 from sdp.config import Config, add_options, config_from
+from sdp.gaps import compare_with_indicator, load_indicators
 from sdp.identity import print_code_identity
 from sdp.landing import version_path
 from sdp.service_months import common_window, count_by_file, publish, roll_up, usable_versions
 from validation.acceptance import AcceptanceReport, ChecksStopped
 from validation.recount import differences, recount
 from validation.reference import versions_digest
+
+
+def away_from_monthly_report(rows: list[dict], indicators: str, service: str) -> list[str]:
+    """Name the months that left TLC's own trips per day. Somebody has to look, and nothing stops.
+
+    The report of the yellow job does this for its months. No other task looks at the green ones."""
+    trips = {row["pickup_month"]: row["records"] for row in rows if row["service"] == service}
+    away, without, unjudged = compare_with_indicator(trips, load_indicators(indicators), service)
+    return [
+        *(f"{month}: {signed(here)}, and the three months before {signed(usual)}" for month, here, usual in away),
+        *(f"{month}: TLC's number is not copied" for month in without),
+        *(f"{month}: no three months before it to compare with" for month in unjudged),
+    ] or ["none"]
 
 
 def compare(spark: SparkSession, report: AcceptanceReport, configs: list[Config], table: str, started_at: int) -> None:
@@ -35,6 +50,9 @@ def compare(spark: SparkSession, report: AcceptanceReport, configs: list[Config]
     report.result["details"]["records_by_file"] = found  # For the JSON. The log would be hundreds of lines longer.
     report.require("Spark and DuckDB count the same records in every file", [], differences(expected, found))
     rows = report.guard("every service has records in every month", roll_up, found, configs[0].months())
+    for cfg in configs:
+        name = cfg.service.name
+        report.detail(f"{name}: months away from TLC's monthly report", away_from_monthly_report(rows, cfg.indicators, name))
     newest = publish(spark, table, rows, digests, started_at)
     report.require("this run is the newest publication", True, newest)
 

@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="372" viewBox="0 0 640 372" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="398" viewBox="0 0 640 398" role="img" aria-labelledby="title desc">
   <title id="title">One dataset, three answers: did yellow taxis grow?</title>
-  <desc id="desc">New York yellow taxi trips, January to October 2026 against the same months of 2023. Every record: +20.1%. Estimated rides, without refunds and probable duplicates: +19.3%. Only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.</desc>
-  <rect width="640" height="372" rx="16" fill="#0e1e2c"/>
+  <desc id="desc">New York yellow taxi trips, January to October 2026 against the same months of 2023. Every record: +20.1%. Estimated rides, without refunds and probable duplicates: +19.3%. Only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%. The files of 2023 miss some days, and with an estimate for them every record rose about 18.6%.</desc>
+  <rect width="640" height="398" rx="16" fill="#0e1e2c"/>
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Did New York’s yellow taxis grow?</text>
     <text x="24" y="73" font-size="20" font-weight="400" fill="#c1ceda">January to October, 2026 against 2023, from the same files</text>
@@ -19,5 +19,6 @@
     <text x="403.7" y="290" font-size="18" font-weight="400" fill="#c1ceda">Flex Fare has none</text>
     <rect id="counted" x="24.00" y="301" width="112.05" height="34" fill="#c98500" data-change="−8.3%"/>
     <text x="148.05" y="329" font-size="32" font-weight="700" fill="#f7fafc">−8.3%</text>
+    <text x="24" y="376" font-size="18" font-weight="400" fill="#c1ceda">2023 files miss days. Filled by estimate, records rose about 18.6%.</text>
   </g>
 </svg>

@@ -672,6 +672,29 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     assert "Changed at the source" not in text and "Retained copy" not in text
 
 
+def test_report_leaves_out_a_gap_that_was_measured_in_another_file(spark, test_env, publish, report):
+    """TLC can send the missing trips one day. An old estimate on top of them would count them twice."""
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    files = two_months(test_env)
+    test_env.write_manifest(files)
+    settings = Path(publish(cfg, run_locally(spark, cfg)))
+
+    def with_gap_of(sha256: str) -> str:
+        gap = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "first": "2023-04-02 00:00"}
+        gap |= {"last": "2023-04-03 23:59", "evidence": "analysis/missing_days.md", "observed_on": "2027-01-02"}
+        gap |= dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [10, 20, 30])
+        listed = test_env.base / "gaps.json"
+        listed.write_text(json.dumps({"gaps": [gap | {"files": {APR: sha256}}]}), encoding="utf-8")
+        path = test_env.base / "job_with_gap.json"
+        path.write_text(json.dumps(json.loads(settings.read_text(encoding="utf-8")) | {"known_gaps": str(listed)}), encoding="utf-8")
+        return str(path)
+
+    text = report(with_gap_of(hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()))
+    assert "**Days that the files miss**" in text and "**A gap to measure again**" not in text
+    text = report(with_gap_of("0" * 64))
+    assert f"**A gap to measure again**: `{APR}`" in text and "**Days that the files miss**" not in text
+
+
 def test_rejection_log_is_append_only(spark, test_env):
     cfg = test_env.config("2023-01-01", "2023-02-01")
     jan = test_env.source("2023-01", [trip("2023-01-05 10:00:00", 10.0)])

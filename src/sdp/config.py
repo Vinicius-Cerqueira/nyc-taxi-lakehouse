@@ -65,6 +65,8 @@ class Config:
     public_monthly: str = ""
     service_months: str = ""  # The comparison of both services, published by the green job
     first_delivery: date | None = None  # An older file can hold the first trips of the window.
+    known_gaps: str = ""  # Days that the files miss, and TLC's own trips per day. See sdp/gaps.py.
+    indicators: str = ""
     file_prefix: str = "yellow_tripdata_"
     min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
     max_charge_change: float = 0.25  # It also warns when an average charge moves more than this in one month,
@@ -123,10 +125,14 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
     landing = data["landing"]
     if schema and Path(landing).name == landing:  # A bare name is a Volume of the schema.
         landing = f"/Volumes/{schema.replace('.', '/')}/{landing}"
-    manifest = Path(data["manifest"])
+
+    def in_project(name: str) -> str:
+        """Find a file of the settings from the root of the project. A full path stays as it is."""
+        return str(root / data[name]) if data.get(name) else ""
+
     first_delivery = data["window"].get("first_delivery")
     return Config(
-        manifest=str(manifest if manifest.is_absolute() else root / manifest),
+        manifest=in_project("manifest"),
         landing=landing,
         approvals=tables["approvals"],
         replaced=tables["replaced"],
@@ -138,6 +144,8 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
         start=date.fromisoformat(data["window"]["start"]),
         end=date.fromisoformat(data["window"]["end"]),
         first_delivery=date.fromisoformat(first_delivery) if first_delivery else None,
+        known_gaps=in_project("known_gaps"),
+        indicators=in_project("indicators"),
         file_prefix=data.get("file_prefix", Config.file_prefix),
         min_passenger_coverage=data.get("min_passenger_coverage", Config.min_passenger_coverage),
         max_charge_change=data.get("max_charge_change", Config.max_charge_change),
