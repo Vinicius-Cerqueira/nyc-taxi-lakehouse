@@ -1,0 +1,284 @@
+---
+import drill from '../data/drill.json';
+import { entry, text, type NumberId } from '../lib/numbers';
+import { fileLink } from '../lib/repository';
+import Reading from './Reading.astro';
+
+const STEPS = [
+  'The file from TLC is public.',
+  `The altered copy is approved and published. March moves by ${text('charge_added')}. April does not.`,
+  'The first publication is approved again. Readers are back. The pipeline still has the altered file.',
+  'The file from TLC is approved again. Both are back.',
+];
+
+/** Every reading of the logs is one of three numbers of the list. Anything else would be a new fact without a receipt. */
+function reading(value: string): NumberId {
+  const ids: NumberId[] = ['march_total', 'march_altered', 'april_total'];
+  const found = ids.find((id) => text(id, 'amount') === value);
+  if (!found) throw new Error(`No number of the list is ${value}`);
+  return found;
+}
+
+const steps = drill.map(({ log, public: readers, pipeline }, n) => ({
+  number: n + 1,
+  text: STEPS[n]!,
+  log,
+  months: ['March', 'April'].map((month, m) => ({ month, readers: readers[m]!, pipeline: pipeline[m]! })),
+}));
+---
+
+<file-drill>
+  <div class="asphalt panel">
+    <fieldset>
+      <legend class="hidden">Steps of the drill</legend>
+      {
+        steps.map(({ number, text }) => (
+          <label>
+            <input type="radio" name="step" value={number} checked={number === 1} />
+            <span class="number-of">{number}</span>
+            <span>{text}</span>
+          </label>
+        ))
+      }
+    </fieldset>
+    <div class="meter">
+      <p class="kind">{entry('march_altered').kind} correction</p>
+      <table>
+        <thead>
+          <tr><td></td><th scope="col">Public readers</th><th scope="col">The pipeline</th></tr>
+        </thead>
+        <tbody>
+          {
+            ['March', 'April'].map((month, m) => (
+              <tr>
+                <th scope="row">{month} 2023</th>
+                {(['readers', 'pipeline'] as const).map((who) => (
+                  <td>
+                    {steps.map(({ number, months }) => (
+                      <span class:list={['at', `at-${number}`]}>
+                        <Reading id={reading(months[m]![who])} before={month === 'March' ? 'march_total' : 'april_total'} />
+                      </span>
+                    ))}
+                  </td>
+                ))}
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+      <p class="unit">Total charges in US$</p>
+    </div>
+    <p class="hidden" role="status"></p>
+  </div>
+  <div class="below">
+    <details>
+      <summary>All four steps</summary>
+      <table data-series>
+        <thead>
+          <tr><th scope="col">Step</th><th scope="col">2023</th><th scope="col">Readers</th><th scope="col">Pipeline</th></tr>
+        </thead>
+        <tbody>
+          {
+            steps.flatMap(({ number, months }) =>
+              months.map(({ month, readers, pipeline }) => (
+                <tr>
+                  <th scope="row">{number}</th>
+                  <td>{month}</td>
+                  <td>{readers}</td>
+                  <td>{pipeline}</td>
+                </tr>
+              )),
+            )
+          }
+        </tbody>
+      </table>
+    </details>
+    {steps.map(({ number, log }) => <a class:list={['at', `at-${number}`]} href={fileLink(log)}>The log of this step</a>)}
+  </div>
+</file-drill>
+
+<script>
+  /** The steps work without this element. It says the new readings aloud. */
+  class FileDrill extends HTMLElement {
+    connectedCallback() {
+      const status = this.querySelector('[role=status]')!;
+      this.addEventListener('change', () => {
+        const step = this.querySelector<HTMLInputElement>('input:checked')!.value;
+        const rows = [...this.querySelectorAll('.meter tbody tr')].map((row) => {
+          const [readers, pipeline] = [...row.querySelectorAll(`.at-${step}`)].map((reading) => reading.textContent!.trim());
+          return `${row.querySelector('th')!.textContent}: readers ${readers}, pipeline ${pipeline}.`;
+        });
+        status.textContent = rows.join(' ');
+      });
+    }
+  }
+
+  customElements.define('file-drill', FileDrill);
+</script>
+
+<style>
+  file-drill {
+    display: block;
+    margin-block: clamp(2rem, 4vw, 3rem);
+  }
+
+  .panel {
+    display: grid;
+    gap: 2rem;
+    padding: clamp(1rem, 2.4vw, 2rem);
+  }
+
+  fieldset {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The steps are a list to walk through with the arrow keys. The one in use is white and has a bar. */
+  label {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1.5rem 1fr;
+    align-items: baseline;
+    min-height: 2.75rem;
+    padding: 0.7rem 0 0.7rem 1rem;
+    border-left: 4px solid rgb(169 178 186 / 0.3);
+    color: var(--chalk-quiet);
+    line-height: 1.4;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--chalk);
+    }
+
+    &:has(:checked) {
+      border-color: var(--chalk);
+      color: var(--chalk);
+    }
+
+    &:has(:focus-visible) {
+      outline: 3px solid var(--yellow);
+      outline-offset: -1px;
+    }
+  }
+
+  input {
+    position: absolute;
+    opacity: 0;
+  }
+
+  .number-of {
+    font-weight: 800;
+  }
+
+  .meter {
+    align-self: center;
+  }
+
+  .kind,
+  .unit {
+    color: var(--chalk-quiet);
+    font: 400 0.875rem/1.4 var(--mono);
+  }
+
+  .kind {
+    margin-bottom: 1rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .unit {
+    margin-top: 1rem;
+  }
+
+  /* Each month stands above its two readings, so the digits can be large on every screen. */
+  .meter table,
+  .meter :is(thead, tbody) {
+    display: block;
+  }
+
+  .meter tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.25rem;
+  }
+
+  .meter tbody tr {
+    padding-block: 0.9rem;
+    border-top: 1px solid rgb(169 178 186 / 0.3);
+  }
+
+  .meter thead td {
+    display: none;
+  }
+
+  .meter :is(th, td) {
+    padding: 0;
+    font: 400 0.875rem/1.5 var(--mono);
+    text-align: left;
+  }
+
+  .meter thead th {
+    padding-bottom: 0.6rem;
+    color: var(--chalk-quiet);
+  }
+
+  .meter tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .meter td {
+    container-type: inline-size;
+    font-weight: 700;
+  }
+
+  .meter td .at {
+    font-size: min(calc(100cqw / 13.1 / 0.616), 1.75rem);
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+
+  .at {
+    display: none;
+  }
+
+  file-drill:has([value="1"]:checked) .at-1,
+  file-drill:has([value="2"]:checked) .at-2,
+  file-drill:has([value="3"]:checked) .at-3,
+  file-drill:has([value="4"]:checked) .at-4 {
+    display: inline-flex;
+  }
+
+  .below {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 0 1.5rem;
+    font-size: 1rem;
+
+    & details[open] {
+      flex-basis: min(36rem, 100%);
+      padding-bottom: 1rem;
+    }
+
+    & a {
+      align-items: center;
+      min-height: 2.75rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .panel {
+      grid-template-columns: 2fr 3fr;
+      gap: 2.5rem;
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    .panel {
+      margin-inline: calc(-1 * var(--side));
+      padding: 1.5rem var(--side);
+    }
+  }
+</style>

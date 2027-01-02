@@ -1,0 +1,103 @@
+---
+import { fileLink } from '../lib/repository';
+
+interface Props {
+  /** What the chart shows, as a sentence. */
+  finding: string;
+  /** What is drawn and in which unit. */
+  note: string;
+  values: { head: string[]; rows: (string | number)[][] };
+  source: { path: string; anchor?: string };
+}
+
+const { finding, note, values, source } = Astro.props;
+---
+
+<figure>
+  <div class="asphalt panel">
+    <figcaption>
+      <strong>{finding}</strong>
+      <span>{note}</span>
+    </figcaption>
+    <slot />
+  </div>
+  <div class="below">
+    <details>
+      <summary>The values</summary>
+      <table data-series>
+        <thead>
+          <tr>{values.head.map((name) => <th scope="col">{name}</th>)}</tr>
+        </thead>
+        <tbody>
+          {
+            values.rows.map(([name, ...row]) => (
+              <tr>
+                <th scope="row">{name}</th>
+                {row.map((value) => (
+                  <td>{value}</td>
+                ))}
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </details>
+    <a href={fileLink(source.path, source.anchor)}>Source</a>
+  </div>
+</figure>
+
+<style>
+  figure {
+    margin-block: clamp(2rem, 4vw, 3rem);
+  }
+
+  .panel {
+    padding: clamp(1rem, 2.4vw, 2rem);
+  }
+
+  figcaption {
+    display: grid;
+    gap: 0.35rem;
+    margin-bottom: clamp(1.25rem, 2.5vw, 2rem);
+
+    & strong {
+      font-size: clamp(1.3125rem, 2.2vw, 1.75rem);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+      text-wrap: balance;
+    }
+
+    & span {
+      color: var(--chalk-quiet);
+      font-size: 1rem;
+      line-height: 1.45;
+    }
+  }
+
+  .below {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 0 1.5rem;
+    font-size: 1rem;
+
+    & details[open] {
+      flex-basis: min(36rem, 100%);
+      padding-bottom: 1rem;
+    }
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    .panel {
+      margin-inline: calc(-1 * var(--side));
+      padding: 1.5rem var(--side);
+    }
+  }
+</style>

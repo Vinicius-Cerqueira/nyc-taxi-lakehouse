@@ -1,0 +1,393 @@
+---
+import { entry, text, value, type NumberId } from '../lib/numbers';
+import { fileLink } from '../lib/repository';
+import N from './N.astro';
+
+/** The four readings of the meter. Each one is a number of the list, so each one has its receipt. */
+const states: { name: string; growth: NumberId; first: NumberId; last: NumberId; said: string }[] = [
+  {
+    name: 'all',
+    growth: 'growth_records',
+    first: 'records_2023',
+    last: 'records_2026',
+    said: 'Every record',
+  },
+  {
+    name: 'all filled',
+    growth: 'growth_records_filled',
+    first: 'records_2023_filled',
+    last: 'records_2026',
+    said: 'Every record, with the missing days filled in',
+  },
+  {
+    name: 'counted',
+    growth: 'growth_filtered',
+    first: 'counted_2023',
+    last: 'counted_2026',
+    said: 'Only a passenger count above zero',
+  },
+  {
+    name: 'counted filled',
+    growth: 'growth_filtered_filled',
+    first: 'counted_2023_filled',
+    last: 'counted_2026',
+    said: 'Only a passenger count above zero, with the missing days filled in',
+  },
+];
+
+const whole = value('records_2026');
+const width = (id: NumberId) => `width:${((100 * value(id)) / whole).toFixed(3)}%`;
+const years = [
+  { year: 2023, counted: 'counted_2023', zero: 'zero_2023', none: 'no_count_2023', count: 'first' },
+  { year: 2026, counted: 'counted_2026', zero: 'zero_2026', none: 'no_count_2026', count: 'last' },
+] as const;
+---
+
+<filter-meter>
+  <div class="asphalt panel">
+    <p class="what">Yellow taxi records, January–October 2023 against January–October 2026.</p>
+    <div class="controls">
+      <fieldset>
+        <legend class="hidden">Which records to keep</legend>
+        <label><input type="radio" name="keep" value="all" checked /> <span>Keep every record</span></label>
+        <label><input type="radio" name="keep" value="counted" /> <span>Keep <code>passenger_count > 0</code></span></label>
+      </fieldset>
+      <label><input type="checkbox" name="fill" /> <span>Fill in the missing days of 2023</span></label>
+    </div>
+    <div class="reading">
+      {
+        states.map(({ name, growth }) => (
+          <p class:list={['state', name]}>
+            <N id={growth} />
+            <span class="kind">{entry(growth).kind}</span>
+          </p>
+        ))
+      }
+    </div>
+    <div class="years">
+      {
+        years.map(({ year, counted, zero, none, count }) => (
+          <div class="year">
+            <p class="name">{year}</p>
+            <div class="count">
+              {states.map((state) => (
+                <p class:list={['state', state.name]}>
+                  <N id={state[count]} />
+                </p>
+              ))}
+            </div>
+            <div class="bar" aria-hidden="true">
+              <span class="kept" style={width(counted)} />
+              {year === 2023 && <span class="lost" style={width('missing_records')} />}
+              <span class="zero" style={width(zero)} />
+              <span class="none" style={width(none)} />
+            </div>
+          </div>
+        ))
+      }
+    </div>
+    <ul class="key" aria-hidden="true">
+      <li class="kept">Count above zero</li>
+      <li class="zero">Zero or less</li>
+      <li class="none">Missing</li>
+      <li class="lost">Missing days, estimated</li>
+    </ul>
+    <p class="hidden" role="status"></p>
+  </div>
+  <div class="below">
+    <details>
+      <summary>The four results</summary>
+      <table data-series>
+        <thead>
+          <tr><th scope="col">Records</th><th scope="col">2023</th><th scope="col">2026</th><th scope="col">Change</th></tr>
+        </thead>
+        <tbody>
+          {
+            states.map(({ said, growth, first, last }) => (
+              <tr data-said={said}>
+                <th scope="row">{said}</th>
+                <td>{text(first)}</td>
+                <td>{text(last)}</td>
+                <td>{text(growth)}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </details>
+    <a href={fileLink('analysis/answers.md', 'did-yellow-taxis-grow')}>Source</a>
+  </div>
+</filter-meter>
+
+<script>
+  /** The controls work without this element. It says the new reading aloud. */
+  class FilterMeter extends HTMLElement {
+    connectedCallback() {
+      const status = this.querySelector('[role=status]')!;
+      const rows = this.querySelectorAll<HTMLTableRowElement>('tbody tr');
+      this.addEventListener('change', () => {
+        const counted = this.querySelector<HTMLInputElement>('[value=counted]')!.checked;
+        const filled = this.querySelector<HTMLInputElement>('[name=fill]')!.checked;
+        const row = rows[2 * Number(counted) + Number(filled)]!;
+        status.textContent = `${row.dataset.said}: ${row.lastElementChild!.textContent}`;
+      });
+    }
+  }
+
+  customElements.define('filter-meter', FilterMeter);
+</script>
+
+<style>
+  filter-meter {
+    display: block;
+    margin-block: clamp(2rem, 4vw, 3rem);
+  }
+
+  .panel {
+    display: grid;
+    gap: clamp(1.5rem, 3vw, 2.25rem);
+    padding: clamp(1rem, 2.4vw, 2rem);
+  }
+
+  .what {
+    max-width: none;
+    color: var(--chalk-quiet);
+    font-size: 1rem;
+  }
+
+  .controls {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  fieldset {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.9375em;
+    font-variant-ligatures: none;
+    white-space: nowrap;
+  }
+
+  input {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: 0;
+    border: 2px solid var(--chalk);
+    background: none;
+    appearance: none;
+    cursor: pointer;
+
+    &[type="radio"] {
+      border-radius: 50%;
+    }
+
+    &:checked {
+      background: var(--chalk);
+      box-shadow: inset 0 0 0 3px var(--asphalt);
+    }
+  }
+
+  .reading {
+    align-self: center;
+    font-size: clamp(4.25rem, 21vw, 9.5rem);
+    font-weight: 900;
+    line-height: 0.95;
+    letter-spacing: -0.045em;
+
+    & p {
+      max-width: none;
+    }
+
+    & .kind {
+      display: block;
+      margin-top: 0.75rem;
+      font: 700 0.875rem/1 var(--mono);
+      letter-spacing: 0;
+      text-transform: uppercase;
+      color: var(--chalk-quiet);
+    }
+  }
+
+  .years {
+    display: grid;
+    gap: 1.25rem;
+    font: 400 1rem/1 var(--mono);
+  }
+
+  .year {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.6rem;
+  }
+
+  .name {
+    font-weight: 700;
+  }
+
+  .count p {
+    max-width: none;
+    text-align: right;
+  }
+
+  .bar {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 2px;
+    height: clamp(2rem, 5vw, 2.75rem);
+
+    & .lost {
+      display: none;
+    }
+  }
+
+  /* What is kept is solid. What the filter removes stays as an outline, as in the picture at the top of the page. */
+  .kept {
+    --fill: var(--yellow);
+  }
+
+  .zero {
+    --fill: rgb(245 184 0 / 0.72);
+  }
+
+  .none {
+    --fill: rgb(245 184 0 / 0.45);
+  }
+
+  .bar span,
+  .key li::before {
+    background: var(--fill);
+  }
+
+  .panel:has([value="counted"]:checked) :is(.zero, .none) {
+    --fill: none;
+
+    &:is(span),
+    &::before {
+      box-shadow: inset 0 0 0 1.5px var(--yellow);
+    }
+  }
+
+  .lost {
+    --fill: none;
+
+    &:is(span),
+    &::before {
+      box-shadow: inset 0 0 0 2px var(--missing);
+    }
+  }
+
+  .panel:has([name="fill"]:checked) .bar .lost {
+    display: block;
+    min-width: 5px;
+  }
+
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.5rem;
+    color: var(--chalk-quiet);
+    font: 400 0.875rem/1.2 var(--mono);
+    list-style: none;
+
+    & li {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    & li::before {
+      width: 1.1rem;
+      height: 0.8rem;
+      content: "";
+    }
+
+    & .lost {
+      visibility: hidden;
+    }
+  }
+
+  .panel:has([name="fill"]:checked) .key .lost {
+    visibility: visible;
+  }
+
+  .state {
+    display: none;
+  }
+
+  .panel:not(:has([value="counted"]:checked)):not(:has([name="fill"]:checked)) .state.all:not(.filled),
+  .panel:not(:has([value="counted"]:checked)):has([name="fill"]:checked) .state.all.filled,
+  .panel:has([value="counted"]:checked):not(:has([name="fill"]:checked)) .state.counted:not(.filled),
+  .panel:has([value="counted"]:checked):has([name="fill"]:checked) .state.counted.filled {
+    display: block;
+  }
+
+  .below {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    gap: 0 1.5rem;
+    font-size: 1rem;
+
+    & details[open] {
+      flex-basis: min(44rem, 100%);
+      padding-bottom: 1rem;
+    }
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    & th:first-child {
+      max-width: 16rem;
+      padding-right: 1rem;
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .panel {
+      grid-template-columns: 1fr auto;
+      column-gap: 2rem;
+    }
+
+    .what,
+    .years,
+    .key {
+      grid-column: 1 / -1;
+    }
+
+    .controls {
+      align-self: center;
+    }
+
+    .reading {
+      font-size: clamp(5rem, 9.5vw, 7.75rem);
+      text-align: right;
+    }
+  }
+
+  @media (max-width: 47.99rem) {
+    .panel {
+      margin-inline: calc(-1 * var(--side));
+      padding: 1.5rem var(--side);
+    }
+  }
+</style>

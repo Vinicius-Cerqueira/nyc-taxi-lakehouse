@@ -1,0 +1,711 @@
+# Every number of the site, and where the repository has it. build.py reads this list and writes src/data/numbers.json.
+# There is no value here, so a number that no page, table or file of the repository has cannot be published.
+#
+#   what     the number in one sentence, as its receipt says it
+#   label    its name as a line of another receipt
+#   kind     measured, estimated or simulated, or chosen for a limit that a person set
+#   source   page + table + row + column   a cell, by the first words of the header, the first cells and the column
+#            page + words                  a sentence, with {} in place of the number
+#            csv + where + column + take   the only, the lowest or the highest value of the rows that match
+#            json + path                   a value, or the length of a list
+#            of + page                     a calculation with other numbers of this list, and the page that explains it
+#            A list of columns gives several values for take. With a CSV, page is what the receipt opens
+#   parts    the numbers that its receipt shows as lines
+#   files    the input files: yellow, green, both, the name of one, or a list of names
+#   repeat   the command that gives it again
+#   show     count, change, percent, hundredths, share, money, word, month, clock or text
+#   also     other forms of it, such as whole for 89% in a sentence and 88.6% on its receipt
+
+# The lakehouse
+
+[gold_trips]
+what = "Trips in the public table, each one compared with the files of TLC"
+kind = "measured"
+page = "docs/evidence/README.md#gold-published-after-the-comparison"
+words = "`publish_gold` copied {} trips"
+files = "yellow"
+repeat = "databricks bundle run sdp_workflow --profile <profile>"
+show = "count"
+also = ["millions"]
+
+[files]
+what = "Files of TLC in the reviewed manifest, one for each month"
+kind = "measured"
+json = "config/manifest.json"
+path = "files"
+take = "count"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[schemas]
+what = "Schemas in those files. TLC changed them three times"
+kind = "measured"
+page = "analysis/exploration.md#1-four-schemas"
+table = "| First file | Files |"
+take = "count"
+files = "yellow"
+repeat = "python -m analysis.exploration"
+show = "count"
+
+[criteria]
+what = "Criteria that the comparison with the files had on January 1, 2027. All of them passed"
+kind = "measured"
+page = "docs/evidence/14-restored.txt"
+words = "criteria: {}; mismatches: 0; inconclusive: 0\nresult saved to /Volumes/workspace/dev_<user>_nyc_yellow_taxi/results/acceptance_"
+files = "yellow"
+repeat = "databricks bundle run sdp_workflow --profile <profile>"
+show = "count"
+
+[rollback_seconds]
+what = "Seconds to make the earlier publication public again, in a drill with an altered file"
+kind = "measured"
+page = "docs/evidence/README.md#gold-published-after-the-comparison"
+words = "Going back took {} seconds"
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "databricks bundle run sdp_workflow --only publish_gold --params publication=<number> --profile <profile>"
+show = "count"
+
+[dbu_pipeline]
+what = "DBU of the pipeline in the run that added July 2026. A DBU is the unit that Databricks bills"
+label = "The pipeline"
+kind = "measured"
+page = "docs/evidence/README.md#what-the-runs-used"
+words = "To add July, the pipeline used {} DBU"
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "SELECT sum(usage_quantity) FROM system.billing.usage WHERE usage_metadata.dlt_update_id = '<update>'"
+show = "amount"
+
+[dbu_tasks]
+what = "DBU of the other tasks of that run, such as the comparison of the tables with the files"
+label = "The checks and the report"
+kind = "measured"
+page = "docs/evidence/README.md#what-the-runs-used"
+words = "and the other tasks used {}. Run 6"
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "SELECT sum(usage_quantity) FROM system.billing.usage WHERE usage_metadata.job_run_id = '<run>'"
+show = "amount"
+
+[month_dbu]
+what = "DBU of one run, the one that added July 2026. The same job has varied, so one run is not a price"
+kind = "measured"
+of = "dbu_pipeline + dbu_tasks"
+page = "docs/evidence/README.md#what-the-runs-used"
+parts = ["dbu_pipeline", "dbu_tasks"]
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "databricks bundle run sdp_workflow --params until=2026-07 --profile <profile>"
+show = "amount"
+
+# The missing days
+
+[faults]
+what = "Wrong files and wrong steps that a test injects, to see which checks notice"
+kind = "simulated"
+page = "docs/what-would-pass.md#what-would-still-pass"
+words = "of the {} faults pass every check"
+files = "none"
+repeat = "python -m tests.faults --write"
+show = "count"
+
+[faults_unseen]
+what = "Injected faults that every check lets through"
+kind = "simulated"
+page = "docs/what-would-pass.md#what-would-still-pass"
+words = "**{} of the 25 faults pass every check"
+files = "none"
+repeat = "python -m tests.faults --write"
+show = "count"
+
+[days]
+what = "Days from January 1, 2023 to October 31, 2026"
+kind = "measured"
+csv = "docs/missing-days/days.csv"
+column = "day"
+take = "count"
+files = "both"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[green_low]
+what = "Green taxis on September 24, 2023, as a share of a usual Sunday. The lowest of the three days"
+kind = "measured"
+page = "analysis/missing_days.md#is-it-the-city-or-the-data"
+table = "| Share of the usual level | Yellow, provider 1 |"
+row = "September 24, 2023, missing data"
+column = "Green taxis"
+files = "green"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+also = ["whole"]
+
+[green_high]
+what = "Green taxis on September 22, 2023, as a share of a usual Friday. The highest of the three days"
+kind = "measured"
+page = "analysis/missing_days.md#is-it-the-city-or-the-data"
+table = "| Share of the usual level | Yellow, provider 1 |"
+row = "September 22, 2023, missing data"
+column = "Green taxis"
+files = "green"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+also = ["whole"]
+
+# The page has this day for each provider. The daily file has both together, as the bars do.
+[storm_yellow]
+what = "Yellow taxis outside Flex Fare on February 23, 2026, as a share of a usual Monday"
+kind = "measured"
+csv = "docs/missing-days/days.csv"
+where = { day = "2026-02-23" }
+column = "street_level"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "share"
+
+[storm_green]
+what = "Green taxis on February 23, 2026, as a share of a usual Monday"
+kind = "measured"
+page = "analysis/missing_days.md#is-it-the-city-or-the-data"
+table = "| Share of the usual level | Yellow, provider 1 |"
+row = "February 23, 2026, blizzard"
+column = "Green taxis"
+files = "green"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+also = ["whole"]
+
+[gap_start]
+what = "When both providers stop, on September 21, 2023"
+kind = "measured"
+json = "config/known_gaps.json"
+path = "gaps.0.first"
+files = "yellow_tripdata_2023-09.parquet"
+repeat = "python -m analysis.missing_days"
+show = "clock"
+
+[missing_records]
+what = "Records that the files miss, the middle of eight estimates from the same weekdays"
+label = "Missing in 2023, middle"
+kind = "estimated"
+json = "config/known_gaps.json"
+path = "gaps.0.missing_records.1"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[missing_records_low]
+what = "Records that the files miss, the lowest of eight estimates"
+label = "Missing in 2023, lowest"
+kind = "estimated"
+json = "config/known_gaps.json"
+path = "gaps.0.missing_records.0"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[missing_records_high]
+what = "Records that the files miss, the highest of eight estimates"
+label = "Missing in 2023, highest"
+kind = "estimated"
+json = "config/known_gaps.json"
+path = "gaps.0.missing_records.2"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[missing_counted]
+what = "Missing records with a passenger count above zero, the middle of eight estimates"
+label = "Missing in 2023, middle"
+kind = "estimated"
+json = "config/known_gaps.json"
+path = "gaps.0.missing_with_passengers.1"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+# The growth, with and without the filter and the missing days
+
+[records_2023]
+what = "Yellow taxi records, January–October 2023"
+label = "Records in 2023"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Trip records"
+column = "2023"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[records_2026]
+what = "Yellow taxi records, January–October 2026"
+label = "Records in 2026"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Trip records"
+column = "2026"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[growth_records]
+what = "Yellow taxi records, January–October 2026 against January–October 2023"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Trip records"
+column = "2023 to 2026"
+parts = ["records_2023", "records_2026"]
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "change"
+
+[counted_2023]
+what = "Records with a passenger count above zero, January–October 2023"
+label = "Above zero in 2023"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Above zero"
+column = "2023"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[counted_2026]
+what = "Records with a passenger count above zero, January–October 2026"
+label = "Above zero in 2026"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Above zero"
+column = "2026"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[zero_2023]
+what = "Records with a passenger count of zero or less, January–October 2023"
+label = "Zero or less"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Zero or less"
+column = "2023"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[zero_2026]
+what = "Records with a passenger count of zero or less, January–October 2026"
+label = "Zero or less"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Zero or less"
+column = "2026"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[no_count_2023]
+what = "Records without a passenger count, January–October 2023"
+label = "Missing"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Missing"
+column = "2023"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[no_count_2026]
+what = "Records without a passenger count, January–October 2026"
+label = "Missing"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| Passenger count, January–October | 2023 |"
+row = "Missing"
+column = "2026"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "count"
+
+[growth_filtered]
+what = "The same comparison, after the filter passenger_count > 0"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Records with a passenger count above zero"
+column = "2023 to 2026"
+parts = ["counted_2023", "counted_2026"]
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "change"
+
+[growth_records_filled]
+what = "Yellow taxi records, January–October 2026 against 2023, with the missing days of 2023 filled in"
+kind = "estimated"
+page = "analysis/missing_days.md#what-it-changes"
+table = "| January–October, 2023 to 2026 |"
+row = "Trip records"
+column = "Gap filled"
+parts = ["records_2023", "missing_records", "records_2026"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "change"
+
+[growth_records_filled_low]
+what = "The same growth, if the files miss as many records as the highest estimate says"
+kind = "estimated"
+of = "100 * (records_2026 / (records_2023 + missing_records_high) - 1)"
+page = "analysis/missing_days.md#what-it-changes"
+parts = ["records_2023", "missing_records_high", "records_2026"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "change"
+
+[growth_records_filled_high]
+what = "The same growth, if the files miss as few records as the lowest estimate says"
+kind = "estimated"
+of = "100 * (records_2026 / (records_2023 + missing_records_low) - 1)"
+page = "analysis/missing_days.md#what-it-changes"
+parts = ["records_2023", "missing_records_low", "records_2026"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "change"
+
+[growth_filtered_filled]
+what = "After the filter passenger_count > 0, with the missing days of 2023 filled in"
+kind = "estimated"
+page = "analysis/missing_days.md#what-it-changes"
+table = "| January–October, 2023 to 2026 |"
+row = "Records with a passenger count above zero"
+column = "Gap filled"
+parts = ["counted_2023", "missing_counted", "counted_2026"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "change"
+
+[records_2023_filled]
+what = "Yellow taxi records, January–October 2023, with the missing days filled in"
+kind = "estimated"
+of = "records_2023 + missing_records"
+page = "analysis/missing_days.md#what-it-changes"
+parts = ["records_2023", "missing_records"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[counted_2023_filled]
+what = "Records with a passenger count above zero, January–October 2023, with the missing days filled in"
+kind = "estimated"
+of = "counted_2023 + missing_counted"
+page = "analysis/missing_days.md#what-it-changes"
+parts = ["counted_2023", "missing_counted"]
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+# The clue of the missing days, and TLC's own count
+
+[month_fall_low]
+what = "The smallest fall outside Flex Fare among the other nine months, 2023 to 2026"
+kind = "measured"
+page = "analysis/missing_days.md#what-it-changes"
+table = "| Outside Flex Fare | January |"
+row = "2023 to 2026"
+column = ["January", "February", "March", "April", "May", "June", "July", "August", "October"]
+take = "highest"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+
+[month_fall_high]
+what = "The largest fall outside Flex Fare among the other nine months, 2023 to 2026"
+kind = "measured"
+page = "analysis/missing_days.md#what-it-changes"
+table = "| Outside Flex Fare | January |"
+row = "2023 to 2026"
+column = ["January", "February", "March", "April", "May", "June", "July", "August", "October"]
+take = "lowest"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+
+[september_fall]
+what = "The fall outside Flex Fare in September, 2023 to 2026"
+kind = "measured"
+page = "analysis/missing_days.md#what-it-changes"
+table = "| Outside Flex Fare | January |"
+row = "2023 to 2026"
+column = "September"
+files = "yellow"
+repeat = "python -m analysis.missing_days"
+show = "percent"
+
+[trips_across]
+what = "Trips that began before the cut and ended after it. They are in the file"
+kind = "measured"
+page = "analysis/missing_days.md#is-it-the-city-or-the-data"
+words = "{} trips that began before 13:07 ended after it"
+files = "yellow_tripdata_2023-09.parquet"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[tlc_september]
+what = "Trips per day in September 2023, in TLC's monthly report"
+kind = "measured"
+page = "analysis/missing_days.md#what-the-city-publishes-elsewhere"
+table = "| Yellow trips per day, 2023 |"
+row = "September"
+column = "TLC's report"
+files = "config/tlc_indicators.csv"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[days_with_data]
+what = "Days of September 2023 that are not the 22nd, the 23rd or the 24th"
+kind = "measured"
+page = "analysis/missing_days.md#what-the-city-publishes-elsewhere"
+words = "over the {} days that are not September 22, 23 or 24"
+files = "yellow_tripdata_2023-09.parquet"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[per_day_with_data]
+what = "Trips per day in the files, over the days of September 2023 that have data"
+kind = "measured"
+page = "analysis/missing_days.md#what-the-city-publishes-elsewhere"
+table = "| Yellow trips per day, 2023 |"
+row = "September"
+column = "Without September 22, 23 and 24"
+files = "yellow_tripdata_2023-09.parquet"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[per_day_month]
+what = "Trips per day in the files, over the 30 days of September 2023"
+kind = "measured"
+page = "analysis/missing_days.md#what-the-city-publishes-elsewhere"
+table = "| Yellow trips per day, 2023 |"
+row = "September"
+column = "The files"
+files = "yellow_tripdata_2023-09.parquet"
+repeat = "python -m analysis.missing_days"
+show = "count"
+
+[green_may_short]
+what = "Green trips per day in the files of May 2026, below TLC's monthly report"
+kind = "measured"
+page = "analysis/missing_days.md#a-rule-for-the-days"
+words = "the green files have {} fewer trips per day than TLC's report"
+files = ["green_tripdata_2026-05.parquet", "config/tlc_indicators.csv"]
+repeat = "python -m analysis.missing_days"
+show = "hundredths"
+
+# The filter
+
+[coverage_2023]
+what = "Share of the records with a passenger count above zero, January–October 2023"
+label = "Count above zero"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Passenger coverage"
+column = "2023"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "percent"
+
+[coverage_2026]
+what = "Share of the records with a passenger count above zero, January–October 2026"
+label = "Count above zero"
+kind = "measured"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+table = "| January–October | 2023 |"
+row = "Passenger coverage"
+column = "2026"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "percent"
+
+[without_count_2023]
+what = "Share of the records that the filter drops, January–October 2023"
+label = "Dropped in 2023"
+kind = "measured"
+of = "100 - coverage_2023"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+parts = ["zero_2023", "no_count_2023", "records_2023"]
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "percent"
+
+[without_count_2026]
+what = "Share of the records that the filter drops, January–October 2026"
+label = "Dropped in 2026"
+kind = "measured"
+of = "100 - coverage_2026"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+parts = ["zero_2026", "no_count_2026", "records_2026"]
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "percent"
+
+[without_count_times]
+what = "How many times the share that the filter drops has grown, to the nearest whole number"
+kind = "measured"
+of = "without_count_2026 / without_count_2023"
+page = "analysis/answers.md#did-yellow-taxis-grow"
+parts = ["without_count_2023", "without_count_2026"]
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "word"
+
+[months_compared]
+what = "Months whose files were counted, January 2023 to October 2026"
+kind = "measured"
+page = "analysis/app_trips.md#what-this-does-to-a-pipeline"
+words = "The {} files hold"
+files = "yellow"
+repeat = "python -m analysis.app_trips --all"
+show = "count"
+
+[uber_lyft_share]
+what = "Share of the yellow taxi trips that Uber and Lyft sent, in the file of October 2026"
+kind = "measured"
+page = "analysis/app_trips.md#what-flex-fare-is"
+words = "trips in the file, or {}."
+files = "yellow_tripdata_2026-10.parquet"
+repeat = "python -m analysis.app_trips"
+show = "percent"
+
+[coverage_limit]
+what = "The coverage below which the report warns"
+kind = "chosen"
+json = "config/sdp.json"
+path = "min_passenger_coverage"
+files = "none"
+repeat = "databricks bundle run sdp_workflow --profile <profile>"
+show = "share"
+
+[coverage_first_month]
+what = "The first month with a passenger coverage below the limit"
+kind = "measured"
+page = "analysis/app_trips.md#what-this-does-to-a-pipeline"
+words = "It was first crossed in {}, at"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "text"
+
+[coverage_first]
+what = "Passenger coverage in March 2024"
+kind = "measured"
+page = "analysis/answers.md#month-by-month"
+table = "| Pickup month | Trip records |"
+row = "2024-03"
+column = "Passenger coverage"
+files = "yellow"
+repeat = "python -m analysis.reproduce"
+show = "percent"
+
+[second_records]
+what = "Flex Fare rides with a probable second record, July 13 to October 31, 2026"
+kind = "measured"
+page = "analysis/app_trips.md#is-any-ride-counted-twice"
+table = "| Year | Records |"
+row = "2026"
+column = "Second records"
+files = "yellow"
+repeat = "python -m analysis.app_trips --all"
+show = "count"
+
+# The correction
+
+[march_trips_in_april]
+what = "Trips that began in March 2023 and came in the file of April"
+kind = "measured"
+page = "analysis/exploration.md#2-a-file-is-not-a-month"
+table = "| File | Pickup month |"
+row = ["2023-04", "2023-03"]
+column = "Trips"
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "python -m analysis.exploration"
+show = "count"
+
+[last_march_trip]
+what = "When the last of those trips began, on March 31, 2023"
+kind = "measured"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+words = "The trip began at {} on March 31"
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "python -m validation.drill drill --seen-as /Volumes/<catalog>/<schema>/results/drill"
+show = "text"
+
+[charge_before]
+what = "The charge of the last March trip in the file of April 2023"
+label = "In the file from TLC"
+kind = "measured"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+words = "with one charge changed, from US$ {} to"
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "python -m validation.drill drill --seen-as /Volumes/<catalog>/<schema>/results/drill"
+show = "money"
+
+[charge_after]
+what = "The charge of the same trip in the altered copy"
+label = "In the altered copy"
+kind = "simulated"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+words = "to US$ {}, was approved in a separate manifest"
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "python -m validation.drill drill --seen-as /Volumes/<catalog>/<schema>/results/drill"
+show = "money"
+
+[charge_added]
+what = "What the altered copy adds to one trip of March 31, 2023"
+kind = "simulated"
+of = "charge_after - charge_before"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+parts = ["charge_before", "charge_after"]
+files = "yellow_tripdata_2023-04.parquet"
+repeat = "python -m validation.drill drill --seen-as /Volumes/<catalog>/<schema>/results/drill"
+show = "dollars"
+
+[march_total]
+what = "Charges of March 2023, with the file of April from TLC"
+kind = "measured"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+table = "| After run | March 2023 |"
+row = "6"
+column = "March 2023"
+files = "yellow"
+repeat = "databricks bundle run sdp_workflow --profile <profile>"
+show = "money"
+also = ["amount"]
+
+[march_altered]
+what = "Charges of March 2023, with an altered copy of the file of April"
+kind = "simulated"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+table = "| After run | March 2023 |"
+row = "7"
+column = "March 2023"
+parts = ["charge_before", "charge_after"]
+files = "yellow"
+repeat = "python -m validation.drill drill --seen-as /Volumes/<catalog>/<schema>/results/drill"
+show = "money"
+also = ["amount"]
+
+[april_total]
+what = "Charges of April 2023. They are the same with both files"
+kind = "measured"
+page = "docs/evidence/README.md#the-correction-and-the-way-back"
+table = "| After run | March 2023 |"
+row = "7"
+column = "April 2023"
+files = "yellow"
+repeat = "databricks bundle run sdp_workflow --profile <profile>"
+show = "money"
+also = ["amount"]

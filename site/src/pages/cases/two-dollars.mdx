@@ -1,0 +1,56 @@
+---
+---
+import Case from '../../layouts/Case.astro'
+import Drill from '../../components/Drill.astro'
+import MeterBand from '../../components/MeterBand.astro'
+import N from '../../components/N.astro'
+import Part from '../../components/Part.astro'
+
+<Case
+  slug="two-dollars"
+  closing="Publish in a way that can be taken back."
+  evidence={[
+    { name: 'The runs', path: 'docs/evidence/README.md', anchor: 'gold-published-after-the-comparison' },
+    { name: 'The manifest', path: 'config/manifest.json' },
+    { name: 'The publication', path: 'validation/publish_gold.py' },
+    { name: 'The decision', path: 'docs/decisions.md', anchor: 'gold-is-public-before-the-last-comparison' },
+  ]}
+>
+
+<MeterBand slot="band" />
+
+<Part title="What looked right">
+
+TLC publishes one file per month. So a new April file changes April.
+
+</Part>
+
+<Part title="The clue">
+
+The file of April 2023 holds <N id="march_trips_in_april" /> trips that began in March. The last of them began at <N id="last_march_trip" /> on the 31st.
+
+</Part>
+
+<Part title="The test">
+
+A copy of the real file, with <N id="charge_added" /> more on that one trip, was approved in a development run on Databricks. Then the original again. Step through it.
+
+<Drill />
+
+</Part>
+
+<Part title="The decision">
+
+The unit of correction is a version of a file: its name and the hash of its bytes. Every version stays. A reviewed list says which one counts. Readers see a publication only after it was approved, and approving is one inserted row.
+
+Going back took <N id="rollback_seconds" /> seconds and copied no trip.
+
+</Part>
+
+<Part title="What it does not show">
+
+TLC had not replaced an approved file in these runs. The altered copy stands in for that. It ran in a development workspace, with one person.
+
+</Part>
+
+</Case>

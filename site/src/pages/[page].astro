@@ -1,0 +1,98 @@
+---
+import type { MarkdownInstance } from 'astro';
+import Part from '../components/Part.astro';
+import Page from '../layouts/Page.astro';
+import { cut } from '../lib/markdown';
+
+/** This page shows docs/how-this-was-built.md. Without that file there is no page, and nothing links to it. */
+export async function getStaticPaths() {
+  const files = import.meta.glob<MarkdownInstance<object>>('../../../docs/how-this-was-built.md', { eager: true });
+  return Promise.all(
+    Object.values(files).map(async (file) => ({
+      params: { page: 'how-it-was-built' },
+      props: cut(await file.compiledContent(), 'docs/how-this-was-built.md'),
+    })),
+  );
+}
+
+const { title, lead, sections } = Astro.props;
+---
+
+<Page {title} description="Where the AI assistants of this project were wrong, and how it showed.">
+  <article>
+    <header class="asphalt">
+      <div class="inner">
+        <h1>{title}</h1>
+        <div class="lead" set:html={lead} />
+      </div>
+    </header>
+    <div class="inner body">
+      {
+        sections.map(({ id, title, html }) => (
+          <Part {title} {id}>
+            <Fragment set:html={html} />
+          </Part>
+        ))
+      }
+    </div>
+  </article>
+</Page>
+
+<style>
+  header {
+    padding-block: clamp(1rem, 4vh, 3.5rem) clamp(3rem, 7vh, 5.5rem);
+  }
+
+  .lead {
+    margin-top: clamp(1rem, 2.5vh, 1.75rem);
+
+    & :global(p) {
+      max-width: 42rem;
+      font-size: clamp(1.1875rem, 2vw, 1.5rem);
+      line-height: 1.42;
+    }
+  }
+
+  .body {
+    padding-block: clamp(3.5rem, 7vw, 6.5rem) var(--apart);
+  }
+
+  /* Every row has a bold sentence here, and none of them is the chosen one. */
+  .body :global(table:not([data-series]) tr:has(strong) td) {
+    border-top-width: 1px;
+  }
+
+  /* Three columns of sentences do not fit a phone. There each row is a short story, with the name of each part above it. */
+  @media (max-width: 47.99rem) {
+    .body :global(table:not([data-series])),
+    .body :global(table:not([data-series]) :is(tbody, tr, td)) {
+      display: block;
+    }
+
+    .body :global(table:not([data-series]) thead) {
+      display: none;
+    }
+
+    .body :global(table:not([data-series]) tr) {
+      padding-block: 1.25rem;
+      border-top: 1px solid var(--ink);
+    }
+
+    .body :global(table:not([data-series]) tr:has(strong) td) {
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+
+    .body :global(table:not([data-series]) tr:has(strong) td + td) {
+      margin-top: 0.75rem;
+    }
+
+    .body :global(td::before) {
+      display: block;
+      color: var(--ink-quiet);
+      font-size: 1rem;
+      content: attr(data-name);
+    }
+  }
+</style>

@@ -1,0 +1,15 @@
+---
+import { text, type NumberId } from '../lib/numbers';
+import N from './N.astro';
+
+interface Props {
+  id: NumberId;
+  /** The reading before. The digits that changed since then stand out. */
+  before: NumberId;
+}
+
+const { id, before } = Astro.props;
+const [now, then] = [text(id, 'amount'), text(before, 'amount')];
+---
+
+<N {id}>{[...now].map((digit, n) => (digit === then[n] ? digit : <b class="changed">{digit}</b>))}</N>
