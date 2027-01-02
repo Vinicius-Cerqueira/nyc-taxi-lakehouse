@@ -16,13 +16,15 @@ AREAS = {  # As in the tables, with what the name leaves out
 }
 COLUMNS = {"p50_seconds": (24, "Half the trips took up to"), "p90_seconds": (326, "Nine in ten took up to")}
 PIXELS_PER_SECOND = 0.3
-TOP, BOTTOM = 208, 348  # Of the panels with the weeks
+PIXELS_PER_SHARE = 160  # In the picture of the weeks. Every panel has this scale and the height that it needs.
+FIRST, WEEK, MONTH = 122, 50, 222  # Where the first week is, and how far the next week and the next month are
 SURFACE, INK, MUTED = "#0e1e2c", "#f7fafc", "#c1ceda"
 COLORS = {"Uber": "#3987e5", "Lyft": "#c98500"}
 
 
-def draw(tables: dict[str, list[dict]]) -> dict[str, str]:
-    return dict(zip(NAMES, (sooner_picture(tables["areas"]), places_picture(tables)), strict=True))
+def draw(months: list[dict[str, list[dict]]]) -> dict[str, str]:
+    """The first picture shows the first of these months. The second one shows its places in all of them."""
+    return dict(zip(NAMES, (sooner_picture(months[0]["areas"]), places_picture(months)), strict=True))
 
 
 def text(x: float, y: float, words: str, size: int = 18, weight: int = 400, color: str = MUTED, anchor: str = "") -> str:
@@ -91,56 +93,80 @@ def pair_of_bars(times: dict[str, float], x: int, y: int, key: str) -> list[str]
     return lines
 
 
-def places_picture(tables: dict[str, list[dict]]) -> str:
-    """Show the first places side by side: how many long pickups a day, and their share for each service in four weeks.
+def places_picture(months: list[dict[str, list[dict]]]) -> str:
+    """Show the first places of the first month week by week, one under the other, in the order of the calendar.
 
     The space between the two lines is the difference between the services. Where they cross, it is not stable."""
-    places = [row for row in tables["first_places"] if row["rule"] == MAIN]
-    shares = [{service: weekly_shares(tables, place, service) for service in COLORS} for place in places]
-    highest = max((share for both in shares for weeks in both.values() for share in weeks), default=0)
-    limit = max(0.5, ceil(highest * 10) / 10)
-    body, said = [text(24, 73, "Share over 10 minutes from request to pickup, by week", 19)], []
-    for number, (place, both) in enumerate(zip(places, shares, strict=True)):
-        left, hours = 24 + 204 * number, place["hours"].replace("-", "–")
-        body.append(strong(left, 116, place["zone"], min(20, int(184 / (0.53 * len(place["zone"]))))))
-        body.append(text(left, 141, f"{place['day_type']}s, {hours} h"))
-        body.append(strong(left, 172, f"{round_half_up(repr(place['per_day']), 0):,} a day"))
-        body.append(text(left, 194, "over 10 minutes"))
-        month = {service: zone_hours_row(tables, place, service) for service in COLORS}
-        body += panel(place, both, month, left, limit)
+    places = [row for row in months[0]["first_places"] if row["rule"] == MAIN]
+    months = sorted(months, key=lambda tables: tables["areas"][0]["month"])
+    body, said, top = [text(24, 73, "Share over 10 minutes from request to pickup, by week", 19)], [], 96
+    for number, place in enumerate(places):
+        shares = {service: [weekly_shares(tables, place, service) for tables in months] for service in COLORS}
+        highest = max(share for weeks in shares.values() for month in weeks for share in month)
+        bottom = top + 32 + round(max(0.3, ceil(highest * 10) / 10) * PIXELS_PER_SHARE)
+        body += heading(place, shares, top + 18)
+        body += panel(place, shares, months, bottom)
         if not number:
-            body.append(text(left, round(height_of(0.2, limit) + 20, 1), "1 in 5"))
-        for service, weeks in both.items():
-            spelled = ", ".join(f"{round_half_up(repr(share * 100), 0)}%" for share in weeks)
-            said.append(f"{place['zone']}, {place['day_type']}s, {hours} h, {service}: {spelled}")
-    period = tables["areas"][0]["month"]
-    body.append(text(24, BOTTOM + 60, f"{spoken(period)}. Weeks 1 to 4 have seven days each, from {spoken(period, 1)}."))
-    body.append(text(24, BOTTOM + 86, "The percentages are for the whole month. Source: TLC."))
-    description = f"Share of completed trips with more than ten minutes from request to pickup, in four weeks. {'. '.join(said)}."
-    return picture("Long pickups on completed trips: where to look", description, BOTTOM + 106, body)
+            body.append(text(FIRST + (MONTH + 3 * WEEK) / 2, bottom - 0.2 * PIXELS_PER_SHARE + 20, "1 in 5", anchor="middle"))
+        for service, each in shares.items():
+            for tables, weeks in zip(months, each, strict=True):
+                spelled = ", ".join(f"{round_half_up(repr(share * 100), 0)}%" for share in weeks)
+                name = spoken(tables["areas"][0]["month"]).split()[0]
+                said.append(f"{place['zone']}, {place['day_type']}s, {hours_of(place)}, {name}, {service}: {spelled}")
+        top = bottom + 24
+    for position, tables in enumerate(months):
+        left = FIRST + MONTH * position
+        body += [text(left + WEEK * week, top, str(week + 1), anchor="middle") for week in range(4)]
+        name = spoken(tables["areas"][0]["month"])
+        body.append(text(left + 1.5 * WEEK, top + 25, name, 18, 600, INK, "middle"))
+    body.append(text(24, top + 64, "Slow: at least 1 in 5 trips of each service took over 10 minutes."))
+    body.append(text(24, top + 90, "Seven-day weeks from the 1st. Percentages: whole month. Source: TLC."))
+    description = f"Share of completed trips with more than ten minutes from request to pickup, by week. {'. '.join(said)}."
+    return picture("Long pickups on completed trips: where to look", description, top + 110, body)
 
 
-def height_of(share: float, limit: float) -> float:
-    return BOTTOM - share / limit * (BOTTOM - TOP)
+def hours_of(place: dict) -> str:
+    return f"{place['hours'].replace('-', '–')} h"
 
 
-def panel(place: dict, both: dict[str, list[float]], month: dict[str, dict], left: int, limit: float) -> list[str]:
-    """Draw the four weeks of both services, and the share that each week had to reach."""
-    fifth = height_of(0.2, limit)
-    lines = [f'    <path d="M{left} {BOTTOM} H{left + 100}" stroke="{MUTED}" stroke-width="1"/>']
-    lines.append(f'    <path d="M{left} {fifth:.1f} H{left + 100}" stroke="{MUTED}" stroke-width="1.5" stroke-dasharray="4 4"/>')
-    lines += [text(left + 8 + 28 * week, BOTTOM + 22, str(week + 1), anchor="middle") for week in range(4)]
-    ends = {}
-    for service, weeks in both.items():
-        points = [(left + 8 + 28 * week, height_of(share, limit)) for week, share in enumerate(weeks)]
-        path = " L".join(f"{x} {y:.1f}" for x, y in points)
-        lines.append(f'    <path d="M{path}" fill="none" stroke="{COLORS[service]}" stroke-width="3"/>')
-        key = f"{place['zone_id']}/{place['day_type']}/{place['hours']}/{service}"
-        lines += [mark(service, *point, f"{key}/{week + 1}", weeks[week]) for week, point in enumerate(points)]
-        ends[service] = points[-1][1]
-    for service, y in apart(ends, 23).items():
-        share = percentage(month[service]["over_10_min"], month[service]["usable"], 0)
-        lines.append(text(left + 106, round(y + 6, 1), f"{service} {share}", 18, 600, INK))
+def heading(place: dict, shares: dict[str, list[list[float]]], y: int) -> list[str]:
+    """Name the place, and say in how many weeks it was slow for both services."""
+    slow = [min(both) >= 0.2 for month in zip(*shares.values(), strict=True) for both in zip(*month, strict=True)]
+    size = min(20, int(230 / (0.56 * len(place["zone"]))))
+    return [
+        strong(24, y, place["zone"], size),
+        text(round(24 + 0.56 * size * len(place["zone"]), 1), y, f"{place['day_type']}s, {hours_of(place)}"),
+        text(616, y, f"slow in {sum(slow)} of {len(slow)} weeks", 18, 600, INK, "end"),
+    ]
+
+
+def panel(place: dict, shares: dict[str, list[list[float]]], months: list[dict[str, list[dict]]], bottom: int) -> list[str]:
+    """Draw the weeks of both services, and the share that each week had to reach. No line joins two months."""
+    left, right = FIRST - 12, FIRST + MONTH * (len(months) - 1) + 3 * WEEK + 12
+    fifth, cell = bottom - 0.2 * PIXELS_PER_SHARE, f"{place['zone_id']}/{place['day_type']}/{place['hours']}"
+    lines = [f'    <g data-panel="{cell}" data-bottom="{bottom}">']
+    lines.append(f'    <path d="M{left} {bottom} H{right}" stroke="{MUTED}" stroke-width="1"/>')
+    lines.append(f'    <path d="M{left} {fifth:g} H{right}" stroke="{MUTED}" stroke-width="1.5" stroke-dasharray="4 4"/>')
+    for position, tables in enumerate(months):
+        month, ends = tables["areas"][0]["month"], {}
+        for service, each in shares.items():
+            points = [(FIRST + MONTH * position + WEEK * week, share * PIXELS_PER_SHARE) for week, share in enumerate(each[position])]
+            path = " L".join(f"{x} {bottom - above:.1f}" for x, above in points)
+            lines.append(f'    <path d="M{path}" fill="none" stroke="{COLORS[service]}" stroke-width="3"/>')
+            for week, (x, above) in enumerate(points):
+                lines.append(mark(service, x, bottom - above, f"{month}/{cell}/{service}/{week + 1}", each[position][week], above))
+            ends[service] = bottom - points[-1 if position == len(months) - 1 else 0][1]
+        lines += labels(tables, place, ends, right if position == len(months) - 1 else None)
+    return [*lines, "    </g>"]
+
+
+def labels(tables: dict[str, list[dict]], place: dict, ends: dict[str, float], right: int | None) -> list[str]:
+    """Write the share of the whole month next to the last week, or before the first one."""
+    lines, (x, anchor) = [], (right + 4, "") if right else (FIRST - 16, "end")
+    for service, y in apart(ends, 22).items():
+        row = zone_hours_row(tables, place, service)
+        share = percentage(row["over_10_min"], row["usable"], 0)
+        lines.append(text(x, round(y + 6, 1), f"{service} {share}", 18, 600, INK, anchor))
     return lines
 
 
@@ -163,17 +189,17 @@ def apart(ends: dict[str, float], least: int) -> dict[str, float]:
     return {upper: high - missing, lower: low + missing}
 
 
-def mark(service: str, x: float, y: float, key: str, share: float) -> str:
+def mark(service: str, x: float, y: float, key: str, share: float, above: float) -> str:
     """A circle for Uber and a diamond for Lyft, so that the shape says the service too."""
-    data = f'fill="{COLORS[service]}" stroke="{SURFACE}" stroke-width="2" data-mark="{key}" data-share="{share:.4f}"'
+    data = f'fill="{COLORS[service]}" stroke="{SURFACE}" stroke-width="2"'
+    data += f' data-mark="{key}" data-share="{share:.4f}" data-above="{above:.1f}"'
     if service == "Uber":
         return f'    <circle cx="{x}" cy="{y:.1f}" r="7" {data}/>'
     return f'    <path d="M{x} {y - 9:.1f} L{x + 9} {y:.1f} L{x} {y + 9:.1f} L{x - 9} {y:.1f} Z" {data}/>'
 
 
-def spoken(month: str, day: int | None = None) -> str:
-    """Write 2026-10 as October 2026, or as October 1."""
+def spoken(month: str) -> str:
+    """Write 2026-10 as October 2026."""
     names = ("January", "February", "March", "April", "May", "June", "July")
     names += ("August", "September", "October", "November", "December")
-    name = names[int(month[5:]) - 1]
-    return f"{name} {day}" if day else f"{name} {month[:4]}"
+    return f"{names[int(month[5:]) - 1]} {month[:4]}"

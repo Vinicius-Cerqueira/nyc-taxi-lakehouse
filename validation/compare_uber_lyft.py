@@ -14,7 +14,7 @@ import duckdb
 from pyspark.sql import DataFrame, SparkSession
 
 from analysis import uber_lyft
-from sdp.contracts import HVFHV_OBSERVED, delivery_month
+from sdp.contracts import HVFHV_OBSERVED
 from sdp.hvfhv import request_to_pickup, summarize
 
 LEVELS = (
@@ -61,19 +61,20 @@ def apart(right: float | None, other: float | None) -> bool:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=uber_lyft.ROOT / "data", help="folder of the two observed files")
+    parser.add_argument("--data", type=Path, default=uber_lyft.ROOT / "data", help="folder of the observed files")
+    parser.add_argument("--month", choices=uber_lyft.MONTHS, default=uber_lyft.MONTHS[0], help="a month of the study")
     args = parser.parse_args(argv)
-    trip_file, zone_file = uber_lyft.observed_files(args.data)
-    month, took = delivery_month(trip_file.name), {"DuckDB": 0.0, "PySpark": 0.0}
+    trip_file, zone_file = uber_lyft.observed_files(args.data, args.month)
+    took = {"DuckDB": 0.0, "PySpark": 0.0}
     builder = SparkSession.builder.master("local[*]").config("spark.driver.memory", "4g").config("spark.ui.enabled", "false")
     spark = builder.config("spark.sql.shuffle.partitions", "8").getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     zones = spark.read.csv(str(zone_file), header=True, schema="LocationID INT, Borough STRING, Zone STRING, service_zone STRING")
-    trips = transform(spark.read.schema(HVFHV_OBSERVED.ddl).parquet(str(trip_file)), zones, month)
+    trips = transform(spark.read.schema(HVFHV_OBSERVED.ddl).parquet(str(trip_file)), zones, args.month)
     reasons = []
     with duckdb.connect() as db:
         start = perf_counter()
-        records = uber_lyft.load(db, trip_file, zone_file, month)
+        records = uber_lyft.load(db, trip_file, zone_file, args.month)
         took["DuckDB"] += perf_counter() - start
         print(f"{records:,} records. DuckDB {duckdb.__version__}, Spark {spark.version}", flush=True)
         for level in LEVELS:
