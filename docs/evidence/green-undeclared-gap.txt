@@ -1,0 +1,62 @@
+# The comparison with --only publish_comparison, while the gap of September 2023 was not declared
+
+Job green_workflow, 2027-01-02 10:06:53Z to 2027-01-02 10:11:16Z, 263 s, FAILED
+Parameters: none
+    publish_comparison     FAILED         263 s
+    refresh_green_tables   DISABLED       0 s
+    verify_green_files     DISABLED       0 s
+
+## publish_comparison
+
+code identity: sha256=bf964e102ad088cbb0a71b61dde93546bae48717378726b19e6627caadae171f files=42
+[OK] the services have months in common: reference [] | observed []
+[OK] yellow: every file of the common months is approved: reference [] | observed []
+[OK] yellow: every approved version passed its validation: reference [] | observed []
+[OK] green: every file of the common months is approved: reference [] | observed []
+[OK] green: every approved version passed its validation: reference [] | observed []
+[OK] Spark and DuckDB count the same records in every file: reference [] | observed []
+[OK] every service has records in every month: reference [] | observed []
+[OK] yellow: the daily volumes add up to the records of every month: reference [] | observed []
+[OK] green: the daily volumes add up to the records of every month: reference [] | observed []
+--- quiet_days
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 1, 'level': 0.3291204362663557, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 2, 'level': 0.303177306051829, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 1, 'level': 0.0007495970915632847, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 1, 'level': 0.0007335262235624924, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 1, 'level': 0.005292492154934195, 'control': 0.886002886002886}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 2, 'level': 0.0001624893366372832, 'control': 0.886002886002886}
+[MISMATCH] every day on which a provider went quiet is a declared gap: reference [] | observed ['yellow provider 1 on 2023-09-21: 33% of its usual trips, and the other service had 99% of its own', 'yellow provider 2 on 2023-09-21: 30% of its usual trips, and the other service had 99% of its own', 'yellow provider 1 on 2023-09-22: 0% of its usual trips, and the other service had 97% of its own', 'yellow provider 2 on ...
+criteria: 10; mismatches: 1; inconclusive: 0
+result saved to /Volumes/workspace/dev_<user>_nyc_green_taxi/results/service_months_<run>.json
+/databricks/python/lib/python3.12/site-packages/IPython/core/interactiveshell.py:3585: UserWarning: To exit: use 'exit', 'quit', or Ctrl-D.
+  warn("To exit: use 'exit', 'quit', or Ctrl-D.", stacklevel=1)
+
+## refresh_green_tables, from the pipeline event log
+
+
+## verify_green_files
+
+
+## The tables after the run, read in a SQL warehouse
+
+== service_months, September 2023: service, month, records, days_with_gap
+green | 2023-09 | 65439 | 0
+yellow | 2023-09 | 2846741 | 4
+== Versions of service_months: version, time (UTC), operation, rows written. The refused run added none
+0 | 19:30:02 | CREATE OR REPLACE TABLE AS SELECT | 92
+1 | 20:08:26 | CREATE OR REPLACE TABLE AS SELECT | 92
+2 | 10:06:00 | CREATE OR REPLACE TABLE AS SELECT | 92
+
+## The same task after the gap was declared again
+
+Job green_workflow, 2027-01-02 10:12:05Z to 2027-01-02 10:16:35Z, 270 s, SUCCESS
+code identity: sha256=9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50 files=42
+criteria: 11; mismatches: 0; inconclusive: 0
+
+== Versions of service_months afterwards
+0 | 19:30:02 | CREATE OR REPLACE TABLE AS SELECT | 92
+1 | 20:08:26 | CREATE OR REPLACE TABLE AS SELECT | 92
+2 | 10:06:00 | CREATE OR REPLACE TABLE AS SELECT | 92
+3 | 10:16:30 | CREATE OR REPLACE TABLE AS SELECT | 92
