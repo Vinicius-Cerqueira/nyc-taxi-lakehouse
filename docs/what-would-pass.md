@@ -1,10 +1,10 @@
 # What would still pass
 
-**7 of the 25 faults pass every check.** The worst is a file in which pickup and drop-off zones change places: every trip would start where it ended, and no check would say a word.
+**7 of the 25 faults pass every check.** The worst is a file in which pickup and drop-off zones change places: every trip would start where it ended, and no check would notice.
 
-[Overview](../README.md) · [Decisions](decisions.md) · [Architecture](architecture.md) · [Faults](../tests/faults.py) · [Test](../tests/test_what_would_pass.py) · [JSON](what-would-pass.json)
+[Overview](../README.md) · [Decisions](decisions.md) · [Faults](../tests/faults.py) · [Test](../tests/test_what_would_pass.py) · [JSON](what-would-pass.json)
 
-Each cell is the answer of a check of the project, run on the fault. "stops" fails a task. "warns" adds a line to the report, and the numbers are published. An empty cell is silence.
+Each cell is what a check said about the fault. "stops" fails a task, and "warns" adds a line to the report.
 
 <!-- matrix -->
 | Fault | Staging | Pipeline rules | Comparison with the files | Report warnings | TLC's own count | The other service | Published copies |
@@ -39,50 +39,63 @@ Each cell is the answer of a check of the project, run on the fault. "stops" fai
 | An older run ends after a newer one |  |  |  |  |  |  | stops |
 <!-- /matrix -->
 
-Four things to read with the table:
-
-- **Six more faults only warn.** Both services silent, rides sent twice, repeated rows, lost passenger counts, a doubled charge and an absurd charge stop nothing.
-- **"The other service" stops one table only**, the comparison of both services. Gold and the public views are published.
-- **A file that staging refuses never becomes a table**, so the later checks have nothing to read. Published copies are asked only when the comparison with the files passes, because otherwise nothing is copied.
-- **The early read has the wrong rows of the fault "lost and another with the same charge".** The comparison finds them too late: the reader already has them.
+- **Six more faults only warn.**
+- **"The other service" stops only the comparison of both services.**
+- **A refused file never becomes a table**. Published copies are asked only when the comparison passes.
+- **The early read has the rows of the lost and repeated trip.** The comparison finds them too late.
 
 ## What passes, and what was decided
 
-"Close" means that a check is recommended. None was added yet.
+"Close" recommends a check. None was added.
 
 | Fault | A reader would believe | Decision | Why | Reopen when |
 | --- | --- | --- | --- | --- |
-| **Pickup and drop-off zones change places** | Trips start where they end | **Close** | Yellow taxis have 2.9 to 4.4 pickups for each drop-off at JFK and LaGuardia, in all 46 months. Swapped, they would have less than 0.4 | |
-| **The clock is in UTC** | People ride four or five hours later | **Close** | The quietest hour of a month is always between 3 and 5. In UTC it would be between 7 and 10 | |
-| **The distance is in kilometers** | Trips became 61% longer | Accepted | The median distance of a month never moved more than 6.2% from the month before, so a check would be cheap. It is third in line, after the two above | A second unit shows up, or a result uses the distance |
-| **One trip in a hundred is missing** | The month had 1% fewer trips | Accepted | TLC's count moves 1 point, and warns above 1.5. Nothing else counts the trips | TLC publishes trip IDs or daily counts |
-| **One provider silent for three hours** | A slow morning | Accepted | The rule looks at whole days. A rule by the hour would have to judge hours with very few trips, and none was tried | A loss of hours is found in TLC's files |
-| **One tip changes** | The tip in Silver is the file's | Accepted | Gold and the public views have no tip, and the total charge is unchanged. The comparison reads the columns of Gold | A published table or a result reads tips from Silver |
-| **A read of the pipeline's tables before the comparison** | Gold was checked | Closed for the public views, in `dev`. Accepted for `gold_trips` | The [public views](decisions.md#gold-is-public-before-the-last-comparison) show only compared copies | Somebody else gets a grant on Gold, or `prod` gets readers |
+| **Zones change places** | Trips start where they end | **Close** | Two airports show it | |
+| **Clock in UTC** | People ride hours later | **Close** | The quietest hour shows it | |
+| **Distance in kilometers** | Trips became 61% longer | Accepted | A check is cheap, because the median distance barely moves between months. It is third in line | A result uses the distance |
+| **One trip in a hundred missing** | 1% fewer trips | Accepted | TLC's count warns above 1.5 points | TLC publishes trip IDs or daily counts |
+| **One provider silent for three hours** | A slow morning | Accepted | The rule looks at whole days. No hourly rule was tried | TLC's files lose some hours |
+| **One tip changes** | The tip in Silver is right | Accepted | Gold has no tip, and the total is unchanged | A result reads tips from Silver |
+| **A read before the comparison** | Gold was checked | Closed for the [public views](decisions.md#gold-is-public-before-the-last-comparison) in `dev`, accepted for `gold_trips` | The views show only compared copies | Others may read Gold, or `prod` gets readers |
 
 ### The two checks to add
 
-Both are one aggregate over one month. Neither would have raised a false alarm in the files of January 2023 to October 2026, yellow and green, measured with DuckDB.
+Neither would have raised a false alarm from January 2023 to October 2026.
 
-1. **The quietest hour of a month is between 2 and 5.** It held in all 92 monthly files, and for each provider with at least 30,000 trips in a month. A second test was measured: no trip starts in the hour that the clock skips in March. It held in all four years, with thousands of yellow trips in that hour a week earlier. It can only judge the March file.
-2. **At the two airports, yellow taxis pick up more than they drop off.** For green taxis it is the reverse, with 0.015 to 0.039 pickups for each drop-off. It sees a swap of a large part of a file, and not of a few trips.
+1. **The quietest hour of a month is between 2 and 5.** The skipped hour of March is empty too, but judges only March.
+2. **At JFK and LaGuardia, yellow taxis pick up more than they drop off.** Green taxis are the reverse. It misses a swap of a few trips.
+
+| Over the monthly files | Yellow | Green |
+| --- | ---: | ---: |
+| Monthly files | 46 | 46 |
+| Quietest hour of a month | 4 to 5 | 3 to 5 |
+| The same hour in UTC, 4 or 5 later | 8 to 10 | 7 to 10 |
+| Quietest hour of a provider with 30,000 trips in the month | 3 to 5 | 4 to 5 |
+| Trips from 2:00 to 2:59 on the night that skips that hour | 0 | 0 |
+| The same hour a week earlier | 3,637 to 5,251 | 19 to 49 |
+| Pickups for each drop-off at JFK and LaGuardia | 2.9 to 4.4 | 0.015 to 0.039 |
+| The same with the zones swapped | 0.23 to 0.34 | 26 to 65 |
+| Largest move of the median distance from the month before | 5.9% | 6.2% |
+| Highest charge of 2025, spread over the month with the fewest trips | US$ 0.31 | US$ 0.03 |
+
+`python -m analysis.usual_shape` reads the files in `data/` with [DuckDB](../analysis/usual_shape.py), and fails if this table is not what it finds.
 
 ## How it was measured
 
-[`faults.py`](../tests/faults.py) has four months of both services in synthetic trips: two yellow providers, Flex Fare trips, green taxis, a refund and a late trip. Yellow has 17 trips a day. Each fault changes August, and the healthy world is silent everywhere. TLC's count needs the three months before the one that it judges.
+[`faults.py`](../tests/faults.py) has four months of synthetic trips: two yellow providers, Flex Fare, green taxis, a refund and a late trip. Each fault changes August, the first month that TLC's count can judge here.
 
 ```bash
 python -m pytest -q tests/test_what_would_pass.py    # compare with the JSON and this page
-python -m tests.faults --write                       # write them again
+python -m tests.faults --write                       # write the JSON and the matrix again
 ```
 
-The test took 6 minutes on a computer with 2 cores, with one Spark session.
+The test took 6 minutes on 2 cores.
 
-**A fault of another size could be seen or missed.** These answers depend on it:
+**A fault of another size could be seen or missed:**
 
-- **The absurd charge warns only because the world is small.** The [largest charge of 2025](../analysis/exploration.md#4-charges), US$ 863,380.37, would raise the average of a month of 2.7 million trips by US$ 0.32. The report warns at 25%.
-- **Repeated rows warn at 1% of a month.** The warning starts at 0.1%. In the real files, [14 rows](../analysis/exploration.md#5-repeated-rows) repeat another one exactly, far below it.
-- **TLC's count here comes from the healthy world.** TLC's own report seems to [count the rides sent twice](../analysis/missing_days.md#tlcs-report-also-tests-the-estimate-of-rides) in some months, and to leave out the days of September 2023. Then it says nothing.
-- **The other service looks at providers with 3 trips a day here**, and with 1,000 in the project.
+- **The absurd charge warns because the world is small.** In a real month, the highest charge of 2025 moves the average by cents (last row of the table), and the report warns at 25%.
+- **Repeated rows warn from 0.1% of a month.** The real files have [14 in all](../analysis/exploration.md#5-repeated-rows).
+- **TLC's count comes from the healthy world.** The real one seems to [count rides sent twice](../analysis/missing_days.md#tlcs-report-also-tests-the-estimate-of-rides) too.
+- **The other service starts at 3 trips a day here**, and at 1,000 in the project.
 
-The fixed totals of the acceptance job belong to the reviewed files, so they cannot judge a new one. Its check of the last load needs the history of a real table and was not asked.
+The fixed totals and the check of the last load need the real tables, and were not asked.
