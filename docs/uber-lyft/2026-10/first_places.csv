@@ -17,6 +17,9 @@ month,rule,rank,zone_id,zone,borough,day_type,hours,usable,over_10_min,days,per_
 2026-10,"No shared, wheelchair or MTA request",1,138,LaGuardia Airport,Queens,weekday,20-24,92983,56185,22,2553.9
 2026-10,"No shared, wheelchair or MTA request",2,132,JFK Airport,Queens,weekend,20-24,30553,10196,9,1132.9
 2026-10,"No shared, wheelchair or MTA request",3,39,Canarsie,Brooklyn,weekday,06-10,28915,8044,22,365.6
+2026-10,No pickup at JFK or LaGuardia,1,39,Canarsie,Brooklyn,weekday,06-10,29154,8137,22,369.9
+2026-10,No pickup at JFK or LaGuardia,2,92,Flushing,Queens,weekend,20-24,10120,2903,9,322.6
+2026-10,No pickup at JFK or LaGuardia,3,34,Brooklyn Navy Yard,Brooklyn,weekend,00-06,6877,2567,9,285.2
 2026-10,Hours and days of the request,1,138,LaGuardia Airport,Queens,weekday,20-24,96109,58998,22,2681.7
 2026-10,Hours and days of the request,2,132,JFK Airport,Queens,weekend,20-24,31638,10971,9,1219.0
 2026-10,Hours and days of the request,3,39,Canarsie,Brooklyn,weekday,06-10,29007,7926,22,360.3

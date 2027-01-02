@@ -14,17 +14,19 @@ AREAS = {  # As in the tables, with what the name leaves out
     "Central Manhattan": "below East 96th and West 110th Street",
     "Everywhere else": "the other boroughs and upper Manhattan",
 }
-COLUMNS = {"p50_seconds": (24, "Half the trips took up to"), "p90_seconds": (326, "Nine in ten took up to")}
-PIXELS_PER_SECOND = 0.3
+COLUMNS = {"p50_seconds": (24, "Half the trips took up to"), "p90_seconds": (290, "Nine in ten took up to")}
+PIXELS_PER_SECOND = 0.28
 PIXELS_PER_SHARE = 160  # In the picture of the weeks. Every panel has this scale and the height that it needs.
 FIRST, WEEK, MONTH = 122, 50, 222  # Where the first week is, and how far the next week and the next month are
 SURFACE, INK, MUTED = "#0e1e2c", "#f7fafc", "#c1ceda"
 COLORS = {"Uber": "#3987e5", "Lyft": "#c98500"}
 
 
-def draw(months: list[dict[str, list[dict]]]) -> dict[str, str]:
-    """The first picture shows the first of these months. The second one shows its places in all of them."""
-    return dict(zip(NAMES, (sooner_picture(months[0]["areas"]), places_picture(months)), strict=True))
+def draw(months: list[dict[str, list[dict]]], clear: int) -> dict[str, str]:
+    """The first picture shows the first of these months. The second one shows its places in all of them.
+
+    Under clear seconds of difference, the first one does not say who was sooner."""
+    return dict(zip(NAMES, (sooner_picture(months[0]["areas"], clear), places_picture(months)), strict=True))
 
 
 def text(x: float, y: float, words: str, size: int = 18, weight: int = 400, color: str = MUTED, anchor: str = "") -> str:
@@ -53,7 +55,7 @@ def picture(title: str, description: str, height: int, body: list[str]) -> str:
     ])  # fmt: skip
 
 
-def sooner_picture(areas: list[dict]) -> str:
+def sooner_picture(areas: list[dict], clear: int) -> str:
     """Compare both services at the median and at the 90th percentile, in the city and in its two parts."""
     rows = {(row["area"], row["service"]): row for row in areas if row["rule"] == MAIN}
     month = spoken(areas[0]["month"])
@@ -67,29 +69,38 @@ def sooner_picture(areas: list[dict]) -> str:
             body.append(text(24 + 11.2 * len(area), y, note))
         for column, (x, heading) in COLUMNS.items():
             times = {service: rows[area, service][column] for service in COLORS}
-            body += pair_of_bars(times, x, y + 10, f"{area}/{column}")
+            close = abs(whole_seconds(times["Uber"]) - whole_seconds(times["Lyft"])) < clear
+            body += pair_of_bars(times, x, y + 10, f"{area}/{column}", close)
             spelled = ", ".join(f"{service} {clock(seconds)}" for service, seconds in times.items())
-            said.append(f"{area}, {heading.lower()}: {spelled}")
+            said.append(f"{area}, {heading.lower()}: {spelled}{', too close to call' if close else ''}")
         y += 98
     body.append(text(24, y + 6, f"{trips / 1e6:.1f} million trips in TLC’s files."))
     body.append(text(24, y + 32, "A request that ended without a pickup is not in them."))
+    if any(line.endswith("too close to call") for line in said):
+        y += 26
+        body.append(text(24, y + 32, f"Too close to call: less than {clear} seconds apart."))
     description = f"Minutes from request to pickup on completed trips in {month}. {'. '.join(said)}."
     return picture("Uber or Lyft: request to pickup, completed trips", description, y + 52, body)
 
 
-def pair_of_bars(times: dict[str, float], x: int, y: int, key: str) -> list[str]:
-    """Draw one bar per service with its name inside and its time at the end. The shorter one says sooner."""
-    shown, lines = {service: whole_seconds(seconds) for service, seconds in times.items()}, []
+def pair_of_bars(times: dict[str, float], x: int, y: int, key: str, close: bool) -> list[str]:
+    """Draw one bar per service with its name inside and its time at the end. The shorter one says sooner.
+
+    When it is too close to call, both times look the same, and one label stands next to the two of them."""
+    lines = []
     for number, (service, seconds) in enumerate(times.items()):
-        sooner = shown[service] < max(shown.values())
+        sooner = not close and seconds == min(times.values())
         top, width = y + 28 * number, seconds * PIXELS_PER_SECOND
-        data = f'data-bar="{key}/{service}" data-seconds="{seconds}" data-sooner="{"yes" if sooner else "no"}"'
+        data = f'data-bar="{key}/{service}" data-seconds="{seconds}" data-sooner="{"close" if close else "yes" if sooner else "no"}"'
         lines.append(f'    <rect x="{x}" y="{top}" height="24" rx="4" fill="{COLORS[service]}" {data} width="{width:.2f}"/>')
         lines.append(text(x + 9, top + 18, service, 18, 700, SURFACE))
         time_at, time = round(x + width + 9, 1), clock(seconds)
         lines.append(strong(time_at, top + 19, time) if sooner else text(time_at, top + 19, time, 20))
         if sooner:
             lines.append(text(round(x + width + 62, 1), top + 18, "sooner", 18, 600, INK))
+    if close:
+        label = round(x + max(times.values()) * PIXELS_PER_SECOND + 62, 1)
+        lines += [text(label, y + 18 + 28 * number, words, 18, 600, INK) for number, words in enumerate(("too close", "to call"))]
     return lines
 
 

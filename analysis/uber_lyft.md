@@ -4,19 +4,21 @@
 
 **Uber, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, half of New York's Uber trips began within 4:30 of the request, 24 seconds sooner than Lyft's. But one Uber trip in ten took longer than 10:38, and one Lyft trip in ten longer than 9:29. There the order is the opposite.
 
-**Central Manhattan is the exception.** Uber was sooner in both cases there. In the rest of the city the typical trips are 9 seconds apart, and Lyft's slow ones are two minutes shorter.
+**Central Manhattan is the exception.** Uber was sooner in both cases there. In the rest of the city the typical trips are 9 seconds apart, which is too close to call, and Lyft's slow ones are two minutes shorter.
 
 **September gives the same order.** Lyft's lead for the slow pickups is larger there, and Uber's for the typical trip is smaller. [What repeats and what does not](#does-it-repeat-in-september)
 
-![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, then 11:21 and 9:22.](../docs/uber-lyft.svg)
+![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, too close to call, then 11:21 and 9:22.](../docs/uber-lyft.svg)
 
 | Completed trips | Half took up to, Uber | Lyft | Sooner | Nine in ten took up to, Uber | Lyft | Sooner |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | New York City | 4:30 | 4:54 | Uber, 24 s | 10:38 | 9:29 | Lyft, 69 s |
 | Central Manhattan | 4:01 | 4:52 | Uber, 51 s | 9:00 | 9:49 | Uber, 49 s |
-| Everywhere else | 4:45 | 4:54 | Uber, 9 s | 11:21 | 9:22 | Lyft, 119 s |
+| Everywhere else | 4:45 | 4:54 | too close, 9 s | 11:21 | 9:22 | Lyft, 119 s |
 
 "Nine in ten took up to" is the 90th percentile. Of ten trips, nine began within that time and one took longer. The table stands on 16,099,717 Uber trips and 6,345,256 Lyft trips, 98.9% and 98.6% of their records.
+
+**Less than 10 seconds apart is too close to call.** Each company sends its own times. The limit is a choice for reading the results, and not a measured error.
 
 **These are trips that happened.** A request that was cancelled, or that never got a car, is not in TLC's files. So this is the time from request to pickup, and not the wait of everybody who asked.
 
@@ -26,6 +28,8 @@
 
 **The order also repeats.** 1,714 of 2,588 combinations of zone, hours and type of day have at least 200 trips of each service in each of four weeks. They have 93.8% of the trips. Outside central Manhattan, half of them had Uber ahead at the median and Lyft ahead at the 90th percentile [in all four weeks](../docs/hvfhv-pilot.md#who-was-ahead-in-every-week). The opposite never happened.
 
+**Nor is it only the airports.** Without the pickups at JFK and LaGuardia, Lyft is still 63 seconds sooner at the 90th percentile in October 2026, and 95 in September 2026. With them it is 69 and 94.
+
 ## Does it repeat in September?
 
 **Who is sooner does. The list of places does in part.** [What September had to show](../docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read. [Eleven of thirteen answers](../docs/hvfhv-pilot.md#september-next-to-october) are the same.
@@ -34,13 +38,24 @@
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | New York City | 4:34 | 4:47 | Uber, 13 s | 11:00 | 9:26 | Lyft, 94 s |
 | Central Manhattan | 4:02 | 4:41 | Uber, 39 s | 9:14 | 9:43 | Uber, 29 s |
-| Everywhere else | 4:51 | 4:49 | Lyft, 2 s | 11:44 | 9:20 | Lyft, 144 s |
+| Everywhere else | 4:51 | 4:49 | too close, 2 s | 11:44 | 9:20 | Lyft, 144 s |
 
 The table stands on 15,236,491 Uber trips and 5,501,407 Lyft trips, 98.9% and 98.7% of their records.
 
 - **Lyft's shorter slow pickups are the firmest result.** Outside central Manhattan they are ahead by 119 seconds in October and 144 in September. In the whole city, the same mix of zones and hours leaves the gap as it is.
-- **Uber's lead for the typical trip is thin.** It went from 24 seconds to 13. With the same mix on both sides, 9 to 12 are left. Under 10 this study names nobody, because each company sends its own times. Outside central Manhattan that is the case in both months: 9 seconds for Uber in October, and 2 for Lyft in September.
-- **One of October's three places did not come back.** The next section says which.
+- **Uber's lead for the typical trip is thin.** It went from 24 seconds to 13. With the same mix on both sides, 9 to 12 are left, and the 9 are too close to call. So are the typical trips outside central Manhattan, in both months.
+- **One of October's three places did not come back.** [The list of places](#where-should-an-operations-team-look-first) says which.
+
+## How many trips begin within 5 or 10 minutes?
+
+**Uber has more trips that begin within five minutes, and Lyft more within ten.** It is the same answer in another form, and both months give it:
+
+| Completed trips that began | Within 5 minutes, Uber | Lyft | Within 10 minutes, Uber | Lyft |
+| --- | ---: | ---: | ---: | ---: |
+| October 2026 | 56.5% | 51.8% | 88.3% | 91.6% |
+| September 2026 | 55.4% | 53.6% | 87.2% | 91.7% |
+
+These two limits were chosen after the results were known, and no rule uses them. They do not say what the same person would get by changing the app.
 
 ## Where should an operations team look first?
 
@@ -73,7 +88,7 @@ A combination enters the list when at least one in five trips of each service to
 ## What these numbers do not show
 
 - **A cause.** Drivers, traffic and riders differ between the services too. Nothing here says that a platform made the difference.
-- **Rides booked ahead.** In 266,597 records the request comes after the pickup. They look like bookings, and nothing in the file says so. They are counted and left out. [Six other rules](../docs/hvfhv-pilot.md#which-conclusions-survive-another-rule) change no order above, and no gap by more than 4 seconds.
+- **Rides booked ahead.** In 266,597 records the request comes after the pickup. They look like bookings, and nothing in the file says so. They are counted and left out. [Six other rules](../docs/hvfhv-pilot.md#which-conclusions-survive-another-rule) turn no order around, and move no gap by more than 4 seconds.
 - **That both start the clock at the same moment.** Each company sends its own times. A gap of a few seconds, such as the one outside central Manhattan at the median, could come from how each one records a request. So could a part of Uber's 13 seconds in September. Two minutes are harder to explain that way.
 - **Another season.** Only September and October 2026 were read.
 
