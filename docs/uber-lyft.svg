@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="494" viewBox="0 0 640 494" role="img" aria-labelledby="title desc">
+  <title id="title">Uber or Lyft: request to pickup, completed trips</title>
+  <desc id="desc">Minutes from request to pickup on completed trips in October 2026. New York City, half the trips took up to: Uber 4:30, Lyft 4:54. New York City, nine in ten took up to: Uber 10:38, Lyft 9:29. Central Manhattan, half the trips took up to: Uber 4:01, Lyft 4:52. Central Manhattan, nine in ten took up to: Uber 9:00, Lyft 9:49. Everywhere else, half the trips took up to: Uber 4:45, Lyft 4:54. Everywhere else, nine in ten took up to: Uber 11:21, Lyft 9:22.</desc>
+  <rect width="640" height="494" rx="16" fill="#0e1e2c"/>
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Uber or Lyft: request to pickup, completed trips</text>
+    <text x="24" y="73" font-size="19" font-weight="400" fill="#c1ceda">Who was sooner? Minutes and seconds, October 2026</text>
+    <text x="24" y="112" font-size="19" font-weight="600" fill="#f7fafc">Half the trips took up to</text>
+    <text x="326" y="112" font-size="19" font-weight="600" fill="#f7fafc">Nine in ten took up to</text>
+    <text x="24" y="148" font-size="20" font-weight="700" fill="#f7fafc">New York City</text>
+    <rect x="24" y="158" height="24" rx="4" fill="#3987e5" data-bar="New York City/p50_seconds/Uber" data-seconds="270.0" data-sooner="yes" width="81.00"/>
+    <text x="33" y="176" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="114" y="177" font-size="20" font-weight="700" fill="#f7fafc">4:30</text>
+    <text x="167" y="176" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <rect x="24" y="186" height="24" rx="4" fill="#c98500" data-bar="New York City/p50_seconds/Lyft" data-seconds="294.0" data-sooner="no" width="88.20"/>
+    <text x="33" y="204" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="121.2" y="205" font-size="20" font-weight="400" fill="#c1ceda">4:54</text>
+    <rect x="326" y="158" height="24" rx="4" fill="#3987e5" data-bar="New York City/p90_seconds/Uber" data-seconds="638.0" data-sooner="no" width="191.40"/>
+    <text x="335" y="176" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="526.4" y="177" font-size="20" font-weight="400" fill="#c1ceda">10:38</text>
+    <rect x="326" y="186" height="24" rx="4" fill="#c98500" data-bar="New York City/p90_seconds/Lyft" data-seconds="569.0" data-sooner="yes" width="170.70"/>
+    <text x="335" y="204" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="505.7" y="205" font-size="20" font-weight="700" fill="#f7fafc">9:29</text>
+    <text x="558.7" y="204" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <text x="24" y="246" font-size="20" font-weight="700" fill="#f7fafc">Central Manhattan</text>
+    <text x="214.4" y="246" font-size="18" font-weight="400" fill="#c1ceda">below East 96th and West 110th Street</text>
+    <rect x="24" y="256" height="24" rx="4" fill="#3987e5" data-bar="Central Manhattan/p50_seconds/Uber" data-seconds="241.0" data-sooner="yes" width="72.30"/>
+    <text x="33" y="274" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="105.3" y="275" font-size="20" font-weight="700" fill="#f7fafc">4:01</text>
+    <text x="158.3" y="274" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <rect x="24" y="284" height="24" rx="4" fill="#c98500" data-bar="Central Manhattan/p50_seconds/Lyft" data-seconds="292.0" data-sooner="no" width="87.60"/>
+    <text x="33" y="302" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="120.6" y="303" font-size="20" font-weight="400" fill="#c1ceda">4:52</text>
+    <rect x="326" y="256" height="24" rx="4" fill="#3987e5" data-bar="Central Manhattan/p90_seconds/Uber" data-seconds="540.0" data-sooner="yes" width="162.00"/>
+    <text x="335" y="274" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="497" y="275" font-size="20" font-weight="700" fill="#f7fafc">9:00</text>
+    <text x="550" y="274" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <rect x="326" y="284" height="24" rx="4" fill="#c98500" data-bar="Central Manhattan/p90_seconds/Lyft" data-seconds="589.0" data-sooner="no" width="176.70"/>
+    <text x="335" y="302" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="511.7" y="303" font-size="20" font-weight="400" fill="#c1ceda">9:49</text>
+    <text x="24" y="344" font-size="20" font-weight="700" fill="#f7fafc">Everywhere else</text>
+    <text x="192" y="344" font-size="18" font-weight="400" fill="#c1ceda">the other boroughs and upper Manhattan</text>
+    <rect x="24" y="354" height="24" rx="4" fill="#3987e5" data-bar="Everywhere else/p50_seconds/Uber" data-seconds="285.0" data-sooner="yes" width="85.50"/>
+    <text x="33" y="372" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="118.5" y="373" font-size="20" font-weight="700" fill="#f7fafc">4:45</text>
+    <text x="171.5" y="372" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <rect x="24" y="382" height="24" rx="4" fill="#c98500" data-bar="Everywhere else/p50_seconds/Lyft" data-seconds="294.0" data-sooner="no" width="88.20"/>
+    <text x="33" y="400" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="121.2" y="401" font-size="20" font-weight="400" fill="#c1ceda">4:54</text>
+    <rect x="326" y="354" height="24" rx="4" fill="#3987e5" data-bar="Everywhere else/p90_seconds/Uber" data-seconds="681.0" data-sooner="no" width="204.30"/>
+    <text x="335" y="372" font-size="18" font-weight="700" fill="#0e1e2c">Uber</text>
+    <text x="539.3" y="373" font-size="20" font-weight="400" fill="#c1ceda">11:21</text>
+    <rect x="326" y="382" height="24" rx="4" fill="#c98500" data-bar="Everywhere else/p90_seconds/Lyft" data-seconds="562.0" data-sooner="yes" width="168.60"/>
+    <text x="335" y="400" font-size="18" font-weight="700" fill="#0e1e2c">Lyft</text>
+    <text x="503.6" y="401" font-size="20" font-weight="700" fill="#f7fafc">9:22</text>
+    <text x="556.6" y="400" font-size="18" font-weight="600" fill="#f7fafc">sooner</text>
+    <text x="24" y="448" font-size="18" font-weight="400" fill="#c1ceda">22.4 million trips in TLC’s files.</text>
+    <text x="24" y="474" font-size="18" font-weight="400" fill="#c1ceda">A request that ended without a pickup is not in them.</text>
+  </g>
+</svg>

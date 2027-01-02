@@ -28,6 +28,16 @@ def round_half_up(value, places: int = 2) -> Decimal:
     return Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
 
 
+def clock(seconds: float) -> str:
+    """Write seconds as minutes and seconds, as in 4:30."""
+    whole = whole_seconds(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def whole_seconds(seconds: float) -> int:
+    return int(round_half_up(repr(float(seconds)), 0))
+
+
 def percentage(part: int, whole: int, places: int = 2) -> str:
     return format_decimal(round_half_up(Decimal(part) * 100 / Decimal(whole), places), places) + "%"
 
