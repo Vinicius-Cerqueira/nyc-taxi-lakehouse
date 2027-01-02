@@ -92,6 +92,18 @@ In 266,597 records the request comes after the pickup. They are at most 4.1% (Ly
 - A place is on the list when at least one in five trips of each service is a long pickup in each of the four weeks.
 - The minimums came from the counts alone, before any interval by zone was read.
 
+## Rules fixed before September was read
+
+The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were committed before any interval of September was read. Only the first and the last pickup time in the footer of its file were known.
+
+- **The method does not change.** The interval, the hours, the weeks, the minimums and the parts of the city are the ones above. The line of central Manhattan came after a first look at October. For September it was fixed in advance.
+- **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps.
+- **A place is the same when it is slow again.** One in five trips of each service has to take more than ten minutes in each of the four weeks.
+- **Thirteen answers are compared:** the six of the first table of the study, two with the same mix on both sides, the most common order in all four weeks, the three places, and the first one of the list.
+- **If LaGuardia is not slow again, the study stops recommending it first.** If one of the first six answers changes, the study says so at the top.
+
+Each month has a holiday on a Monday, and it counts as a weekday: Labor Day on September 7, and Columbus Day on October 12.
+
 ## Still a hypothesis
 
 - **The negative intervals are rides booked ahead.** They go to an airport more often, they are twice as long, and Uber's fall on round times. No request came more than 3 hours and 10 minutes before its pickup. A ride booked the day before would show more, if `request_datetime` were the moment of the booking. It could be the time that the ride was booked for. Only Uber, Lyft or TLC can say.

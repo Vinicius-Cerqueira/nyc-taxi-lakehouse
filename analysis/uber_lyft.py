@@ -36,6 +36,8 @@ LONG = 600  # Seconds. Ten minutes is next to the 90th percentile of both servic
 LONG_SHARE = 0.2
 WEEK_MINIMUM = 200  # Usable trips of each service in each of the four weeks, for a zone in some hours
 ZONE_MINIMUM = 1000  # And in the month, for a whole zone
+# Fixed before a second month was read. The pilot page has the other rules for it.
+CLEAR = 10  # Seconds. Each company sends its own times, so a smaller gap does not say who was sooner.
 
 CITY = "New York City"
 AREAS = (CITY, "Central Manhattan", "Everywhere else")
@@ -58,6 +60,12 @@ MIXES = {  # The cells that weigh the same on both sides, and the weight of each
     "Uber's mix": (CELL, "uber"),
     "Lyft's mix": (CELL, "lyft"),
     "The mix of all trips, hour by hour": ("zone_id, hour_of_week", "uber + lyft"),
+}
+ORDERS = {  # Who was sooner in all four weeks, at the median and at the 90th percentile
+    ("Uber", "Uber"): "Uber at both",
+    ("Lyft", "Lyft"): "Lyft at both",
+    ("Uber", "Lyft"): "Uber at the median, Lyft at P90",
+    ("Lyft", "Uber"): "Lyft at the median, Uber at P90",
 }
 
 KEYS = {
@@ -304,9 +312,14 @@ def read_tables(folder: Path) -> dict[str, Rows]:
 # Tables of the pages
 
 
+def lead(uber: dict, lyft: dict, column: str) -> int:
+    """Return by how many seconds Uber was sooner, from the times as the pages show them. Below zero, Lyft was."""
+    return whole_seconds(lyft[column]) - whole_seconds(uber[column])
+
+
 def gap(uber: dict, lyft: dict, column: str) -> str:
-    """Say who was sooner and by how many seconds, from the times as the pages show them."""
-    seconds = whole_seconds(lyft[column]) - whole_seconds(uber[column])
+    """Say who was sooner and by how many seconds."""
+    seconds = lead(uber, lyft, column)
     return "the same" if not seconds else f"{'Uber' if seconds > 0 else 'Lyft'}, {abs(seconds)} s"
 
 
@@ -332,22 +345,24 @@ def mix_table(tables: dict[str, Rows]) -> list[str]:
     return markdown(["The whole city", "Trips", "Sooner at the median", "Sooner at the 90th percentile"], lines)
 
 
-def order_table(tables: dict[str, Rows]) -> list[str]:
-    """Count the cells in which the order is the same in the four weeks, by who was sooner at each percentile."""
+def stable_orders(tables: dict[str, Rows], area: str) -> tuple[dict[str, int], int]:
+    """Count the cells of this area in which the order was the same in the four weeks, by that order, and all cells."""
     areas = {row["zone_id"]: row["area"] for row in tables["zones"]}
     cells = {}
     for row in tables["zone_hours"]:
-        if row["compared"] == "yes":
+        if row["compared"] == "yes" and areas[row["zone_id"]] == area:
             cells.setdefault(tuple(row[key] for key in KEYS["zone_hours"][1:]), {})[row["service"]] = row
+    weeks = ("weeks_sooner_p50", "weeks_sooner_p90")
+    found = [tuple(always_sooner(cell, column) for column in weeks) for cell in cells.values()]
+    return {name: found.count(order) for order, name in ORDERS.items()}, len(cells)
+
+
+def order_table(tables: dict[str, Rows]) -> list[str]:
     lines = []
     for area in AREAS[1:]:
-        mine = [cell for (zone, *_), cell in cells.items() if areas[zone] == area]
-        orders = [tuple(always_sooner(cell, column) for column in ("weeks_sooner_p50", "weeks_sooner_p90")) for cell in mine]
-        kinds = [("Uber", "Uber"), ("Lyft", "Lyft"), ("Uber", "Lyft"), ("Lyft", "Uber")]
-        counts = [orders.count(kind) for kind in kinds]
-        lines.append((area, len(mine), *counts, len(mine) - sum(counts)))
-    header = ["Zone, hours and type of day", "Compared", "Uber at both", "Lyft at both", "Uber at the median, Lyft at P90"]
-    return markdown([*header, "Lyft at the median, Uber at P90", "Not the same every week"], lines)
+        orders, cells = stable_orders(tables, area)
+        lines.append((area, cells, *orders.values(), cells - sum(orders.values())))
+    return markdown(["Zone, hours and type of day", "Compared", *ORDERS.values(), "Not the same every week"], lines)
 
 
 def always_sooner(cell: dict[str, dict], column: str) -> str | None:
@@ -473,9 +488,13 @@ def most_excluded_line(tables: dict[str, Rows]) -> str:
     return f"They are at most {found[0]} of the records of a service in a compared zone, and {found[1]} in a zone in some hours."
 
 
+def recurrent_cells(tables: dict[str, Rows]) -> set[tuple]:
+    return {tuple(row[key] for key in KEYS["zone_hours"][1:]) for row in tables["recurrent_weeks"]}
+
+
 def recurrent_line(tables: dict[str, Rows]) -> str:
     """Say how many combinations have long pickups in every week, and what part of them the airports have."""
-    cells = {tuple(row[key] for key in KEYS["zone_hours"][1:]) for row in tables["recurrent_weeks"]}
+    cells = recurrent_cells(tables)
     rows = [row for row in tables["zone_hours"] if tuple(row[key] for key in KEYS["zone_hours"][1:]) in cells]
     airports = sum(row["over_10_min"] for row in rows if row["zone_id"] in AIRPORTS)
     share = percentage(airports, sum(row["over_10_min"] for row in rows), 0)
@@ -517,6 +536,81 @@ def negative_table(db: duckdb.DuckDBPyConnection) -> list[str]:
         lines.append((name, row["records"], *shares, f"{row['miles']:.1f}", row["records"] - row["with_arrival"]))
     header = ["Interval", "Records", "Request on a full minute", "On a full five minutes", "Driver there before the request"]
     return markdown([*header, "To an airport", "Miles, mean", "No arrival time"], lines)
+
+
+# A second month
+
+
+def sooner(uber: dict, lyft: dict, column: str) -> str:
+    """Name the service that was sooner. A gap under CLEAR names neither."""
+    seconds = lead(uber, lyft, column)
+    return "neither" if abs(seconds) < CLEAR else "Uber" if seconds > 0 else "Lyft"
+
+
+def named_by_all(pairs: list[tuple[dict, dict]], column: str) -> tuple[str, str]:
+    """Return the gaps of these pairs, in words, and the service that every pair names."""
+    named = {sooner(*both, column) for both in pairs}
+    if len(named) > 1:
+        return ("depends on the mix",) * 2
+    [service] = named
+    seconds = sorted({abs(lead(*both, column)) for both in pairs})
+    size = f"{seconds[0]} to {seconds[-1]} s" if len(seconds) > 1 else f"{seconds[0]} s"
+    return f"{'too close' if service == 'neither' else service}, {size}", service
+
+
+def answers(tables: dict[str, Rows], places: Rows) -> list[tuple[str, str, object]]:
+    """Answer in one month what the study says about the first one. places are the first three of the first month.
+
+    Each answer has its question, its numbers, and the service, the order or the place that it names."""
+    groups = {area: [pair(tables["areas"], area=area, rule=MAIN)] for area in AREAS}
+    groups["The same mix on both sides"] = [pair(tables["areas"], area=CITY, rule=mix) for mix in MIXES]
+    found = []
+    for name, pairs in groups.items():
+        for column, part in zip(PERCENTILES, ("half the trips", "nine in ten"), strict=True):
+            found.append((f"{name}, {part}", *named_by_all(pairs, column)))
+    orders, cells = stable_orders(tables, AREAS[2])
+    order = max(orders, key=orders.get)
+    question = "Most common order in all four weeks, outside central Manhattan"
+    found.append((question, f"{order}: {orders[order]:,} of {cells:,}", order))
+    for place in places:
+        both = pair(tables["zone_hours"], **{key: place[key] for key in KEYS["zone_hours"][1:]})
+        shares = " and ".join(percentage(row["over_10_min"], row["usable"], 1) for row in both)
+        weeks = [row["weeks_long"] for row in both]
+        shown = "too few trips" if None in weeks else f"{shares}, {min(weeks)} of 4 weeks"
+        found.append((place_name(place), shown, weeks == [4, 4]))
+    first = next((row for row in tables["first_places"] if row["rule"] == MAIN and row["rank"] == 1), None)
+    cell = first and tuple(first[key] for key in KEYS["zone_hours"][1:])
+    return [*found, ("First place in the list", place_name(first) if first else "none", cell)]
+
+
+def repeated(first: dict[str, Rows], second: dict[str, Rows]) -> list[tuple[str, str, str, str]]:
+    """Put the answers of two months side by side. They are the same when they name the same service, order or place."""
+    places = [row for row in first["first_places"] if row["rule"] == MAIN]
+    both = zip(answers(first, places), answers(second, places), strict=True)
+    return [(question, shown, later, "yes" if names == named else "no") for (question, shown, names), (_, later, named) in both]
+
+
+def month_of(tables: dict[str, Rows]) -> str:
+    return uber_lyft_charts.spoken(tables["areas"][0]["month"])
+
+
+def repeat_table(first: dict[str, Rows], second: dict[str, Rows]) -> list[str]:
+    header = ["What the study says", month_of(first), month_of(second), "The same"]
+    return markdown(header, repeated(first, second), text_columns=4)
+
+
+def repeat_line(first: dict[str, Rows], second: dict[str, Rows]) -> str:
+    lines = repeated(first, second)
+    return f"{sum(same == 'yes' for *_, same in lines)} of these {len(lines)} answers are the same in {month_of(second)}."
+
+
+def recurrent_again_line(first: dict[str, Rows], second: dict[str, Rows]) -> str:
+    """Say how many of the combinations with long pickups come back, and how many the second month has."""
+    before, after = recurrent_cells(first), recurrent_cells(second)
+    return (
+        f"Of the {len(before)} combinations with long pickups in every week of {month_of(first)}, {len(before & after)} have "
+        f"them in every week of {month_of(second)} too. {month_of(second)} has {len(after)}."
+    )
 
 
 # The command
