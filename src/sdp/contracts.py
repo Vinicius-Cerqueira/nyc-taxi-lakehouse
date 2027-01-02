@@ -131,6 +131,40 @@ GREEN_CONTRACTS = (
 )
 _BY_SERVICE = {"yellow": CONTRACTS, "green": GREEN_CONTRACTS}
 
+# The file of Uber and Lyft rides, as a study observed it in one month. It has no fare of a taximeter and no provider.
+# contract_for() does not know it on purpose. Nobody approved a file with these columns, so the lakehouse refuses them.
+HVFHV_OBSERVED = SourceContract(
+    "2026-10",
+    {
+        "hvfhs_license_num": "STRING",
+        "dispatching_base_num": "STRING",
+        "originating_base_num": "STRING",
+        "request_datetime": "TIMESTAMP_NTZ",
+        "on_scene_datetime": "TIMESTAMP_NTZ",
+        "pickup_datetime": "TIMESTAMP_NTZ",
+        "dropoff_datetime": "TIMESTAMP_NTZ",
+        "PULocationID": "INT",
+        "DOLocationID": "INT",
+        "trip_miles": "DOUBLE",
+        "trip_time": "BIGINT",
+        "base_passenger_fare": "DOUBLE",
+        "tolls": "DOUBLE",
+        "bcf": "DOUBLE",
+        "sales_tax": "DOUBLE",
+        "congestion_surcharge": "DOUBLE",
+        "airport_fee": "DOUBLE",
+        "tips": "DOUBLE",
+        "driver_pay": "DOUBLE",
+        "shared_request_flag": "STRING",
+        "shared_match_flag": "STRING",
+        "access_a_ride_flag": "STRING",
+        "wav_request_flag": "STRING",
+        "wav_match_flag": "STRING",
+        "cbd_congestion_fee": "DOUBLE",
+    },
+    "fhvhv",
+)
+
 
 def delivery_month(file_name: str) -> str:
     return _DELIVERY_MONTH.search(file_name)[0]

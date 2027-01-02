@@ -1,44 +1,104 @@
-# Pilot design: Uber and Lyft rides in October 2026
+# Uber and Lyft rides: what was measured, and what is still a hypothesis
 
-[Overview](../README.md) · [Green taxis](../analysis/green.md) · [Decisions](decisions.md)
+[Overview](../README.md) · [The study](../analysis/uber_lyft.md) · [Tables](uber-lyft/README.md) · [Green taxis](../analysis/green.md) · [Decisions](decisions.md)
 
-**This is a design.** No code or table of this project reads these files. The numbers come from a first look at one file, on January 1, 2027, and nobody approved that version.
+This page began as the design of a pilot. [The study](../analysis/uber_lyft.md) has answered its question for one month, October 2026. **No pipeline or table of the lakehouse reads these files.** The [list of observed versions](../config/hvfhv_manifest.json) says `pending`, and the lakehouse still refuses a file with this name.
 
-## The question
+## Measured
 
-**How long do riders wait for an Uber or a Lyft, and where is the wait longest?** The yellow and green files cannot answer. They have no time of the request.
+**The first look repeats.** It had counted by file, and the same file gives the same counts and percentiles again, to the second. Counting by local pickup month changes nothing: every pickup in the file is in October, the September file ends on September 30 at 23:59:59, and TLC has not published November.
 
-## What the first look showed
+| Service | Records | A time missing | Negative | Zero | Positive | Usable | Coverage | Unknown place |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uber | 16,273,187 | 0 | 173,470 | 327 | 16,099,390 | 16,099,717 | 98.93% | 844 |
+| Lyft | 6,438,383 | 0 | 93,127 | 114 | 6,345,142 | 6,345,256 | 98.55% | 741 |
 
-| Company | Trip records | Request after the pickup | Share | Median wait | 90th percentile |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `HV0003`, Uber | 16,273,187 | 173,470 | 1.07% | 270 s | 638 s |
-| `HV0005`, Lyft | 6,438,383 | 93,127 | 1.45% | 294 s | 569 s |
+Usable means that both times are there and that the request is not after the pickup. A zero is usable. A negative interval is never turned into zero.
 
-**The 266,597 inverted times are not random errors.** They look like rides that were booked for later:
+**What the minimums leave out.** A zone is compared with 1,000 usable trips of each service, and a zone in some hours with 200 in each of four weeks. With 200 trips, the 90th percentile of a week lies between the true 86th and 94th in 95 of 100 samples.
 
-- The request falls on a full minute in 91% of Uber's and 40% of Lyft's. In the other records, it does in about 2%.
-- The driver was at the pickup place before the "request" in more than 99% of them.
-- These trips are 10.5 miles long on average, against 4.9 for the others.
+| Compared | Kept | Of | Usable trips kept | Left out |
+| --- | ---: | ---: | ---: | ---: |
+| Zones | 245 | 261 | 22,421,735 | 0.10% |
+| Zones by hours and type of day | 1,714 | 2,588 | 21,061,277 | 6.16% |
 
-TLC describes `request_datetime` as the time "when passenger requested to be picked up". For a booked ride, that can be the time of the booking, or the time the rider asked for. Nothing in the file marks a booked ride, so this stays a hypothesis.
+### The same mix on both sides
 
-**Dropping only the inverted records would bias the wait.** It removes the booked rides whose driver came early and keeps the ones whose driver came late.
+Each combination of zone, hours and type of day gets the same weight for Uber and for Lyft. What is left of the city's gap is not about where and when each one drives:
 
-## What the pilot would publish
+| The whole city | Trips | Sooner at the median | Sooner at the 90th percentile |
+| --- | ---: | ---: | ---: |
+| As recorded | 22,444,973 | Uber, 24 s | Lyft, 69 s |
+| The mix of all trips | 22,443,386 | Uber, 24 s | Lyft, 68 s |
+| Uber's mix | 22,443,386 | Uber, 24 s | Lyft, 65 s |
+| Lyft's mix | 22,443,386 | Uber, 22 s | Lyft, 75 s |
+| The mix of all trips, hour by hour | 22,441,341 | Uber, 25 s | Lyft, 66 s |
 
-One row per company and pickup zone, for one month:
+These are percentiles of the weighted trips. An average of the percentiles of each zone would be another number.
 
-| Column | Rule |
-| --- | --- |
-| Trip records, usable records and coverage | Usable means that both times are there and the request is not after the pickup |
-| Excluded records | One count for each reason |
-| Possibly booked | The request falls on a full five minutes. By chance this happens in 0.33% of the records. It does in 0.95% of Uber's usable ones and in 0.35% of Lyft's |
-| Median and 90th percentile of the wait | With and without the possibly booked ones. For the whole city, both are the same |
+### Who was ahead in every week
 
-A zone appears only with 1,000 usable records, which leaves 250 of 261 zones for Uber and 246 of 261 for Lyft. There is no average, because a few very long waits would decide it.
+The same combinations, by who had the lower time in all of the four weeks. By chance, one in eight would have the same service ahead four times at one percentile.
 
-**What the wait cannot show.** The file has only trips that happened. A rider who gave up is in no row, so the longest waits are missing, and a zone where many people give up can look fast. The page has to say so next to the table.
+| Zone, hours and type of day | Compared | Uber at both | Lyft at both | Uber at the median, Lyft at P90 | Lyft at the median, Uber at P90 | Not the same every week |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Central Manhattan | 433 | 231 | 4 | 60 | 0 | 138 |
+| Everywhere else | 1,281 | 7 | 110 | 651 | 0 | 513 |
+
+### Which conclusions survive another rule
+
+The times of the city, and who was sooner in its two parts, when another rule decides which trips count:
+
+| Which trips count | Trips | City, median of Uber and Lyft | City, P90 of Uber and Lyft | Central Manhattan, median | Central Manhattan, P90 | Everywhere else, median | Everywhere else, P90 | First three places |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Every usable interval | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | Uber, 9 s | Lyft, 119 s | the same |
+| No request on a full five minutes | 22,269,858 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 50 s | Uber, 49 s | Uber, 8 s | Lyft, 118 s | the same |
+| No driver there before the request | 22,302,060 | 4:30 and 4:54 | 10:36 and 9:30 | Uber, 51 s | Uber, 50 s | Uber, 10 s | Lyft, 115 s | the same |
+| Neither of them | 22,213,208 | 4:30 and 4:54 | 10:36 and 9:30 | Uber, 51 s | Uber, 50 s | Uber, 10 s | Lyft, 115 s | the same |
+| Negative intervals stay in the order | 22,711,570 | 4:27 and 4:51 | 10:36 and 9:27 | Uber, 50 s | Uber, 49 s | Uber, 9 s | Lyft, 118 s | the same |
+| No shared, wheelchair or MTA request | 22,292,324 | 4:29 and 4:53 | 10:35 and 9:28 | Uber, 51 s | Uber, 51 s | Uber, 10 s | Lyft, 116 s | the same |
+| Hours and days of the request | 22,444,973 | 4:30 and 4:54 | 10:38 and 9:29 | Uber, 51 s | Uber, 49 s | Uber, 9 s | Lyft, 119 s | the same |
+
+### Two engines
+
+DuckDB computed the published tables. A [PySpark transformation](../src/sdp/hvfhv.py) has the same rules in its own code. [The comparison](../validation/compare_uber_lyft.py) ran on the whole file, at five levels from the city to a zone in some hours of one week. All counts were equal in the 31,447 groups, and every percentile was within a thousandth of a second, the limit set beforehand.
+
+It found one mistake. The DuckDB version had called a record without a pickup time a weekend trip. No published number had used it, because this file has no such record.
+
+On a laptop with 4 threads, DuckDB took 20 seconds. PySpark took 222, and read the file again for each level. That says nothing about Databricks.
+
+## The intervals below zero
+
+In 266,597 records the request comes after the pickup. They are at most 4.1% (Lyft in Starrett City) of the records of a service in a compared zone, and 11.5% (Lyft in Times Sq/Theatre District, weekends 06:00–10:00) in a zone in some hours.
+
+| Interval | Records | Request on a full minute | On a full five minutes | Driver there before the request | To an airport | Miles, mean | No arrival time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uber, negative | 173,470 | 90.9% | 85.3% | 99.9% | 31.5% | 10.3 | 0 |
+| Uber, zero or positive | 16,099,717 | 2.4% | 1.0% | 0.7% | 4.6% | 4.9 | 0 |
+| Lyft, negative | 93,127 | 40.3% | 35.2% | 99.9% | 27.9% | 10.8 | 50 |
+| Lyft, zero or positive | 6,345,256 | 1.7% | 0.3% | 0.5% | 4.4% | 4.8 | 4 |
+
+- **The driver was there first.** In 99.9% of them, the recorded arrival is before the request. If that arrival is right, the request time is not the moment when somebody asked for that car.
+- **The round minute finds Uber's, and misses Lyft's.** The pilot took a request on a full five minutes for a possible booking. Uber's negative records have one in 85.3% of the cases, and Lyft's in 35.2%. So the rules above use both signs, apart and together.
+- **The arrival time is not what the dictionary says.** TLC defines `on_scene_datetime` for accessible vehicles only. All but 54 records have it. Here it is a sign, and never part of an interval.
+
+## Rules fixed before any zone was compared
+
+- The interval is the pickup time minus the request time, in whole seconds.
+- Month, hours and type of day come from the local pickup time.
+- The hours change at 6, 10, 16 and 20. Three of these are borders of the [taxi fare](https://www.nyc.gov/site/tlc/passengers/taxi-fare.page): overnight from 20 to 6, and rush hour from 16 to 20.
+- The four weeks are October 1–7, 8–14, 15–21 and 22–28. Each has five weekdays and a weekend. The last three days count in the month only.
+- A long pickup takes more than ten minutes, a round number next to the 90th percentile of both services.
+- A place is on the list when at least one in five trips of each service is a long pickup in each of the four weeks.
+- The minimums came from the counts alone, before any interval by zone was read.
+
+## Still a hypothesis
+
+- **The negative intervals are rides booked ahead.** They go to an airport more often, they are twice as long, and Uber's fall on round times. No request came more than 3 hours and 10 minutes before its pickup. A ride booked the day before would show more, if `request_datetime` were the moment of the booking. It could be the time that the ride was booked for. Only Uber, Lyft or TLC can say.
+- **Why pickups at LaGuardia take long.** [Three things are missing](../analysis/uber_lyft.md#where-should-an-operations-team-look-first) to tell.
+- **That a request means the same in both companies.** TLC has one definition, and each company sends its own times. Their negative intervals already look different.
+- **That October is like other months.** One month was read.
+- **That taxi trips from these companies are not in these files too.** The next section has a first test.
 
 ## Two fields with the same codes
 
@@ -56,36 +116,22 @@ A zone appears only with 1,000 usable records, which leaves 250 of 261 zones for
 
 A moved clock breaks every true pair, so the other rows show what chance produces. The first row is hardly above them. **That does not prove that the files are independent.** A pair with another clock, a neighboring zone or another company would not show.
 
-The pilot has to repeat this for the whole month, with 5, 60 and 120 seconds, with neighboring zones, and with each ride used once. Until then, the series stay apart and nobody computes a market share.
+No conclusion of the study adds taxis and for-hire cars, so this test can wait. Before anybody computes a market share, it has to run for the whole month, with 5, 60 and 120 seconds, with neighboring zones, and with each ride used once.
 
-## What it would cost
+## Before a pipeline reads these files
 
 | | One month | 46 months |
 | --- | ---: | ---: |
 | Files | 547 MB, 22,711,570 records | 22.7 GB, eight times the yellow ones |
-| The table above, in DuckDB on a laptop | 4 seconds | Not measured |
+| The whole study, in DuckDB on a laptop | 49 seconds | Not measured |
 | A pipeline run on Databricks | About 40 seconds, estimated from [the first yellow load](evidence/README.md#what-each-run-did) | Not measured |
 
-On Free Edition, one pipeline runs at a time and a limit on compute can stop it. So each run would load one month, check it and stop. No run starts before the last one was compared with its file.
+On Free Edition, one pipeline runs at a time and a limit on compute can stop it. So each run would load one month, check it and stop. All of these have to be true first:
 
-## When to go further
-
-All of these have to be true:
-
-1. Somebody needs the wait by zone, and would decide something with it.
+1. Somebody needs the time by zone, and would decide something with it.
 2. The schema of every month was read and approved, as for the other services.
-3. The inverted times have an explanation that holds in another month, and they move no zone by much.
+3. The negative intervals have an explanation that holds in another month, and they move no zone by much.
 4. The overlap with the taxi files is still at the level of chance for a whole month.
 5. One month fits in one run on Free Edition, with the comparison in DuckDB included.
 
 If the fourth one fails, the answer is two separate series. If the last one fails, the answer is a study in DuckDB and no pipeline.
-
-## Repeat the first table
-
-```sql
-SELECT hvfhs_license_num, count(*) AS records, count(*) FILTER (wait < 0) AS inverted,
-       quantile_cont(wait, 0.5) FILTER (wait >= 0) AS median, quantile_cont(wait, 0.9) FILTER (wait >= 0) AS p90
-FROM (SELECT hvfhs_license_num, date_diff('second', request_datetime, pickup_datetime) AS wait
-      FROM 'https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2026-10.parquet')
-GROUP BY 1 ORDER BY 1;
-```

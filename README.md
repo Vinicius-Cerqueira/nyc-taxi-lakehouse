@@ -27,6 +27,14 @@ All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came 
 
 **And green taxis?** In October 2026 they had 0.3% more trip records than a year before, or 13.5% fewer with the same filter. The yellow rule for Flex Fare finds nothing there. [Green taxi study](analysis/green.md)
 
+## Uber or Lyft: who picks you up sooner?
+
+**Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. The same mix of zones and hours on both sides leaves the city's order as it is.
+
+[![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
+
+[The study, its limits and where to look into long pickups first](analysis/uber_lyft.md) · [Repeat it with one command](analysis/uber_lyft.md#reproduce-these-results)
+
 ## When a file is wrong
 
 The city's taxi commission, TLC, publishes one file per month. Its April 2023 file also holds 41 trips of March. **If that file is corrected, March has to change too, and there must be a way back.** On Databricks, a copy with US$ 2 more on a trip of March 31 was approved, and then the original again:
@@ -81,9 +89,10 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 
 - **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
 - **Green taxis stop at Silver.** Their [comparison with yellow taxis](docs/evidence/README.md#green-taxis-and-the-comparison-of-both-services) is a candidate in `dev`.
+- **Uber and Lyft are a study of one month.** No table of the lakehouse has them, and the file has no request that got no car.
 - **Gold changes before the last comparison with the source.** [Public views behind an approval](docs/decisions.md#gold-is-public-before-the-last-comparison) close this gap in `dev`.
 - **No cost was measured.** The times are single runs on shared compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 
-**More:** [what the 47 files look like](analysis/exploration.md) · [when taxi flow reverses in Midtown](analysis/midtown.md) · [a pilot design for Uber and Lyft rides](docs/hvfhv-pilot.md)
+**More:** [what the 47 files look like](analysis/exploration.md) · [when taxi flow reverses in Midtown](analysis/midtown.md) · [what is still open about Uber and Lyft](docs/hvfhv-pilot.md)
 
 AI assistants contributed to implementation, test design, analysis and documentation. Reviewers can verify the results with the manifest and the executable checks.
