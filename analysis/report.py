@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from calendar import month_name
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
@@ -59,6 +60,33 @@ def movement(before: int, after: int) -> str:
         return f"went from 0 to {after:,}"
     percent = change(before, after)
     return f"{'fell' if percent.startswith('−') else 'rose'} {percent[1:]}"
+
+
+def filled_changes(
+    before: int, after: int, missing_before: tuple[int, int, int], missing_after: tuple[int, int, int] = (0, 0, 0)
+) -> tuple[str, str]:
+    """Return the change with the missing records filled in, and the range that their lowest and highest estimates give."""
+    lowest = change(before + missing_before[2], after + missing_after[0])
+    highest = change(before + missing_before[0], after + missing_after[2])
+    return change(before + missing_before[1], after + missing_after[1]), f"{lowest} to {highest}"
+
+
+def about(count: int) -> str:
+    """Write an estimate with three digits. More would promise a precision that it does not have."""
+    return f"{int(round_half_up(count, min(0, 3 - len(str(count))))):,}"
+
+
+def day_range(first: date, last: date) -> str:
+    """Write a range of days, naming each month and each year once."""
+    if first == last:
+        return spoken_day(last)
+    same_month = (first.year, first.month) == (last.year, last.month)
+    end = f"{last.day}, {last.year}" if same_month else spoken_day(last)
+    return f"{spoken_day(first, year=first.year != last.year)} to {end}"
+
+
+def spoken_day(day: date, year: bool = True) -> str:
+    return f"{month_name[day.month]} {day.day}" + (f", {day.year}" if year else "")
 
 
 def markdown(header: list[str], rows: list[tuple], text_columns: int = 1) -> list[str]:

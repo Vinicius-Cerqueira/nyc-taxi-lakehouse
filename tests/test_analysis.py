@@ -194,6 +194,37 @@ def test_changes_are_rounded_once_and_said_in_words():
     assert report.movement(1000, 909) == "fell 9.1%" and report.movement(1000, 1171) == "rose 17.1%"
 
 
+@pytest.mark.parametrize(
+    "before, after, expected",
+    [
+        ((10, 20, 30), (0, 0, 0), ("+0.0%", "−7.7% to +9.1%")),  # From 100 to 120, or from 120, 130 and 110
+        ((0, 0, 0), (10, 20, 30), ("+40.0%", "+30.0% to +50.0%")),
+        ((10, 20, 30), (10, 20, 30), ("+16.7%", "+0.0% to +36.4%")),  # 140 of 120. The ends are 130 of 130 and 150 of 110
+    ],
+)
+def test_trips_that_are_missing_from_the_base_make_a_change_smaller(before, after, expected):
+    """The lowest change has the most trips in the first year and the fewest in the last one."""
+    assert report.filled_changes(100, 120, before, after) == expected
+
+
+def test_estimates_are_said_with_three_digits():
+    counts = (391_694, 1_172, 1_175, 999, 20)
+    assert [report.about(count) for count in counts] == ["392,000", "1,170", "1,180", "999", "20"]
+
+
+@pytest.mark.parametrize(
+    "first, last, said",
+    [
+        ((2023, 9, 21), (2023, 9, 24), "September 21 to 24, 2023"),
+        ((2023, 9, 29), (2023, 10, 2), "September 29 to October 2, 2023"),
+        ((2023, 12, 30), (2024, 1, 2), "December 30, 2023 to January 2, 2024"),
+        ((2023, 9, 21), (2023, 9, 21), "September 21, 2023"),
+    ],
+)
+def test_range_of_days_names_each_month_and_year_once(first, last, said):
+    assert report.day_range(date(*first), date(*last)) == said
+
+
 @pytest.mark.parametrize("name", ["min_passenger_coverage", "max_charge_change", "max_recorded_twice"])
 @pytest.mark.parametrize("limit", [90, -0.1])
 def test_warning_limits_are_shares_between_zero_and_one(name, limit):
