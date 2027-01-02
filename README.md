@@ -6,7 +6,7 @@ This lakehouse on **Databricks** keeps the **166 million source records** and ti
 
 [![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count estimated rides, without refunds and probable duplicates: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
 
-[The results and what they do not show](analysis/answers.md) · [A correction and the way back](#when-a-file-is-wrong) · [The logs of every run](docs/evidence/README.md)
+[The results and what they do not show](analysis/answers.md) · [A correction and the way back](#when-a-file-is-wrong) · [The logs of every run](docs/evidence/README.md) · [Uber or Lyft?](#uber-or-lyft-who-picks-you-up-sooner)
 
 [![Checks](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/actions/workflows/checks.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f)](LICENSE)
@@ -26,14 +26,6 @@ All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came 
 [The Flex Fare study](analysis/app_trips.md) · [Five ways to count rides, and none changes the direction](analysis/ride_key.md)
 
 **And green taxis?** In October 2026 they had 0.3% more trip records than a year before, or 13.5% fewer with the same filter. The yellow rule for Flex Fare finds nothing there. [Green taxi study](analysis/green.md)
-
-## Uber or Lyft: who picks you up sooner?
-
-**Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. September gives the same order, with a smaller lead for Uber and a larger one for Lyft. [What it had to show](docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read.
-
-[![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, too close to call, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
-
-[The study, its limits and where to look into long pickups first](analysis/uber_lyft.md) · [Repeat it with one command](analysis/uber_lyft.md#reproduce-these-results)
 
 ## When a file is wrong
 
@@ -68,6 +60,14 @@ A reviewed manifest decides which version counts, and Bronze keeps all of them. 
 - **A second service shares the code and none of the tables.** [One object](src/sdp/services.py) holds what differs. The [comparison of both](docs/architecture.md#the-comparison-of-both-services) changes only when Spark and DuckDB count the same records in all 94 files.
 
 [Each decision, its cost and what would reopen it](docs/decisions.md).
+
+## Uber or Lyft: who picks you up sooner?
+
+**Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. September gives the same order, with a smaller lead for Uber and a larger one for Lyft. [What it had to show](docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read.
+
+[![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, too close to call, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
+
+[The study, its limits and where to look into long pickups first](analysis/uber_lyft.md) · [Repeat it with one command](analysis/uber_lyft.md#reproduce-these-results)
 
 ## Run it
 
