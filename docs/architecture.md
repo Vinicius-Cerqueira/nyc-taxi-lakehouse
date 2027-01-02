@@ -106,6 +106,8 @@ A file with a missing, new or retyped column stops in the first task until someo
 
 **A month can be short in the source.** `public_monthly_trips` has one more column, `days_with_gap`, a `BIGINT`. It counts the days on which TLC's files miss trips of that month and type of fare, and it is zero where nobody declared a gap. For September 2023 it is 4 in the row of `other`. Look at it before you compare two periods. `publish_gold` writes these numbers to a small table, `known_gap_months`, from the [reviewed list](../config/known_gaps.json). [Why the days are not filled in](decisions.md#a-file-can-be-faithful-and-the-source-incomplete).
 
+**A checked table can still be wrong.** [What would still pass](what-would-pass.md) lists the wrong files and steps that no check sees.
+
 ## The comparison of both services
 
 `service_months` puts yellow and green taxis side by side, with one row per service and pickup month. It is a candidate and exists only in `dev`. [What its runs did](evidence/README.md#green-taxis-and-the-comparison-of-both-services).

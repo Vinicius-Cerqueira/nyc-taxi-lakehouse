@@ -49,6 +49,8 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 
 **What it cannot see:** a loss of a few hours, a provider with fewer than 1,000 trips a day, and a day that both services lost.
 
+**Other wrong files pass too.** [What would still pass](what-would-pass.md) injects 25 faults, runs every check on them and says what was decided about the ones that none sees.
+
 ## Gold is public before the last comparison
 
 The pipeline checks the count and the total of every file before it replaces Gold. The comparison of every row with the files is another task, and it runs later. A lost trip passes the first check when another one with the same charge is there twice. [A test records the gap](../tests/test_scenarios.py): a direct query of Gold reads the wrong rows before and after the comparison fails.
