@@ -103,6 +103,12 @@ def test_both_clocks_are_cut_to_whole_seconds(load):
     assert load([request]).sql("SELECT seconds FROM trips").fetchone() == (5,)
 
 
+def test_five_and_ten_minutes_belong_to_the_trips_that_began_within_them(load):
+    db = load([ride("2026-10-05 08:00:00", wait) for wait in (0, 300, 301, 600, 601)])
+    [row] = uber_lyft.summarize(db, ["service"])
+    assert (row["usable"], row["over_5_min"], row["over_10_min"]) == (5, 3, 1)
+
+
 @pytest.mark.parametrize("waits, p50, p90", [(range(11), 5, 9), ([10, 20], 15, 19), ([7], 7, 7), ([60] * 9 + [1000], 60, 154)])
 def test_percentiles_interpolate_between_the_two_nearest_trips(load, waits, p50, p90):
     [row] = uber_lyft.summarize(load([ride("2026-10-05 08:00:00", wait) for wait in waits]), ["service"])
@@ -241,10 +247,21 @@ def test_rules_for_bookings_drop_only_what_they_name(load):
         ride(at, 300) | {"on_scene_datetime": ride("2026-10-05 08:01:00", 0)["pickup_datetime"]},  # Before the request
         ride(at, -30),
         ride(at, 200, wav_request_flag="Y"),
+        ride(at, 210, zone=132),
+        ride(at, 210, zone=138),
+        ride(at, 210, zone=None),
     ]
     db = load(rows)
     kept = {name: db.sql(f"SELECT count(*) FROM trips WHERE {condition}").fetchone()[0] for name, condition in uber_lyft.RULES.items()}
-    assert list(kept.values()) == [4, 3, 3, 2, 5, 3]
+    assert kept == {
+        "Every usable interval": 7,
+        "No request on a full five minutes": 6,
+        "No driver there before the request": 6,
+        "Neither of them": 5,
+        "Negative intervals stay in the order": 8,
+        "No shared, wheelchair or MTA request": 6,
+        "No pickup at JFK or LaGuardia": 5,
+    }
 
 
 def test_first_places_are_slow_for_both_services_in_every_week(load):
@@ -417,7 +434,7 @@ def spoken_text(page: Path) -> tuple[str, str]:
 
 @pytest.fixture(scope="module")
 def pictures(months):
-    return uber_lyft_charts.draw(list(months.values()))
+    return uber_lyft_charts.draw(list(months.values()), uber_lyft.CLEAR)
 
 
 def test_every_number_in_the_text_has_a_source(months, published, pictures):
@@ -452,12 +469,30 @@ def test_picture_of_the_percentiles_says_which_service_was_sooner(published, pic
     for area in ("New York City", "Central Manhattan", "Everywhere else"):
         for column in ("p50_seconds", "p90_seconds"):
             times = {s: only(published["areas"], service=s, area=area, rule=uber_lyft.MAIN)[column] for s in ("Uber", "Lyft")}
-            sooner = min(times, key=times.get)
+            named = "close" if abs(times["Uber"] - times["Lyft"]) < 10 else min(times, key=times.get)
             for service, seconds in times.items():
                 bar = re.search(rf'data-bar="{area}/{column}/{service}" data-seconds="([\d.]+)" data-sooner="(\w+)" width="([\d.]+)"', picture)
-                assert float(bar[1]) == seconds and bar[2] == ("yes" if service == sooner else "no")
+                assert float(bar[1]) == seconds and bar[2] == ("close" if named == "close" else "yes" if service == named else "no")
                 assert float(bar[3]) == pytest.approx(seconds * uber_lyft_charts.PIXELS_PER_SECOND, abs=0.01)
                 assert f">{uber_lyft.clock(seconds)}<" in picture
+    assert picture.count(">sooner<") == 5 and picture.count(">too close<") == picture.count(">to call<") == 1
+
+
+@pytest.mark.parametrize("column, x", [("p50_seconds", 24), ("p90_seconds", 290)])
+@pytest.mark.parametrize("seconds, close", [(9, True), (10, False)])
+def test_picture_gives_both_times_the_same_weight_when_nobody_is_named(published, column, x, seconds, close):
+    """Under ten seconds no time is bold, nobody is sooner, and the label stays inside the picture."""
+    again = copy.deepcopy(published)
+    for service, extra in (("Uber", 0), ("Lyft", seconds)):
+        for area in uber_lyft.AREAS:
+            only(again["areas"], service=service, area=area, rule=uber_lyft.MAIN)[column] = 690.0 + extra
+    picture = uber_lyft_charts.draw([again], uber_lyft.CLEAR)["uber-lyft.svg"]
+    weights = [set(re.findall(rf'font-weight="(\d+)"[^>]*>{time}<', picture)) for time in ("11:30", uber_lyft.clock(690 + seconds))]
+    assert (weights[0] == weights[1]) == close
+    labels = [float(at) for at in re.findall(r'<text x="([\d.]+)"[^>]*>too close<', picture)]
+    mine = [at for at in labels if at > x + 690 * uber_lyft_charts.PIXELS_PER_SECOND]
+    assert len(mine) == (3 if close else 0) and all(at + 80 <= 640 for at in mine)
+    assert ("Too close to call: less than 10 seconds apart." in picture) == bool(labels)
 
 
 def test_picture_of_the_places_has_the_share_of_every_week(months, published, pictures):
@@ -491,7 +526,7 @@ def test_picture_of_the_places_has_the_share_of_every_week(months, published, pi
 
 def test_picture_of_one_month_has_its_four_weeks(published):
     """This is what somebody gets for a month that the study does not have."""
-    picture = uber_lyft_charts.draw([published])["uber-lyft-places.svg"]
+    picture = uber_lyft_charts.draw([published], uber_lyft.CLEAR)["uber-lyft-places.svg"]
     assert len(re.findall("data-mark=", picture)) == 3 * 2 * 4 and ">slow in 4 of 4 weeks<" in picture
     # One text holds the name and the hours, so a wide name pushes the hours away and never covers them.
     assert re.search(r">LaGuardia Airport<tspan [^>]*>weekdays, 20–24 h</tspan></text>", picture)
@@ -528,10 +563,15 @@ def test_month_with_the_same_results_gives_every_answer_again(published, again):
     assert uber_lyft.repeat_line(published, again) == "13 of these 13 answers are the same in October 2026."
 
 
-@pytest.mark.parametrize("seconds, service", [(0, "neither"), (9, "neither"), (10, "Uber"), (-9, "neither"), (-10, "Lyft")])
-def test_gap_under_ten_seconds_names_no_service(seconds, service):
-    """Each company sends its own times. This limit was fixed before the second month was read."""
-    assert uber_lyft.sooner({"p50_seconds": 270.0}, {"p50_seconds": 270.0 + seconds}, "p50_seconds") == service
+@pytest.mark.parametrize(
+    "seconds, service, shown",
+    [(0, "neither", "too close, 0 s"), (9, "neither", "too close, 9 s"), (10, "Uber", "Uber, 10 s")]
+    + [(-9, "neither", "too close, 9 s"), (-10, "Lyft", "Lyft, 10 s")],
+)
+def test_gap_under_ten_seconds_names_no_service(seconds, service, shown):
+    """Each company sends its own times. This limit was fixed before the second month was read, and every table has it."""
+    times = {"p50_seconds": 270.0}, {"p50_seconds": 270.0 + seconds}, "p50_seconds"
+    assert (uber_lyft.sooner(*times), uber_lyft.gap(*times)) == (service, shown)
 
 
 @pytest.mark.parametrize(

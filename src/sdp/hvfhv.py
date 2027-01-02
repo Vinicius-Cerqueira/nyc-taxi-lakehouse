@@ -12,7 +12,7 @@ from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 SERVICES = {"HV0003": "Uber", "HV0005": "Lyft"}
-LONG = 600  # Seconds
+SOON, LONG = 300, 600  # Seconds
 UNKNOWN = "Unknown place"
 
 
@@ -76,5 +76,6 @@ def summarize(rows: DataFrame, *keys: str) -> DataFrame:
         F.count(interval).alias("usable"),
         F.percentile(interval, 0.5).alias("p50_seconds"),
         F.percentile(interval, 0.9).alias("p90_seconds"),
+        F.count_if(interval > SOON).alias("over_5_min"),
         F.count_if(interval > LONG).alias("over_10_min"),
     )

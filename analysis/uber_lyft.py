@@ -41,6 +41,8 @@ WEEK_MINIMUM = 200  # Usable trips of each service in each of the four weeks, fo
 ZONE_MINIMUM = 1000  # And in the month, for a whole zone
 # Fixed before a second month was read. The pilot page has the other rules for it.
 CLEAR = 10  # Seconds. Each company sends its own times, so a smaller gap does not say who was sooner.
+# Chosen after the results, to say them in another way. No rule uses it.
+SOON = 300  # Seconds
 
 CITY = "New York City"
 AREAS = (CITY, "Central Manhattan", "Everywhere else")
@@ -54,6 +56,7 @@ RULES = {  # Which trips count. Each rule changes one thing.
     "Neither of them": "usable AND NOT on_five_minutes AND NOT driver_first",
     "Negative intervals stay in the order": "kind <> 'missing'",
     "No shared, wheelchair or MTA request": "usable AND NOT special",
+    "No pickup at JFK or LaGuardia": f"usable AND coalesce(zone_id NOT IN {AIRPORTS}, true)",
 }
 REQUEST_CLOCK = "Hours and days of the request"
 CELL = "zone_id, day_type, hours"
@@ -81,7 +84,7 @@ KEYS = {
 _COUNTS = ("records", "missing", "negative", "usable", "coverage", "p50_seconds", "p90_seconds", "over_10_min")
 _PLACE = ("zone_id", "zone", "borough")
 COLUMNS = {
-    "areas": ("service", "month", "area", "rule", *_COUNTS[:3], "zero", *_COUNTS[3:]),
+    "areas": ("service", "month", "area", "rule", *_COUNTS[:3], "zero", *_COUNTS[3:-1], "over_5_min", "over_10_min"),
     "zones": ("service", "month", *_PLACE, "area", *_COUNTS, "compared"),
     "zone_hours": ("service", "month", *_PLACE, "day_type", "hours", *_COUNTS, "compared")
     + ("weeks_sooner_p50", "weeks_sooner_p90", "weeks_long"),
@@ -122,7 +125,7 @@ def load(db: duckdb.DuckDBPyConnection, trips: Path, zones: Path, month: str) ->
     first, after = first_and_next(month)
     for name, value in {"trip_file": str(trips), "zone_file": str(zones), "first_day": first, "next_month": after}.items():
         db.execute(f"SET VARIABLE {name} = {value!r}" if isinstance(value, str) else f"SET VARIABLE {name} = DATE '{value}'")
-    for name, value in {"long": LONG, "long_share": LONG_SHARE, "week_minimum": WEEK_MINIMUM}.items():
+    for name, value in {"soon": SOON, "long": LONG, "long_share": LONG_SHARE, "week_minimum": WEEK_MINIMUM}.items():
         db.execute(f"SET VARIABLE {name} = {value}")
     licenses = db.execute("SELECT DISTINCT hvfhs_license_num FROM read_parquet(getvariable('trip_file')) ORDER BY 1").fetchall()
     if others := [str(code) for (code,) in licenses if code not in ("HV0003", "HV0005")]:
@@ -263,8 +266,12 @@ def check(tables: dict[str, Rows]) -> None:
         unknown = mine.get(UNKNOWN, dict.fromkeys(city, 0))
         levels = {"areas": (list(mine.values()), 0), "zones": (rows_of(tables["zones"], service), 1)}
         levels["zone_hours"] = rows_of(tables["zone_hours"], service), 1
-        for column in ("records", "negative", "usable", "over_10_min"):
+        if not city["usable"] >= city["over_5_min"] >= city["over_10_min"]:
+            raise ValueError(f"{service} has more trips over ten minutes than over five")
+        for column in ("records", "negative", "usable", "over_5_min", "over_10_min"):
             for name, (rows, without_unknown) in levels.items():
+                if column not in COLUMNS[name]:
+                    continue
                 found = sum(row[column] for row in rows) + without_unknown * unknown[column]
                 # A record without a pickup time has a zone, and no hour.
                 expected = city[column] - (lost_hours(tables, service) if (name, column) == ("zone_hours", "records") else 0)
@@ -330,10 +337,16 @@ def lead(uber: dict, lyft: dict, column: str) -> int:
     return whole_seconds(lyft[column]) - whole_seconds(uber[column])
 
 
-def gap(uber: dict, lyft: dict, column: str) -> str:
-    """Say who was sooner and by how many seconds."""
+def sooner(uber: dict, lyft: dict, column: str) -> str:
+    """Name the service that was sooner. A gap under CLEAR names neither."""
     seconds = lead(uber, lyft, column)
-    return "the same" if not seconds else f"{'Uber' if seconds > 0 else 'Lyft'}, {abs(seconds)} s"
+    return "neither" if abs(seconds) < CLEAR else "Uber" if seconds > 0 else "Lyft"
+
+
+def gap(uber: dict, lyft: dict, column: str) -> str:
+    """Say who was sooner and by how many seconds, or that it is too close to say."""
+    service = sooner(uber, lyft, column)
+    return f"{'too close' if service == 'neither' else service}, {abs(lead(uber, lyft, column))} s"
 
 
 def pair(rows: Rows, **keys) -> tuple[dict, dict]:
@@ -550,12 +563,6 @@ def negative_table(db: duckdb.DuckDBPyConnection) -> list[str]:
 # A second month
 
 
-def sooner(uber: dict, lyft: dict, column: str) -> str:
-    """Name the service that was sooner. A gap under CLEAR names neither."""
-    seconds = lead(uber, lyft, column)
-    return "neither" if abs(seconds) < CLEAR else "Uber" if seconds > 0 else "Lyft"
-
-
 def named_by_all(pairs: list[tuple[dict, dict]], column: str) -> tuple[str, str]:
     """Return the gaps of these pairs, in words, and the service that every pair names."""
     leads, named = [lead(*both, column) for both in pairs], [sooner(*both, column) for both in pairs]
@@ -619,11 +626,34 @@ def repeat_line(first: dict[str, Rows], second: dict[str, Rows]) -> str:
 
 
 def repeat_tables(first: dict[str, Rows], second: dict[str, Rows]) -> list[list[str]]:
-    return [area_table(second), repeat_table(first, second)]
+    return [area_table(second), within_table(first, second), repeat_table(first, second)]
 
 
 def repeat_sentences(first: dict[str, Rows], second: dict[str, Rows]) -> list[str]:
-    return [coverage_line(second), repeat_line(first, second), recurrent_again_line(first, second)]
+    makers = (repeat_line, recurrent_again_line, airports_line)
+    return [coverage_line(second), *(maker(first, second) for maker in makers)]
+
+
+def within_table(first: dict[str, Rows], second: dict[str, Rows]) -> list[str]:
+    """Show what share of the completed trips began within five and within ten minutes of the request."""
+    lines = []
+    for tables in (first, second):
+        both = pair(tables["areas"], area=CITY, rule=MAIN)
+        counts = [(row["usable"] - row[over], row["usable"]) for over in ("over_5_min", "over_10_min") for row in both]
+        lines.append((month_of(tables), *(percentage(*count, 1) for count in counts)))
+    return markdown(["Completed trips that began", "Within 5 minutes, Uber", "Lyft", "Within 10 minutes, Uber", "Lyft"], lines)
+
+
+def airports_line(first: dict[str, Rows], second: dict[str, Rows]) -> str:
+    """Say who has the shorter slow pickups without the two airports. Both months have to name the same service."""
+    rule, column = "No pickup at JFK or LaGuardia", "p90_seconds"
+    pairs = [pair(tables["areas"], area=CITY, rule=rule) for tables in (first, second)]
+    [service] = {sooner(*both, column) for both in pairs}
+    before, after = (abs(lead(*both, column)) for both in pairs)
+    return (
+        f"Without the pickups at JFK and LaGuardia, {service} is still {before} seconds sooner at the 90th percentile in "
+        f"{month_of(first)}, and {after} in {month_of(second)}."
+    )
 
 
 def recurrent_again_line(first: dict[str, Rows], second: dict[str, Rows]) -> str:
@@ -686,7 +716,7 @@ def main(argv: list[str] | None = None) -> None:
     write_tables(tables, folder)
     tables = read_tables(folder)  # What the pages and the pictures show is what the files say.
     months = [tables] if args.output else [read_tables(TABLES / each) for each in MONTHS]
-    for name, picture in uber_lyft_charts.draw(months).items():
+    for name, picture in uber_lyft_charts.draw(months, CLEAR).items():
         (pictures / name).write_text(picture, encoding="utf-8", newline="\n")
     took["write"] = perf_counter() - start
     shown = [*page_tables(tables), negatives]

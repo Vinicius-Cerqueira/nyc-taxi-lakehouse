@@ -1,47 +1,53 @@
-service,month,area,rule,records,missing,negative,zero,usable,coverage,p50_seconds,p90_seconds,over_10_min
-Uber,2026-09,New York City,Every usable interval,15412555,0,176064,358,15236491,0.9886,274.0,660.0,1945198
-Lyft,2026-09,New York City,Every usable interval,5575126,0,73719,69,5501407,0.9868,287.0,566.0,455129
-Uber,2026-09,Central Manhattan,Every usable interval,4986022,0,66169,196,4919853,0.9867,242.0,554.0,395371
-Uber,2026-09,Everywhere else,Every usable interval,10425727,0,109868,162,10315859,0.9895,291.0,704.0,1549563
-Uber,2026-09,Unknown place,Every usable interval,806,0,27,0,779,0.9665,463.0,1015.4,264
-Lyft,2026-09,Central Manhattan,Every usable interval,1388196,0,17461,35,1370735,0.9874,281.0,583.0,125612
-Lyft,2026-09,Everywhere else,Every usable interval,4186691,0,56258,34,4130433,0.9866,289.0,560.0,329450
-Lyft,2026-09,Unknown place,Every usable interval,239,0,0,0,239,1.0,478.0,905.8,67
-Uber,2026-09,New York City,No request on a full five minutes,,,,,15079874,,274.0,661.0,1927823
-Uber,2026-09,Central Manhattan,No request on a full five minutes,,,,,4849097,,243.0,555.0,390154
-Uber,2026-09,Everywhere else,No request on a full five minutes,,,,,10230008,,292.0,704.0,1537406
-Lyft,2026-09,New York City,No request on a full five minutes,,,,,5481916,,287.0,566.0,453428
-Lyft,2026-09,Central Manhattan,No request on a full five minutes,,,,,1366033,,281.0,583.0,125186
-Lyft,2026-09,Everywhere else,No request on a full five minutes,,,,,4115645,,289.0,560.0,328175
-Uber,2026-09,New York City,No driver there before the request,,,,,15125561,,274.0,659.0,1922891
-Uber,2026-09,Central Manhattan,No driver there before the request,,,,,4871603,,243.0,555.0,392485
-Uber,2026-09,Everywhere else,No driver there before the request,,,,,10253184,,291.0,701.0,1530142
-Lyft,2026-09,New York City,No driver there before the request,,,,,5480213,,287.0,566.0,454405
-Lyft,2026-09,Central Manhattan,No driver there before the request,,,,,1361608,,281.0,584.0,125273
-Lyft,2026-09,Everywhere else,No driver there before the request,,,,,4118366,,289.0,561.0,329065
-Uber,2026-09,New York City,Neither of them,,,,,15058877,,274.0,659.0,1913493
-Uber,2026-09,Central Manhattan,Neither of them,,,,,4846967,,243.0,555.0,390039
-Uber,2026-09,Everywhere else,Neither of them,,,,,10211141,,291.0,701.0,1523191
-Lyft,2026-09,New York City,Neither of them,,,,,5461586,,287.0,566.0,452778
-Lyft,2026-09,Central Manhattan,Neither of them,,,,,1357004,,281.0,584.0,124858
-Lyft,2026-09,Everywhere else,Neither of them,,,,,4104344,,289.0,561.0,327853
-Uber,2026-09,New York City,Negative intervals stay in the order,,,,,15412555,,271.0,658.0,1945198
-Uber,2026-09,Central Manhattan,Negative intervals stay in the order,,,,,4986022,,240.0,552.0,395371
-Uber,2026-09,Everywhere else,Negative intervals stay in the order,,,,,10425727,,289.0,701.0,1549563
-Lyft,2026-09,New York City,Negative intervals stay in the order,,,,,5575126,,284.0,564.0,455129
-Lyft,2026-09,Central Manhattan,Negative intervals stay in the order,,,,,1388196,,278.0,581.0,125612
-Lyft,2026-09,Everywhere else,Negative intervals stay in the order,,,,,4186691,,286.0,558.0,329450
-Uber,2026-09,New York City,"No shared, wheelchair or MTA request",,,,,14900644,,271.0,653.0,1849459
-Uber,2026-09,Central Manhattan,"No shared, wheelchair or MTA request",,,,,4841821,,240.0,547.0,374694
-Uber,2026-09,Everywhere else,"No shared, wheelchair or MTA request",,,,,10058049,,287.0,697.0,1474503
-Lyft,2026-09,New York City,"No shared, wheelchair or MTA request",,,,,5482273,,286.0,565.0,450304
-Lyft,2026-09,Central Manhattan,"No shared, wheelchair or MTA request",,,,,1364782,,280.0,582.0,124093
-Lyft,2026-09,Everywhere else,"No shared, wheelchair or MTA request",,,,,4117252,,288.0,559.0,326144
-Uber,2026-09,New York City,The mix of all trips,,,,,15235682,,275.0,663.0,
-Lyft,2026-09,New York City,The mix of all trips,,,,,5501160,,286.0,568.0,
-Uber,2026-09,New York City,Uber's mix,,,,,15235682,,274.0,660.0,
-Lyft,2026-09,New York City,Uber's mix,,,,,5501160,,286.0,568.0,
-Uber,2026-09,New York City,Lyft's mix,,,,,15235682,,278.0,672.0,
-Lyft,2026-09,New York City,Lyft's mix,,,,,5501160,,287.0,566.0,
-Uber,2026-09,New York City,"The mix of all trips, hour by hour",,,,,15234225,,275.0,663.0,
-Lyft,2026-09,New York City,"The mix of all trips, hour by hour",,,,,5500680,,287.0,568.0,
+service,month,area,rule,records,missing,negative,zero,usable,coverage,p50_seconds,p90_seconds,over_5_min,over_10_min
+Uber,2026-09,New York City,Every usable interval,15412555,0,176064,358,15236491,0.9886,274.0,660.0,6793906,1945198
+Lyft,2026-09,New York City,Every usable interval,5575126,0,73719,69,5501407,0.9868,287.0,566.0,2555009,455129
+Uber,2026-09,Central Manhattan,Every usable interval,4986022,0,66169,196,4919853,0.9867,242.0,554.0,1821204,395371
+Uber,2026-09,Everywhere else,Every usable interval,10425727,0,109868,162,10315859,0.9895,291.0,704.0,4972096,1549563
+Uber,2026-09,Unknown place,Every usable interval,806,0,27,0,779,0.9665,463.0,1015.4,606,264
+Lyft,2026-09,Central Manhattan,Every usable interval,1388196,0,17461,35,1370735,0.9874,281.0,583.0,619460,125612
+Lyft,2026-09,Everywhere else,Every usable interval,4186691,0,56258,34,4130433,0.9866,289.0,560.0,1935350,329450
+Lyft,2026-09,Unknown place,Every usable interval,239,0,0,0,239,1.0,478.0,905.8,199,67
+Uber,2026-09,New York City,No request on a full five minutes,,,,,15079874,,274.0,661.0,6738417,1927823
+Uber,2026-09,Central Manhattan,No request on a full five minutes,,,,,4849097,,243.0,555.0,1799122,390154
+Uber,2026-09,Everywhere else,No request on a full five minutes,,,,,10230008,,292.0,704.0,4938694,1537406
+Lyft,2026-09,New York City,No request on a full five minutes,,,,,5481916,,287.0,566.0,2546073,453428
+Lyft,2026-09,Central Manhattan,No request on a full five minutes,,,,,1366033,,281.0,583.0,617310,125186
+Lyft,2026-09,Everywhere else,No request on a full five minutes,,,,,4115645,,289.0,560.0,1928565,328175
+Uber,2026-09,New York City,No driver there before the request,,,,,15125561,,274.0,659.0,6751345,1922891
+Uber,2026-09,Central Manhattan,No driver there before the request,,,,,4871603,,243.0,555.0,1808122,392485
+Uber,2026-09,Everywhere else,No driver there before the request,,,,,10253184,,291.0,701.0,4942618,1530142
+Lyft,2026-09,New York City,No driver there before the request,,,,,5480213,,287.0,566.0,2550473,454405
+Lyft,2026-09,Central Manhattan,No driver there before the request,,,,,1361608,,281.0,584.0,617358,125273
+Lyft,2026-09,Everywhere else,No driver there before the request,,,,,4118366,,289.0,561.0,1932916,329065
+Uber,2026-09,New York City,Neither of them,,,,,15058877,,274.0,659.0,6721640,1913493
+Uber,2026-09,Central Manhattan,Neither of them,,,,,4846967,,243.0,555.0,1798636,390039
+Uber,2026-09,Everywhere else,Neither of them,,,,,10211141,,291.0,701.0,4922403,1523191
+Lyft,2026-09,New York City,Neither of them,,,,,5461586,,287.0,566.0,2541743,452778
+Lyft,2026-09,Central Manhattan,Neither of them,,,,,1357004,,281.0,584.0,615232,124858
+Lyft,2026-09,Everywhere else,Neither of them,,,,,4104344,,289.0,561.0,1926313,327853
+Uber,2026-09,New York City,Negative intervals stay in the order,,,,,15412555,,271.0,658.0,6793906,1945198
+Uber,2026-09,Central Manhattan,Negative intervals stay in the order,,,,,4986022,,240.0,552.0,1821204,395371
+Uber,2026-09,Everywhere else,Negative intervals stay in the order,,,,,10425727,,289.0,701.0,4972096,1549563
+Lyft,2026-09,New York City,Negative intervals stay in the order,,,,,5575126,,284.0,564.0,2555009,455129
+Lyft,2026-09,Central Manhattan,Negative intervals stay in the order,,,,,1388196,,278.0,581.0,619460,125612
+Lyft,2026-09,Everywhere else,Negative intervals stay in the order,,,,,4186691,,286.0,558.0,1935350,329450
+Uber,2026-09,New York City,"No shared, wheelchair or MTA request",,,,,14900644,,271.0,653.0,6535945,1849459
+Uber,2026-09,Central Manhattan,"No shared, wheelchair or MTA request",,,,,4841821,,240.0,547.0,1764991,374694
+Uber,2026-09,Everywhere else,"No shared, wheelchair or MTA request",,,,,10058049,,287.0,697.0,4770353,1474503
+Lyft,2026-09,New York City,"No shared, wheelchair or MTA request",,,,,5482273,,286.0,565.0,2541688,450304
+Lyft,2026-09,Central Manhattan,"No shared, wheelchair or MTA request",,,,,1364782,,280.0,582.0,615075,124093
+Lyft,2026-09,Everywhere else,"No shared, wheelchair or MTA request",,,,,4117252,,288.0,559.0,1926414,326144
+Uber,2026-09,New York City,No pickup at JFK or LaGuardia,,,,,14641785,,271.0,649.0,6418932,1790065
+Uber,2026-09,Central Manhattan,No pickup at JFK or LaGuardia,,,,,4919853,,242.0,554.0,1821204,395371
+Uber,2026-09,Everywhere else,No pickup at JFK or LaGuardia,,,,,9721153,,287.0,691.0,4597122,1394430
+Lyft,2026-09,New York City,No pickup at JFK or LaGuardia,,,,,5278324,,285.0,554.0,2419339,401741
+Lyft,2026-09,Central Manhattan,No pickup at JFK or LaGuardia,,,,,1370735,,281.0,583.0,619460,125612
+Lyft,2026-09,Everywhere else,No pickup at JFK or LaGuardia,,,,,3907350,,286.0,544.0,1799680,276062
+Uber,2026-09,New York City,The mix of all trips,,,,,15235682,,275.0,663.0,,
+Lyft,2026-09,New York City,The mix of all trips,,,,,5501160,,286.0,568.0,,
+Uber,2026-09,New York City,Uber's mix,,,,,15235682,,274.0,660.0,,
+Lyft,2026-09,New York City,Uber's mix,,,,,5501160,,286.0,568.0,,
+Uber,2026-09,New York City,Lyft's mix,,,,,15235682,,278.0,672.0,,
+Lyft,2026-09,New York City,Lyft's mix,,,,,5501160,,287.0,566.0,,
+Uber,2026-09,New York City,"The mix of all trips, hour by hour",,,,,15234225,,275.0,663.0,,
+Lyft,2026-09,New York City,"The mix of all trips, hour by hour",,,,,5500680,,287.0,568.0,,

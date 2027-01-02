@@ -31,7 +31,7 @@ All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came 
 
 **Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. September gives the same order, with a smaller lead for Uber and a larger one for Lyft. [What it had to show](docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read.
 
-[![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
+[![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, too close to call, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
 
 [The study, its limits and where to look into long pickups first](analysis/uber_lyft.md) · [Repeat it with one command](analysis/uber_lyft.md#reproduce-these-results)
 

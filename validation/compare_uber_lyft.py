@@ -24,7 +24,7 @@ LEVELS = (
     ("service", "zone_id", "day_type", "hours"),
     ("service", "zone_id", "day_type", "hours", "week"),
 )
-COUNTS = ("records", "missing", "negative", "zero", "positive", "usable", "over_10_min")
+COUNTS = ("records", "missing", "negative", "zero", "positive", "usable", "over_5_min", "over_10_min")
 PERCENTILES = ("p50_seconds", "p90_seconds")
 LIMIT = 0.001  # Seconds
 
