@@ -1,0 +1,58 @@
+# The green job, with the gap tied to its file
+
+Job green_workflow, 2027-01-02 13:02:03Z to 2027-01-02 13:08:17Z, 374 s, SUCCESS
+Parameters: none
+    verify_green_files     SUCCESS        35 s
+    refresh_green_tables   SUCCESS        62 s
+    publish_comparison     SUCCESS        276 s
+
+## verify_green_files
+
+code identity: sha256=fafb981080206b5f6e53ec825292b12ff27da84358d7a2e9ffd0ebf1a2a4e5bf files=42
+13:02:24 spark.version=4.2.0
+13:02:35 Approved versions that changed: 0 of 47
+47 files with the approved SHA-256 and 2,544,426 rows. The last one: green_tripdata_2026-10.parquet sha256=7378ff5fb5ecb6d53dd6ab05edce6c78f8101513b7542b032170f05a294eb772 rows=49544
+
+## refresh_green_tables, from the pipeline event log
+
+<update 1> | 13:02:39Z to 13:03:31Z, 52 s | COMPLETED
+    batch_validation         COMPLETED               47 rows    2 s  NO_OP
+    bronze_from_green_2022_12 COMPLETED           no new file    3 s
+    bronze_from_green_2023_02 COMPLETED           no new file    4 s
+    bronze_from_green_2025_01 COMPLETED           no new file    3 s
+    bronze_from_green_2026_06 COMPLETED           no new file    4 s
+    daily_volume             COMPLETED            3,430 rows    2 s  NO_OP
+    silver_trips             COMPLETED        2,471,962 rows    1 s  NO_OP
+
+## publish_comparison
+
+code identity: sha256=fafb981080206b5f6e53ec825292b12ff27da84358d7a2e9ffd0ebf1a2a4e5bf files=42
+[OK] the services have months in common: reference [] | observed []
+[OK] yellow: every file of the common months is approved: reference [] | observed []
+[OK] yellow: every approved version passed its validation: reference [] | observed []
+[OK] green: every file of the common months is approved: reference [] | observed []
+[OK] green: every approved version passed its validation: reference [] | observed []
+[OK] Spark and DuckDB count the same records in every file: reference [] | observed []
+[OK] every declared gap was measured in the approved files: reference [] | observed []
+[OK] every service has records in every month: reference [] | observed []
+--- yellow: months away from TLC's monthly report
+    2023-09: −8.85%, and the three months before +0.49%
+    2026-06: +0.00%, and the three months before +3.63%
+    2026-07: +0.00%, and the three months before +3.48%
+[OK] yellow: the daily volumes add up to the records of every month: reference [] | observed []
+--- green: months away from TLC's monthly report
+    2026-05: −1.95%, and the three months before −0.01%
+[OK] green: the daily volumes add up to the records of every month: reference [] | observed []
+--- quiet_days
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 1, 'level': 0.3291204362663557, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 21), 'service': 'yellow', 'provider': 2, 'level': 0.303177306051829, 'control': 0.9901348902758205}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 1, 'level': 0.0007495970915632847, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 22), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.9714893617021276}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 1, 'level': 0.0007335262235624924, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 23), 'service': 'yellow', 'provider': 2, 'level': 0.0, 'control': 0.929042904290429}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 1, 'level': 0.005292492154934195, 'control': 0.886002886002886}
+    {'day': datetime.date(2023, 9, 24), 'service': 'yellow', 'provider': 2, 'level': 0.0001624893366372832, 'control': 0.886002886002886}
+[OK] every day on which a provider went quiet is a declared gap: reference [] | observed []
+[OK] this run is the newest publication: reference True | observed True
+criteria: 12; mismatches: 0; inconclusive: 0
+result saved to /Volumes/workspace/dev_<user>_nyc_green_taxi/results/service_months_<run>.json
