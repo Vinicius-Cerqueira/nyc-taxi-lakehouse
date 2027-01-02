@@ -150,6 +150,30 @@ class Formats(unittest.TestCase):
                 self.assertEqual(build.shown(value, show), text)
 
 
+class DeclaredGaps(unittest.TestCase):
+    """The list of the repository can grow, and the case is still about its first gap."""
+
+    LATER = {"service": "green", "first": "2026-05-26 00:00", "last": "2026-05-31 23:59"}
+
+    def days_after(self, change):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("config/known_gaps.json", "docs/missing-days/days.csv"):
+                (root / name).parent.mkdir(parents=True)
+                (root / name).write_bytes((SITE.parent / name).read_bytes())
+            listed = json.loads((root / "config/known_gaps.json").read_text(encoding="utf-8"))
+            change(listed["gaps"])
+            (root / "config/known_gaps.json").write_text(json.dumps(listed), encoding="utf-8")
+            return build.read_days(root)
+
+    def test_one_more_gap_changes_nothing(self):
+        self.assertEqual(self.days_after(lambda gaps: gaps.append(self.LATER)), build.read_days(SITE.parent))
+
+    def test_another_first_gap_stops_the_build(self):
+        with self.assertRaisesRegex(build.MissingSource, "starts on 2026-05-26 00:00, and not in panel A"):
+            self.days_after(lambda gaps: gaps.insert(0, self.LATER))
+
+
 class Repository(unittest.TestCase):
     def test_the_committed_files_are_what_the_repository_gives(self):
         """Run python site/data/build.py after a change in a page, and commit what it writes."""

@@ -279,7 +279,9 @@ def days_between(first: str, last: str) -> list[str]:
 def read_days(root: Path) -> dict:
     """The strip, the two panels of the question and the days of the case, from the daily counts of both services."""
     rows = {row["day"]: row for row in rows_where(root, "docs/missing-days/days.csv", {})}
-    [gap] = at_path(root, "config/known_gaps.json", "gaps")
+    gap = at_path(root, "config/known_gaps.json", "gaps.0")  # The one of the case. numbers.toml reads it there too.
+    if not WINDOWS["a"][0] <= gap["first"] <= WINDOWS["a"][1]:
+        raise MissingSource(f"the first gap of config/known_gaps.json starts on {gap['first']}, and not in panel A")
     lost = days_between(gap["first"][:10], gap["last"][:10])
 
     def window(first: str, last: str) -> dict:

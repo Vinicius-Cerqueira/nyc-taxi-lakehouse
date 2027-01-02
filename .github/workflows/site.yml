@@ -2,13 +2,11 @@
 name: site
 
 on:
+  # Every time, because the site quotes pages and links code outside its folder. Two changes that pass alone can also
+  # break it together, and only main has both.
+  push:
+    branches: [main]
   pull_request:
-    paths:
-      - site/**
-      - analysis/**
-      - docs/**
-      - config/**
-      - .github/workflows/site.yml
   workflow_dispatch:
     inputs:
       publish:
@@ -21,7 +19,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # Never in the middle of a publication
 
 jobs:
   build:
