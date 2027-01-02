@@ -3,25 +3,23 @@
 from __future__ import annotations
 
 import re
-from calendar import month_name, monthrange
+from calendar import month_name
 from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
-from statistics import median
 
-from sdp.gaps import ESTIMATES, KnownGap
+from sdp.gaps import ESTIMATES, INDICATOR_LIMIT, KnownGap, compare_with_indicator
 
 # Who teaches the filter on the passenger count, on the New York taxi files
 TAUGHT_BY = (
     "[Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/"
     "get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/"
     "data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the "
-    "New York taxi files."
+    "New York taxi files, next to a distance above zero."
 )
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
-INDICATOR_LIMIT = Decimal("1.5")  # Points between a month's difference from TLC's report and the usual one
 
 
 def load_queries(path: str | Path) -> dict[str, str]:
@@ -162,36 +160,40 @@ def gap_note(gaps: Sequence[KnownGap], months: list[dict]) -> list[str]:
     ]
 
 
+def changed_gap_note(gaps: Sequence[KnownGap]) -> list[str]:
+    """Name the gaps that were measured in another version of a file. Their estimates stay out of the report."""
+    return [
+        f"- **A gap to measure again**: {' and '.join(f'`{name}`' for name, _ in gap.files)} changed after somebody "
+        f"measured the trips that it misses ([study]({Path(gap.evidence).name})). It can have them now, so this report adds "
+        "no estimate."
+        for gap in gaps
+        if gap.service == "yellow"
+    ]
+
+
 def indicator_note(months: list[dict], indicators: dict[tuple[str, str], float], service: str) -> list[str]:
-    """Warn when a month leaves TLC's trips per day by more than the three months before it did. The limit is 1.5
-    points, because 2 would miss the loss of the green files in May 2026."""
-    differences, without = [], []
-    for row in months:
-        name = row["pickup_month"]
-        if official := indicators.get((service, name)):
-            per_day = Decimal(row["trips"]) / monthrange(int(name[:4]), int(name[5:]))[1]
-            differences.append((name, round_half_up((per_day / Decimal(official) - 1) * 100) + 0))
-        else:
-            without.append(name)
-    away = []
-    for number in range(3, len(differences)):
-        name, here = differences[number]
-        usual = median(value for _, value in differences[number - 3 : number])
-        if abs(here - usual) > INDICATOR_LIMIT:
-            shown, before = (f"{value:+.1f}%".replace("-", "−") for value in (here, usual))
-            away.append(f"{name} ({shown} against {before})")
+    """Warn when a month leaves TLC's trips per day by more than the three months before it did."""
+    trips = {row["pickup_month"]: row["trips"] for row in months}
+    away, without, unjudged = compare_with_indicator(trips, indicators, service)
     notes = []
     if away:
+        named = ", ".join(f"{month} ({signed(here)} against {signed(usual)})" for month, here, usual in away)
         notes.append(
             f"- **Away from TLC's monthly report**: the records per day are more than {INDICATOR_LIMIT} points from the "
-            f"usual difference of the three months before in {', '.join(away)}. The files may be short or repeat records."
+            f"usual difference of the three months before in {named}. The files may be short or repeat records."
         )
     if without:
+        later = f" {', '.join(unjudged)} cannot be compared with the three months before." if unjudged else ""
         notes.append(
             f"- **No indicator**: TLC's trips per day are not copied for {', '.join(without)}, so nothing outside the files "
-            "counts these months."
+            f"counts these months.{later}"
         )
     return notes
+
+
+def signed(percent: Decimal) -> str:
+    """Write −9.52%, or +0.00% for nothing."""
+    return f"{round_half_up(percent) + 0:+.2f}%".replace("-", "−")
 
 
 def average_charges(row: dict) -> dict[str, Decimal | None]:

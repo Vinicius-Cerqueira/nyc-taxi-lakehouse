@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Yellow taxi results](answers.md) · [SQL](green.sql) · [Reproduce these results](#reproduce-these-results) · [Tests](../tests/test_green.py)
 
-**The trip records did. The 13.5% fall comes from a filter.** In October 2026, New York's green taxis had 49,542 trip records, 0.3% more than a year earlier. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same month fell 13.5%. Neither number is the trend. From January to October, the records fell 12.7%.
+**The trip records did. The 13.5% fall comes from a filter.** In October 2026, New York's green taxis had 49,542 trip records, 0.3% more than a year earlier. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same month fell 13.5%. Neither number is the trend. From January to October, the records fell 12.7%. A small provider sent almost nothing in the last six days of May 2026, and [its trips may be missing](missing_days.md#what-stays-open). With them, the fall would be 12.5%.
 
 ![New York green taxi trip records, 2026 against 2025. In October, every record changed by +0.3%, and the records with a passenger count above zero by −13.5%. From January to October, every record changed by −12.7%, and the records with a passenger count above zero by −20.4%.](../docs/green.svg)
 
