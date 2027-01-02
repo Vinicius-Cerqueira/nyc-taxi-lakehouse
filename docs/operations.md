@@ -38,11 +38,13 @@ Its monthly schedule is paused in both targets. Nobody gets an email until `fail
 | --- | --- |
 | `verify_files` | One line per file with its hash and rows, then how many approved versions changed. |
 | `refresh_tables` | The pipeline update. `planning_information` events in `pipeline_events` say how each view was refreshed, such as `NO_OP` or `APPEND_ONLY`. |
-| `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 23; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the eleven checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
+| `compare_with_files` | The last line counts criteria, mismatches and inconclusive checks. With the approved manifest and every month, expect `criteria: 24; mismatches: 0; inconclusive: 0`. With another manifest or fewer months, the eleven checks against fixed totals become inconclusive, and the comparison with the files still decides. The JSON in the `results` Volume has the details. |
 | `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, probable duplicate records, declared days that the files miss, a month whose records per day move away from TLC's trips per day, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
 | `publish_gold`, only in `dev` | `publication` has the number, the trips and the months, and says whether the run copied Gold or found the same rows. The last lines list the publications that can be approved again. When a copy differs from the files, the check names the month and both values. |
 
-To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Every Python task prints a code identity, computed from the [files that Databricks received](../src/sdp/identity.py). To compute it from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
+To repeat one step, run `databricks bundle run sdp_workflow --only <task>`.
+
+Every Python task prints a code identity, computed from the files that Databricks received. It covers [what the jobs run](../src/sdp/identity.py): `databricks.yml`, `config/`, `src/`, `validation/` and the files of the report in `analysis/`. A new study or a new test does not change it. The job of the tests prints a second identity, over `tests/` alone. To compute the first one from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
 
 ## Add a month
 
@@ -81,11 +83,23 @@ The green job is apart from everything above. It has its own schema, landing fol
 | The green validation fails | The same | Not touched |
 | The yellow tables hold another version than the manifest, as in a [drill](#correct-a-file-and-go-back) | The same. The message names the file | Not touched |
 | Spark and DuckDB count a file differently | The same. The message names the file and the month, and the JSON in the green `results` Volume has the counts | Not touched |
+| `daily_volume` is older than Silver in one of the services | The same. The message names the month and both counts. Run the job of that service again | Not touched |
+| A provider went quiet on a day that nobody declared | The same. The message names [the day, the provider and both levels](#when-the-comparison-names-a-quiet-day) | Not touched |
 | An older run ends after a newer one | The newer one. The older run fails and says so | Not touched |
 
 Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`.
 
 A new month needs the same steps as for yellow taxis, with `python -m sdp.propose 2026-11 --service green` and the window in [green.json](../config/green.json). To go back, restore the earlier manifest entry with `"use_retained_copy": true` and run the job.
+
+### When the comparison names a quiet day
+
+The message looks like this: `yellow provider 1 on 2023-09-22: 0% of its usual trips, and the other service had 97% of its own`. The tables are equal to the files, so loading them again changes nothing.
+
+1. **Look at both services.** Query `daily_volume` in both schemas, a week before and a week after the day. It shows which types of fare stopped, and whether the other providers went on.
+2. **Compare with a count that does not come from the files.** TLC's [monthly report](https://www.nyc.gov/assets/tlc/downloads/csv/data_reports_monthly.csv) has the trips per day of each service. Divide the records of the month by its days, and see whether the two are further apart than in the months around it.
+3. **Declare it or refuse the file.** If the trips are missing, add the gap to [known_gaps.json](../config/known_gaps.json), with its hours, its providers, an estimate of what is missing and the page that shows it. After a review and a deployment, the next run publishes the month and counts the day in `days_with_gap`. To wait for another file, undo the change that approved this one, as in [going back](#correct-a-file-and-go-back), and run both jobs.
+
+Do not declare a day only to make the run pass. Consumers read the list as what is known to be missing.
 
 ## Correct a file and go back
 
@@ -123,6 +137,7 @@ The changed trip began on March 31, so March must move and April must not. The f
 | Someone refreshes only Gold after a failed validation | The previous result. Gold compares its Silver with the earlier verdict and refuses | Blocks |
 | One Gold table refreshes and the other does not | One new and one previous table | Blocks, and the comparison fails |
 | The comparison with the files finds a difference | The new result, which is wrong. Direct queries can read it until the next run | Does not run. If `failure_emails` has an address, the job writes to it |
+| A provider went quiet on a day that nobody declared | The new result, which is equal to the files. This job does not see it. The green one [stops at that day](#when-the-comparison-names-a-quiet-day) and keeps the last comparison | Runs |
 | The publication of Gold fails, in `dev` | The new result, which passed the comparison. The public views keep the last approved one | Runs |
 | The event log is late or incomplete | Possibly current | Blocks |
 

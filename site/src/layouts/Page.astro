@@ -1,0 +1,149 @@
+---
+import overpass from '@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2?url';
+import Receipts from '../components/Receipts.astro';
+import { page } from '../lib/paths';
+import { commit, has, shortCommit } from '../lib/repository';
+import { settings } from '../settings';
+import '../styles/site.css';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const picture = new URL(page('share.png'), Astro.site);
+const source = `${settings.repository}/tree/${commit}/site`;
+// The page comes first, because its numbers say which receipts it needs.
+const content = await Astro.slots.render('default');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href={page('icon.svg')} type="image/svg+xml" />
+    <link rel="preload" href={overpass} as="font" type="font/woff2" crossorigin />
+    <meta name="theme-color" content="#14171a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={settings.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={picture} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={`${settings.headline.join(' ')} Below it, one yellow line for each day of 2023, and a gap in September.`} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to the content</a>
+    <header class="asphalt">
+      <nav class="inner" aria-label="Site">
+        <a class="name" href={page()}>{settings.name}</a>
+        <a href={page('#cases')}>Cases</a>
+        {has('docs/how-this-was-built.md') && <a href={page('how-it-was-built/')}>How it was built</a>}
+        <a href={settings.repository}>GitHub</a>
+      </nav>
+    </header>
+    <main id="content" set:html={content} />
+    <footer class="asphalt">
+      <div class="inner">
+        <p>
+          An independent project with public data from the New York City Taxi and Limousine Commission. Not affiliated
+          with TLC, Uber, Lyft or Databricks.
+        </p>
+        <p class="build"><a href={source}>Source</a> <span>Built from commit <code>{shortCommit}</code></span></p>
+      </div>
+    </footer>
+    <Receipts ids={Astro.locals.receipts ?? []} />
+  </body>
+</html>
+
+<style>
+  .skip {
+    position: absolute;
+    top: 0;
+    left: var(--side);
+    z-index: 1;
+    padding: 0.75rem 1rem;
+    background: var(--paper);
+    transform: translateY(-110%);
+
+    &:focus {
+      transform: none;
+    }
+  }
+
+  /* Two dark blocks meet above and below the page. They overlap, or a zoomed screen shows a light line between them. */
+  header {
+    margin-bottom: -1px;
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: clamp(1.25rem, 3vw, 2.5rem);
+    padding-block: 0.75rem;
+
+    & a {
+      display: flex;
+      align-items: center;
+      min-height: 2.75rem;
+      font-size: 1rem;
+      font-weight: 600;
+      text-decoration: none;
+
+      &:hover {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+      }
+    }
+
+    & .name {
+      margin-right: auto;
+      font-size: 1.125rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+  }
+
+  /* Four names do not fit one line of a phone, so the first one takes its own. */
+  @media (max-width: 30rem) {
+    nav:has(a:nth-of-type(4)) .name {
+      flex-basis: 100%;
+    }
+  }
+
+  footer {
+    margin-top: -1px;
+    padding-block: 2rem 3rem;
+    color: var(--chalk-quiet);
+    font-size: 1rem;
+
+    & .build {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0 1.5rem;
+      margin-top: 0.5rem;
+    }
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+    }
+
+    & code {
+      font-family: var(--mono);
+      font-size: 0.9375rem;
+    }
+  }
+</style>

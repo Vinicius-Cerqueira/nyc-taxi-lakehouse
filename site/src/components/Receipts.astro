@@ -1,0 +1,69 @@
+---
+import { entry } from '../lib/numbers';
+import { commit, fileLink, shortCommit } from '../lib/repository';
+import { settings } from '../settings';
+
+interface Props {
+  ids: Iterable<string>;
+}
+
+const receipts = [...Astro.props.ids].map((id) => ({ id: `receipt-${id}`, ...entry(id) }));
+---
+
+{
+  receipts.map(({ id, what, kind, text, parts, source, files, repeat }) => (
+    <div class="receipt" {id} popover="auto" role="dialog" aria-labelledby={`${id}-what`}>
+      <div class="paper">
+        <p class="shop">{settings.name}</p>
+        <p class="value">{text}</p>
+        <p id={`${id}-what`}>{what}</p>
+        {parts.length > 0 && (
+          <dl class="lines">
+            {parts.map((part) => (
+              <div>
+                <dt><span>{part.label}</span></dt>
+                <dd>{part.text}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <p class="kind">{kind}</p>
+        <dl class="lines">
+          <div>
+            <dt><span>Source</span></dt>
+            <dd>
+              <a href={fileLink(source.path, source.anchor)}>{source.path}</a>
+            </dd>
+          </div>
+          {files.map((file) => (
+            <div>
+              <dt><span>Input</span></dt>
+              <dd>
+                <a href={fileLink(file.path)}>{file.text}</a>
+              </dd>
+            </div>
+          ))}
+          <div>
+            <dt><span>Commit</span></dt>
+            <dd>
+              <a href={`${settings.repository}/commit/${commit}`}>{shortCommit}</a>
+            </dd>
+          </div>
+        </dl>
+        <p class="repeat">
+          To repeat it
+          <code>
+            {repeat.split(' ').map((word) => (
+              <>
+                <span>{word}</span>{' '}
+              </>
+            ))}
+          </code>
+        </p>
+        <button type="button" popovertarget={id} popovertargetaction="hide">
+          Close
+        </button>
+      </div>
+    </div>
+  ))
+}

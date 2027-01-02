@@ -21,6 +21,7 @@
     "approved_publications": "approved_publications",
     "public": "public_trips",
     "public_monthly": "public_monthly_trips",
+    "known_gap_months": "known_gap_months",
     "publications": "pipeline_events",
     "rejections": "rejection_log"
   }

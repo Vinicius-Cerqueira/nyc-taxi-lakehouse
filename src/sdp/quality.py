@@ -1,6 +1,7 @@
 """Reconcile every approved file version before Gold is released.
 
-Compare Bronze with the Parquet row counts, then Silver with Bronze inside the published window."""
+Compare Bronze with the Parquet row counts, then Silver with Bronze inside the published window. Every row that stays
+out of Silver has a number: the ones from before the window, and the ones without a pickup time, which block the file."""
 
 from __future__ import annotations
 
@@ -26,6 +27,9 @@ RULES = {
     "bronze_silver_sum": "bronze_window_sum <=> silver_sum",
     "silver_in_window": "silver_window_rows = silver_rows",
     "whole_counts": "broken_counts = 0",
+    # No window has a trip without a pickup time, and a sum skips a missing charge. So the rules above miss both.
+    "pickup_known": "missing_pickups = 0",
+    "charge_known": "missing_charges = 0",
 }
 
 
@@ -49,13 +53,15 @@ def validate_batches(
             *VERSION,
             F.lit(layer).alias("layer"),
             F.coalesce(published(start, service), F.lit(False)).alias("in_window"),
+            F.col(service.pickup).isNull().alias("no_pickup"),
             F.col("total_amount").cast(SUM_TYPE).alias("amount"),
             whole_counts(service).alias("whole"),
             "ingested_at",
         )
 
     approved = approvals.select(*VERSION, F.lit("approvals").alias("layer"), "parquet_rows")
-    in_bronze, in_silver, in_window = F.col("layer") == "bronze", F.col("layer") == "silver", F.col("in_window")
+    in_bronze, in_silver = F.col("layer") == "bronze", F.col("layer") == "silver"
+    in_window, no_pickup = F.col("in_window"), F.col("no_pickup")
     batches = (
         stack(approved, trips(bronze, "bronze"), trips(silver, "silver"))
         .groupBy(*VERSION)
@@ -66,6 +72,9 @@ def validate_batches(
             F.countDistinct(F.when(in_bronze, F.col("ingested_at"))).alias("loads"),
             F.count(F.when(in_bronze & in_window, 1)).alias("bronze_window_rows"),
             F.sum(F.when(in_bronze & in_window, F.col("amount"))).alias("bronze_window_sum"),
+            F.count(F.when(in_bronze & ~in_window & ~no_pickup, 1)).alias("rows_before_window"),
+            F.count(F.when(in_bronze & no_pickup, 1)).alias("missing_pickups"),
+            F.count(F.when(in_bronze & F.col("amount").isNull(), 1)).alias("missing_charges"),
             F.count(F.when(in_bronze & in_window & ~F.col("whole"), 1)).alias("broken_counts"),
             F.count(F.when(in_silver, 1)).alias("silver_rows"),
             F.count(F.when(in_silver & in_window, 1)).alias("silver_window_rows"),
@@ -77,7 +86,7 @@ def validate_batches(
         F.array(*[F.when(~F.expr(rule), F.lit(name)) for name, rule in RULES.items()]),
         lambda m: m.isNotNull(),
     )
-    # The rules also read silver_window_rows and broken_counts, which stay out of the persisted schema.
+    # The rules also read silver_window_rows, broken_counts and missing_charges, which stay out of the persisted schema.
     return batches.select(
         "source_file",
         "sha256",
@@ -87,6 +96,8 @@ def validate_batches(
         "loads",
         "bronze_window_rows",
         "bronze_window_sum",
+        "rows_before_window",
+        "missing_pickups",
         "silver_rows",
         "silver_sum",
         reasons.alias("reasons"),

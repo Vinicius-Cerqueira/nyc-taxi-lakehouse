@@ -1,0 +1,270 @@
+---
+import Facts from '../components/Facts.astro';
+import N from '../components/N.astro';
+import Question from '../components/Question.astro';
+import Strip from '../components/Strip.astro';
+import Page from '../layouts/Page.astro';
+import { known, text } from '../lib/numbers';
+import { page } from '../lib/paths';
+import { fileLink, has } from '../lib/repository';
+import { settings } from '../settings';
+---
+
+<Page
+  title={settings.headline.join(' ')}
+  description={`This lakehouse compares ${text('gold_trips', 'millions')} New York taxi records with their source, row by row. What can that comparison not see?`}
+>
+  <section class="hero asphalt">
+    <div class="inner">
+      <h1>{settings.headline.map((line) => <><span>{line}</span>{' '}</>)}</h1>
+      <p class="lead">
+        This lakehouse compares <N id="gold_trips" as="millions" /> New York taxi records with their source, row by row.
+        Then came the harder question: what can that comparison not see?
+      </p>
+      <p class="byline">
+        By {settings.author}, {settings.role.toLowerCase()} on a data platform team.
+        <a href={settings.github}>GitHub</a>
+        {settings.linkedin && <a href={settings.linkedin}>LinkedIn</a>}
+      </p>
+    </div>
+    <Strip />
+  </section>
+
+  <section class="inner question">
+    <div class="ask">
+      <h2>One of these is a blizzard. The other is missing data.</h2>
+      <p>Each bar is a day. Its height is the share of a usual day. <strong>Which one is missing data?</strong></p>
+    </div>
+    <Question />
+  </section>
+
+  <section class="inner" id="cases">
+    <h2>Four things that no check complained about</h2>
+    <ul class="things">
+      <li>
+        <p>
+          <strong>Lost.</strong> The files miss three and a half days of 2023. Growth since then is about
+          <N id="growth_records_filled" as="plain" />, and not <N id="growth_records" as="plain" />.
+        </p>
+        <a href={page('cases/missing-days/')}>The file that passed every check</a>
+      </li>
+      <li>
+        <p>
+          <strong>Changed meaning.</strong> A filter from well-known tutorials turns <N id="growth_records" /> into
+          <N id="growth_filtered" />.
+        </p>
+        <a href={page('cases/the-filter/')}>The filter you may have used</a>
+      </li>
+      <li>
+        <p>
+          <strong>Corrected late.</strong> The file of April 2023 holds <N id="march_trips_in_april" /> trips of March. One
+          changed charge moves a month that was already closed.
+        </p>
+        <a href={page('cases/two-dollars/')}>Two dollars on March 31</a>
+      </li>
+      <li>
+        <p>
+          <strong>Repeated.</strong> Since July 2026, <N id="second_records" /> rides have a probable second record that no
+          DISTINCT finds.
+        </p>
+        <a href={fileLink('analysis/app_trips.md', 'is-any-ride-counted-twice')}>The study on GitHub</a>
+      </li>
+    </ul>
+  </section>
+
+  <section class="system">
+    <div class="inner">
+      <div>
+        <h2>The system behind it</h2>
+        <p>
+          A Databricks lakehouse in Spark Declarative Pipelines. It ties every row to the exact version of its file, compares
+          the result with the files again in a second engine, and keeps every earlier version, so a wrong file can be taken
+          back.
+        </p>
+        <ul class="links">
+          <li><a href={fileLink('docs/architecture.md')}>Architecture</a></li>
+          <li><a href={fileLink('docs/decisions.md')}>Decisions and what would reopen them</a></li>
+          <li><a href={fileLink('docs/evidence/README.md')}>The log of every run</a></li>
+        </ul>
+      </div>
+      <Facts />
+    </div>
+  </section>
+
+  {
+    has('docs/how-this-was-built.md') && known('ai_commits') && (
+      <section class="inner split">
+        <h2>How it was built</h2>
+        <div>
+          <p>
+            AI assistants took part in <N id={'ai_commits' as 'files'} /> of the first <N id={'first_commits' as 'files'} />{' '}
+            commits. One page says where they were wrong, and how it showed.
+          </p>
+          <p>
+            <a href={page('how-it-was-built/')}>How it was built</a>
+          </p>
+        </div>
+      </section>
+    )
+  }
+
+  <section class="asphalt wrong">
+    <div class="inner split">
+      <h2>Does a number look wrong?</h2>
+      <div>
+        <p>Every number on this site opens a receipt with its source. If one does not hold, open an issue.</p>
+        <ul class="links">
+          <li><a href={settings.issues}>Open an issue</a></li>
+          <li><a href={settings.github}>GitHub profile</a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</Page>
+
+<style>
+  section {
+    padding-block: var(--apart);
+  }
+
+  /* The white edge of the question shows below it, or the first screen would look like the whole page. */
+  .hero {
+    display: flex;
+    flex-direction: column;
+    min-height: min(100svh - var(--header) - 2.5rem, 62rem);
+    padding-block: clamp(1rem, 4vh, 3.5rem) 0;
+  }
+
+  .hero :global(.strip) {
+    flex: 1;
+    min-height: 14rem;
+  }
+
+  h1 span {
+    display: block;
+  }
+
+  .lead,
+  .ask p,
+  .system p,
+  .split p {
+    font-size: clamp(1.1875rem, 1.8vw, 1.5rem);
+    line-height: 1.42;
+  }
+
+  .lead {
+    margin-top: clamp(1.25rem, 3vh, 2rem);
+    max-width: 42rem;
+  }
+
+  .byline {
+    max-width: none;
+    margin-block: 1rem clamp(1.5rem, 4vh, 3.5rem);
+    color: var(--chalk-quiet);
+    font-size: 1rem;
+  }
+
+  .question {
+    padding-top: clamp(4rem, 8vw, 7rem);
+  }
+
+  .ask {
+    display: grid;
+    gap: 1.25rem 3rem;
+    margin-bottom: clamp(1.5rem, 3vw, 2.5rem);
+
+    & strong {
+      font-weight: 800;
+    }
+  }
+
+  #cases {
+    padding-top: 0;
+  }
+
+  .things {
+    display: grid;
+    gap: clamp(2.25rem, 4.5vw, 4rem);
+    margin-top: clamp(2.25rem, 4.5vw, 4rem);
+    list-style: none;
+
+    & p {
+      max-width: 62rem;
+      font-size: clamp(1.5rem, 3vw, 2.5rem);
+      line-height: 1.25;
+      letter-spacing: -0.012em;
+    }
+
+    & strong {
+      font-weight: 900;
+    }
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      margin-top: 0.25rem;
+      font-weight: 600;
+    }
+  }
+
+  .system {
+    background: var(--curb);
+
+    & .inner {
+      display: grid;
+      gap: 3rem;
+    }
+
+    & p {
+      margin-top: 1.5rem;
+    }
+  }
+
+  .links {
+    display: grid;
+    margin-top: 1.5rem;
+    list-style: none;
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      font-weight: 600;
+    }
+  }
+
+  .split {
+    display: grid;
+    gap: 1.5rem 1rem;
+
+    & p + p {
+      margin-top: 1rem;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .ask {
+      grid-template-columns: 1fr 21rem;
+      align-items: end;
+    }
+
+    .split {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .system .inner {
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      align-items: center;
+    }
+
+    .system .inner > :last-child {
+      justify-self: center;
+    }
+
+    .system p {
+      max-width: 33rem;
+    }
+  }
+</style>

@@ -8,7 +8,8 @@ flowchart LR
     landing -- "4 Auto Loader streams" --> bronze["<b>bronze_trips</b><br/>every file version"]
     bronze --> silver["<b>silver_trips</b><br/>current versions"]
     replaced["replaced_files"] --> silver
-    bronze & silver & approved["approved_files"] --> validation["<b>batch_validation</b><br/>8 rules per file"]
+    bronze & silver & approved["approved_files"] --> validation["<b>batch_validation</b><br/>10 rules per file"]
+    silver --> daily["<b>daily_volume</b><br/>trips by day and provider"]
     silver & validation --> gold["<b>gold_trips</b><br/>one row per record"]
     silver & validation --> monthly["<b>gold_monthly_trips</b><br/>by month and type of fare"]
     gold & monthly -- "compare_with_files" --> tlc
@@ -20,7 +21,7 @@ One job, `sdp_workflow`, runs four tasks in order, and a fifth one in `dev`. Eac
 | Task | What it does | If it fails |
 | --- | --- | --- |
 | `verify_files` | [Python](../src/sdp/landing.py) compares each TLC file with the approved size, SHA-256 and schema, stores new versions and [publishes two small tables](../src/sdp/approvals.py), the approved versions and the replaced ones. | Nothing is published. The message names the file and the column or hash. |
-| `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation and both Gold tables. | Gold keeps its previous rows. |
+| `refresh_tables` | The [declarative pipeline](../src/sdp/pipeline.py) loads the new files and refreshes Silver, the validation, the trips of each day and both Gold tables. | Gold keeps its previous rows. |
 | `compare_with_files` | The [acceptance](../validation/check_acceptance.py) reads the source files again, without pipeline code, and compares every published trip. | The report does not run. Anyone in `failure_emails` gets an email. |
 | `write_report` | The [report](../analysis/run_analysis.py) answers the questions from Gold and warns when the data changes its meaning. It also says when TLC has published a file that nobody has reviewed. | |
 | `publish_gold`, only in `dev` | [Copies both Gold tables](../validation/publish_gold.py) if their rows changed, compares the copies with what the comparison read from the files, and makes them public with one inserted row. | The public views keep the last approved publication. |
@@ -32,7 +33,8 @@ One job, `sdp_workflow`, runs four tasks in order, and a fifth one in `dev`. Eac
 | Landing | Keep each approved version under its schema, name and content hash. | The server's ETag says whether a file changed. Only a changed or new file is downloaded. |
 | Bronze | Append every file version through Auto Loader, in one schema, with its name and hash. | One stream per schema finds the new files. Older versions stay. |
 | Silver | Keep the trips of the current file versions, from the first published day on. | It leaves out the versions in `replaced_files`. A new month does not touch that table, so only the new rows are read. |
-| Validation | Reconcile Parquet, Bronze and Silver per file version with [eight rules](../src/sdp/quality.py). It is the only step that can reject a file. | One aggregate over the three tables. Only the changed versions are computed again. |
+| Validation | Reconcile Parquet, Bronze and Silver per file version with [ten rules](../src/sdp/quality.py). It is the only step that can reject a file. | One aggregate over the three tables. Only the changed versions are computed again. |
+| Daily volume | Count the trips of each provider by day and type of fare, in `daily_volume`. It rejects nothing. The [comparison of both services](#the-comparison-of-both-services) looks there for days that the source lost. | One aggregate over Silver, refreshed like the validation. |
 | Gold | One row per trip in `gold_trips`, and monthly totals by type of fare in `gold_monthly_trips`. | Each query first checks that its Silver rows are the ones that were validated. |
 
 The files of one schema share a folder, and each folder has one stream. A new month goes into a folder that already exists. Only a new schema adds a stream:
@@ -47,7 +49,7 @@ landing/
       sha256_<hash>/yellow_tripdata_2026-10.parquet
 ```
 
-Every view reads only Delta tables with row tracking. When none of them changed, Databricks skips all four. [What each refresh cost](evidence/README.md).
+Every view reads only Delta tables with row tracking. When none of them changed, Databricks skips them all. [What each refresh cost](evidence/README.md).
 
 ## Schemas that changed
 
@@ -102,6 +104,10 @@ A file with a missing, new or retyped column stops in the first task until someo
 
 **The two tables refresh in separate steps, and before the last comparison.** In `dev`, `publish_gold` adds two views for consumers, `public_trips` and `public_monthly_trips`. They have the same columns and the number of their `publication`, and both change at once, after the comparison. [The first publication](evidence/README.md#gold-published-after-the-comparison) took 63 seconds, and a run without news 42. [Why, and what stays open](decisions.md#gold-is-public-before-the-last-comparison). [How to read them and go back](operations.md#read-gold-and-go-back).
 
+**A month can be short in the source.** `public_monthly_trips` has one more column, `days_with_gap`, a `BIGINT`. It counts the days on which TLC's files miss trips of that month and type of fare, and it is zero where nobody declared a gap. For September 2023 it is 4 in the row of `other`. Look at it before you compare two periods. `publish_gold` writes these numbers to a small table, `known_gap_months`, from the [reviewed list](../config/known_gaps.json). [Why the days are not filled in](decisions.md#a-file-can-be-faithful-and-the-source-incomplete).
+
+**A checked table can still be wrong.** [What would still pass](what-would-pass.md) lists the wrong files and steps that no check sees.
+
 ## The comparison of both services
 
 `service_months` puts yellow and green taxis side by side, with one row per service and pickup month. It is a candidate and exists only in `dev`. [What its runs did](evidence/README.md#green-taxis-and-the-comparison-of-both-services).
@@ -112,8 +118,11 @@ flowchart LR
     silver --> spark["Counts by file<br/>in Spark"]
     files --> duckdb["Counts by file<br/>in DuckDB"]
     spark & duckdb --> same{"Equal?"}
-    same -- "yes, in one commit" --> table["<b>service_months</b>"]
-    same -- "no" --> keep["The last one stays"]
+    silver --> daily["<b>daily_volume</b><br/>one view per service"]
+    same -- "yes" --> quiet{"Every quiet day<br/>declared?"}
+    daily --> quiet
+    quiet -- "yes, in one commit" --> table["<b>service_months</b>"]
+    same & quiet -- "no" --> keep["The last one stays"]
 ```
 
 | Columns | Meaning |
@@ -125,8 +134,11 @@ flowchart LR
 | `request_source_delivered`, `_known` | Records from files that have the field, and records with a known sender. Divide the second by the first. |
 | `from_other_files` | Records that TLC delivered in the file of another month. |
 | `can_still_change` | True while a file that may bring trips of this month has not been delivered. |
+| `days_with_gap` | Days on which TLC's files miss trips of this service, from the [reviewed list](../config/known_gaps.json). The counts of that month are short. |
 
 **A reader always gets the last comparison that passed, whole.** The [job](../validation/publish_service_months.py) counts the records of each file in Spark and again [in DuckDB](../validation/recount.py), with a fingerprint of the rows. It names every file and month that differs. The rows it checked are the rows it writes, in one commit of one Delta table. When a check fails it writes nothing, and before the first success there is no table. `python -m pytest -q tests/test_service_months.py -k reader` shows it on synthetic files: it corrects a file, loses a trip on the way and reads the table after every step.
+
+**A day without trips is not a day that the source lost.** A storm moves both services. So the job looks for a day on which [one provider went quiet and the other service did not](decisions.md#a-file-can-be-faithful-and-the-source-incomplete). It stops there until somebody [declares the day or refuses the file](operations.md#when-the-comparison-names-a-quiet-day).
 
 **A missing file is not a month without trips.** The job compares only the months that both services have. If one file of them is not approved, it stops and names the file.
 
@@ -145,11 +157,12 @@ Each module has one responsibility, and the transformations are functions from D
 | [propose.py](../src/sdp/propose.py), [landing.py](../src/sdp/landing.py), [approvals.py](../src/sdp/approvals.py) | Describe new files for a review, store verified versions and publish the approved ones. |
 | [bronze.py](../src/sdp/bronze.py), [silver.py](../src/sdp/silver.py), [gold.py](../src/sdp/gold.py) | Hold the schema and transformation of one layer each. |
 | [quality.py](../src/sdp/quality.py), [guards.py](../src/sdp/guards.py) | Reconcile the layers and stop an invalid result. |
+| [completeness.py](../src/sdp/completeness.py), [gaps.py](../src/sdp/gaps.py) | Count the trips of each day, find the days on which one service went quiet alone, and read the reviewed list of known gaps. |
 | [pipeline.py](../src/sdp/pipeline.py) | Declare the tables and connect the modules. |
 | [monitoring.py](../src/sdp/monitoring.py) | Decide whether Gold can be reported and list source files that await a review. |
 | [check_acceptance.py](../validation/check_acceptance.py), [drill.py](../validation/drill.py) | Compare the published tables with the source files, and prepare a recovery drill. |
-| [publication.py](../src/sdp/publication.py), [publish_gold.py](../validation/publish_gold.py) | Copy Gold, approve a publication, go back to an earlier one and delete the old copies. |
+| [publication.py](../src/sdp/publication.py), [publish_gold.py](../validation/publish_gold.py) | Copy Gold, approve a publication, go back to an earlier one, delete the old copies and publish the known gaps of each month. |
 | [hvfhv.py](../src/sdp/hvfhv.py), [compare_uber_lyft.py](../validation/compare_uber_lyft.py) | The PySpark version of the [Uber and Lyft study](../analysis/uber_lyft.md), and its comparison with DuckDB. No pipeline imports them. |
-| [service_months.py](../src/sdp/service_months.py), [recount.py](../validation/recount.py), [publish_service_months.py](../validation/publish_service_months.py) | Count both services by month, count the files again in DuckDB, and publish the comparison if both agree. |
+| [service_months.py](../src/sdp/service_months.py), [recount.py](../validation/recount.py), [publish_service_months.py](../validation/publish_service_months.py) | Count both services by month, count the files again in DuckDB, and publish the comparison if both agree and every quiet day is declared. |
 
 `pip install -e .` installs the three packages, `sdp`, `analysis` and `validation`, with DuckDB. The `dev` extra adds Spark, Delta and the test tools at the versions in [pyproject.toml](../pyproject.toml). Databricks installs nothing from the project. Its jobs start [one file](../src/run_task.py) that puts the deployed folder on the import path.

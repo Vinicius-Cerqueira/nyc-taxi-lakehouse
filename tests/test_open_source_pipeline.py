@@ -108,20 +108,21 @@ def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_p
         changed = publish_approvals(spark, cfg, stage_approved_files(None, cfg))
         flows = refresh(cfg)
         assert set(flows.values()) == {"COMPLETED"}
-        names = ("bronze_trips", "gold_trips", "gold_monthly_trips")
+        names = ("bronze_trips", "gold_trips", "gold_monthly_trips", "daily_volume")
         tables = [spark.read.format("delta").load(str(refresh.tables / name)) for name in names]
         return changed, flows, *tables
 
-    changed, flows, bronze, gold, _ = publish(cfg)
+    changed, flows, bronze, gold, _, daily = publish(cfg)
     assert changed == 1
     assert sum(name.startswith("bronze_from_") for name in flows) == len(CONTRACTS)
-    assert {"silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"} < set(flows)
+    assert {"silver_trips", "batch_validation", "daily_volume", "gold_trips", "gold_monthly_trips"} < set(flows)
     assert bronze.count() == 2 and gold.count() == 2
+    assert sorted((row.pickup_day, row.records) for row in daily.collect()) == [(date(2024, 12, 10), 1), (date(2025, 1, 1), 1)]
 
     files["2024-12"] = test_env.source("2024-12", [december[0] | {"total_amount": 32.0}, december[1]])
     january = trip("2025-01-10 10:00:00", 5.0) | {"cbd_congestion_fee": 0.75}
     files["2025-01"] = test_env.source("2025-01", [january])
-    changed, flows, bronze, gold, monthly = publish(replace(cfg, end=date(2025, 2, 1)))
+    changed, flows, bronze, gold, monthly, daily = publish(replace(cfg, end=date(2025, 2, 1)))
     assert changed == 2
     assert sum(name.startswith("bronze_from_") for name in flows) == len(CONTRACTS)
     # The checkpoints skip the file that the first refresh loaded. Each version arrives once.
@@ -132,6 +133,9 @@ def test_second_refresh_loads_only_the_new_files(spark, test_env, refresh, tmp_p
         ("2025-01", 2, 12),  # One of them came in the December file.
     ]
     assert gold.count() == 3
+    assert {(row.pickup_day, row.records) for row in daily.collect()} == {
+        (day, 1) for day in (date(2024, 12, 10), date(2025, 1, 1), date(2025, 1, 10))  # The replaced file does not count.
+    }
 
 
 def test_green_files_run_through_the_same_module(spark, test_env, refresh, tmp_path):
@@ -145,6 +149,7 @@ def test_green_files_run_through_the_same_module(spark, test_env, refresh, tmp_p
     flows = refresh(cfg)
     assert set(flows.values()) == {"COMPLETED"}
     assert sum(name.startswith("bronze_from_green_") for name in flows) == len(GREEN.contracts)
-    assert set(flows) - {name for name in flows if name.startswith("bronze_from_")} == {"silver_trips", "batch_validation"}
+    views = set(flows) - {name for name in flows if name.startswith("bronze_from_")}
+    assert views == {"silver_trips", "batch_validation", "daily_volume"}
     silver = spark.read.format("delta").load(str(refresh.tables / "silver_trips"))
     assert sorted(tuple(row) for row in silver.select("trip_type", "ehail_fee", "total_amount").collect()) == [(2, None, 9.0)] * 2

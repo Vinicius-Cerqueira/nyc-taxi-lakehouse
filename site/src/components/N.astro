@@ -1,0 +1,16 @@
+---
+import { text, type NumberId } from '../lib/numbers';
+
+interface Props {
+  id: NumberId;
+  /** Another form of the same number, such as 166 million. */
+  as?: string;
+}
+
+const { id, as: form } = Astro.props;
+(Astro.locals.receipts ??= new Set()).add(id);
+---
+
+<button type="button" class="number" popovertarget={`receipt-${id}`} aria-haspopup="dialog"
+  ><slot>{text(id, form)}</slot></button
+>

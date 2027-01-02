@@ -31,9 +31,11 @@ from validation.acceptance import AcceptanceReport
 pytestmark = pytest.mark.spark
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = ("gold", "gold_monthly", "published", "published_monthly", "approved_publications", "public", "public_monthly")
+TABLES += ("known_gap_months",)
 EIGHT, NINE, LATE = (trip(f"2023-04-10 0{hour}:00:00", 10.0) for hour in (8, 9, 7))
 A, B, C, D = [EIGHT, NINE], [EIGHT, NINE, LATE], [EIGHT], [NINE]
 COPIED = "copied trips = trips of the approved files"
+TWO_DAYS = {"first": "2023-04-09 12:00", "last": "2023-04-10 23:59"}
 
 
 @pytest.fixture
@@ -84,6 +86,7 @@ def run(test_env, lake):
     names = (*TABLES, "approvals", "replaced", "bronze", "silver", "publications", "rejections")
     settings |= {"tables": {name: getattr(cfg, name) for name in names}, "window": {"start": "2023-04-01", "end": "2023-05-01"}}
     config, proof, output = (test_env.base / name for name in ("gold.json", "acceptance.json", "publication.json"))
+    settings["known_gaps"] = str(declare(test_env))
     config.write_text(json.dumps(settings), encoding="utf-8")
 
     def publish(started_at: int, evidence: dict | None = None, *options: str) -> list[str]:
@@ -115,6 +118,15 @@ def reader(spark, lake):
         return hours, totals, {row[0] for row in numbers.collect()}
 
     return query
+
+
+def declare(test_env, *gaps: dict) -> Path:
+    """Write the reviewed list of the days that the source lost."""
+    numbers = dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [1, 2, 3])
+    common = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "evidence": "page.md", "observed_on": "2027-01-02"}
+    path = test_env.base / "known_gaps.json"
+    path.write_text(json.dumps({"gaps": [common | numbers | gap for gap in gaps]}), encoding="utf-8")
+    return path
 
 
 def last_commit(spark, table: str) -> int:
@@ -195,14 +207,73 @@ def test_the_same_files_again_confirm_the_publication_and_copy_nothing(spark, te
     """Most runs find nothing new. If each one left another copy, three of them would push out the last other version."""
     cfg, refresh = lake
     good, is_a = refresh(A), ([8, 9], {"2023-04": (2, 20)}, {100})
+    declare(test_env, TWO_DAYS)
     assert run(100, good) == []
-    copies = last_commit(spark, cfg.published)
+    tables = (cfg.published, cfg.known_gap_months)
+    commits = [last_commit(spark, table) for table in tables]
     assert run(200, good) == [] and reader() == is_a
-    assert last_commit(spark, cfg.published) == copies
+    assert [last_commit(spark, table) for table in tables] == commits
     details = json.loads((test_env.base / "publication.json").read_text(encoding="utf-8"))["details"]
     assert details["publication"] == {"number": 100, "copied": False, "trips": 2, "months": 1, "monthly_rows": 1}
     # The confirmation counts. A run that started before it and ends now is late.
     assert run(150, refresh(B)) == ["this run is the newest approval"] and reader() == is_a
+
+
+def days_with_gap(spark, view: str) -> list[tuple]:
+    columns = ("publication", "pickup_month", "fare_type", "days_with_gap")
+    return sorted(tuple(row) for row in spark.table(view).select(*columns).collect())
+
+
+def test_months_say_how_many_days_the_source_lost_in_every_publication(spark, test_env, lake, run):
+    """It is about the source, and not about a publication. An earlier one shows what somebody found out later."""
+    cfg, refresh = lake
+    flex = trip("2023-04-10 10:00:00", 30.0) | {"payment_type": 0, "passenger_count": None}
+    views = (cfg.public_monthly, f"{cfg.public_monthly}_by_publication")
+    assert run(100, refresh([*A, flex])) == []
+    nothing = [(100, "2023-04", "flex_fare", 0), (100, "2023-04", "other", 0)]
+    assert [days_with_gap(spark, view) for view in views] == [nothing, nothing]
+    assert spark.table(cfg.public_monthly).schema["days_with_gap"].dataType.simpleString() == "bigint"
+
+    # Another service lost a day too. Its gap does not belong here.
+    declare(test_env, TWO_DAYS, TWO_DAYS | {"service": "green", "last": "2023-04-20 23:59"})
+    assert run(200, refresh([*B, flex])) == []
+    first, second = ([(number, "2023-04", "flex_fare", 0), (number, "2023-04", "other", 2)] for number in (100, 200))
+    assert [days_with_gap(spark, view) for view in views] == [second, first + second]
+    assert run(300, None, "--approve", "100") == []
+    assert [days_with_gap(spark, view) for view in views] == [first, first + second]
+
+    # TLC restores the days, and somebody takes the gap off the list.
+    declare(test_env)
+    assert run(400, refresh([*B, flex])) == []
+    assert {row[-1] for view in views for row in days_with_gap(spark, view)} == {0}
+
+
+def test_views_from_before_the_column_get_it_and_any_other_view_stays(spark, test_env, lake, run, reader):
+    """dev has both monthly views without the column, and no table of gaps. The next run finds nothing new to copy."""
+    cfg, refresh = lake
+    good, log = refresh(A), cfg.approved_publications
+    assert run(100, good) == []
+    where = {"": f"publication = (SELECT max_by(publication, approved_at) FROM {log})"}
+    where |= {"_by_publication": f"publication IN (SELECT publication FROM {log})"}
+    for suffix, rows in where.items():
+        spark.sql(f"CREATE OR REPLACE VIEW {cfg.public_monthly}{suffix} AS SELECT * FROM {cfg.published_monthly} WHERE {rows}")
+    spark.sql(f"DROP TABLE {cfg.known_gap_months}")
+    before = spark.table(cfg.public_monthly).columns
+    assert "days_with_gap" not in before
+
+    declare(test_env, TWO_DAYS)
+    assert run(200, good) == []
+    for suffix in where:
+        assert spark.table(cfg.public_monthly + suffix).columns == [*before, "days_with_gap"]
+        assert days_with_gap(spark, cfg.public_monthly + suffix) == [(100, "2023-04", "other", 2)]
+    assert reader() == ([8, 9], {"2023-04": (2, 20)}, {100})
+
+    # Somebody gave a view other columns on purpose.
+    spark.sql(f"ALTER VIEW {cfg.public_monthly} AS SELECT publication, 7 AS days_with_gap FROM {cfg.published_monthly}")
+    spark.sql(f"ALTER VIEW {cfg.public} AS SELECT publication FROM {cfg.published}")
+    assert run(300, good) == []
+    assert spark.table(cfg.public_monthly).columns == ["publication", "days_with_gap"]
+    assert spark.table(cfg.public).columns == ["publication"]
 
 
 def test_the_message_names_only_what_differs():

@@ -1,0 +1,63 @@
+---
+---
+import Case from '../../layouts/Case.astro'
+import FilterMeter from '../../components/FilterMeter.astro'
+import N from '../../components/N.astro'
+import Part from '../../components/Part.astro'
+import RecordsBand from '../../components/RecordsBand.astro'
+
+<Case
+  slug="the-filter"
+  closing="Ask what a filter removes before you ask what is left."
+  evidence={[
+    { name: 'The study', path: 'analysis/app_trips.md' },
+    { name: 'The query', path: 'analysis/app_trips.sql' },
+    { name: 'Five ways to count rides', path: 'analysis/ride_key.md' },
+  ]}
+>
+
+<RecordsBand slot="band" />
+
+<Part title="What looked right">
+
+A trip without passengers looks like a bad row. [Microsoft’s tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/get-started-analyze-spark.md) on this dataset keeps only the rows with a passenger count above zero. So does a homework of the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md). In January–October 2023, the filter cost <N id="without_count_2023" /> of the records.
+
+</Part>
+
+<Part title="Try it">
+
+<FilterMeter />
+
+</Part>
+
+<Part title="The clue">
+
+In the same months of 2026, it cost <N id="without_count_2026" />. A cleaning step that grows <N id="without_count_times" /> times in three years is not cleaning any more.
+
+</Part>
+
+<Part title="The test">
+
+Are they bad rows? In <N id="months_compared" /> months, the count is missing on every Flex Fare trip and on no other trip. Flex Fare is a price agreed before the ride. In October 2026, Uber and Lyft sent <N id="uber_lyft_share" /> of all yellow taxi trips.
+
+</Part>
+
+<Part title="The cause">
+
+The column kept its name and its type. What changed is how many trips arrive without a driver who types a number. No schema check can see that.
+
+</Part>
+
+<Part title="The decision">
+
+Every row stays. Only the columns about occupancy leave these trips out, and the monthly table shows the coverage next to the count. The report warns when it falls below <N id="coverage_limit" />. That first happened in <N id="coverage_first_month" />, at <N id="coverage_first" />.
+
+</Part>
+
+<Part title="What it still cannot see">
+
+Whether the apps brought new riders or moved the old ones. No field identifies a rider.
+
+</Part>
+
+</Case>

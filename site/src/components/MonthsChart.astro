@@ -1,0 +1,88 @@
+---
+import months from '../data/months.json';
+import { change } from '../lib/format';
+import Chart from './Chart.astro';
+
+const SPECIAL = 'September';
+const others = months.filter(({ month }) => month !== SPECIAL).map(({ change }) => change);
+const deepest = Math.min(...others);
+const labelled = [deepest, Math.max(...others)];
+---
+
+<Chart
+  finding="Every month fell, and September hardly did."
+  note="Trips outside Flex Fare, each month of 2026 against the same month of 2023."
+  values={{ head: ['Month', '2023 to 2026'], rows: months.map((row) => [row.month, change(row.change)]) }}
+  source={{ path: 'analysis/missing_days.md', anchor: 'what-it-changes' }}
+>
+  <ol aria-hidden="true">
+    {
+      months.map((row) => (
+        <li class:list={{ special: row.month === SPECIAL }} style={`--size:${(row.change / deepest).toFixed(4)}`}>
+          <span class="name">{row.month[0]}<i>{row.month.slice(1, 3)}</i></span>
+          <span class="bar" />
+          {(labelled.includes(row.change) || row.month === SPECIAL) && <span class="value">{change(row.change)}</span>}
+        </li>
+      ))
+    }
+  </ol>
+</Chart>
+
+<style>
+  ol {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    height: clamp(15rem, 30vw, 21rem);
+    list-style: none;
+    font: 400 0.875rem/1 var(--mono);
+    color: var(--chalk-quiet);
+  }
+
+  li {
+    display: grid;
+    /* One column of a fixed width, or a long value would make its own bar wider than the others. */
+    grid-template: 1.75rem calc((100% - 3.5rem) * var(--size)) 1.75rem / 100%;
+    justify-items: center;
+    height: 100%;
+  }
+
+  .name {
+    justify-self: stretch;
+    border-bottom: 1px solid var(--chalk-quiet);
+    text-align: center;
+
+    & i {
+      font-style: normal;
+    }
+  }
+
+  .bar {
+    width: min(1.75rem, 58%);
+    background: var(--yellow);
+  }
+
+  .value {
+    align-self: end;
+    white-space: nowrap;
+  }
+
+  .special {
+    color: var(--chalk);
+    font-weight: 700;
+  }
+
+  /* A value is wider than its month here. Thinner bars leave it room between its neighbors. */
+  @media (max-width: 40rem) {
+    i {
+      display: none;
+    }
+
+    .bar {
+      width: 44%;
+    }
+
+    .value {
+      letter-spacing: -0.04em;
+    }
+  }
+</style>

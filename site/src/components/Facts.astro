@@ -1,0 +1,92 @@
+---
+import { known } from '../lib/numbers';
+import { settings } from '../settings';
+import N from './N.astro';
+
+const facts = [
+  { id: 'gold_trips', name: 'Trips in the public table' },
+  { id: 'files', name: 'Source files' },
+  { id: 'schemas', name: 'Schemas in those files' },
+  { id: 'rollback_seconds', name: 'Seconds to take a wrong publication back' },
+  { id: 'month_dbu', name: 'DBU to add a month' },
+].filter(({ id }) => known(id));
+---
+
+<div class="facts">
+  <div class="paper">
+    <p class="shop">{settings.name}</p>
+    <dl class="lines">
+      {
+        facts.map(({ id, name }) => (
+          <div>
+            <dt><span>{name}</span></dt>
+            <dd>
+              <N id={id as 'files'} />
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+    <p class="small">
+      It runs in a development workspace on Databricks Free Edition. Nothing here is a claim about production.
+    </p>
+  </div>
+</div>
+
+<style>
+  .facts {
+    --tooth: 8px;
+    width: min(27rem, 100%);
+    font: 400 0.9375rem/1.4 var(--mono);
+    font-variant-ligatures: none;
+  }
+
+  .paper {
+    padding: 1.5rem clamp(1.1rem, 2.4vw, 1.75rem) calc(1.75rem + var(--tooth));
+    background: var(--paper);
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / calc(2 * var(--tooth)) 100%;
+  }
+
+  p {
+    max-width: none;
+    text-align: center;
+  }
+
+  .shop {
+    padding-bottom: 1rem;
+    border-bottom: 1px dashed;
+    text-transform: uppercase;
+  }
+
+  dl {
+    padding-block: 1rem;
+  }
+
+  dl div + div {
+    margin-top: 0.9rem;
+  }
+
+  dd {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  /* The longest value leaves room for half of its name. */
+  @media (max-width: 30rem) {
+    .facts {
+      font-size: 0.875rem;
+    }
+
+    dd {
+      font-size: 1.25rem;
+    }
+  }
+
+  .small {
+    padding-top: 1rem;
+    border-top: 1px dashed;
+    font-size: 0.875rem;
+    text-wrap: balance;
+  }
+</style>

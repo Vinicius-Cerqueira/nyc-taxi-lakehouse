@@ -1,0 +1,88 @@
+---
+---
+import Case from '../../layouts/Case.astro'
+import CloseDays from '../../components/CloseDays.astro'
+import MonthsChart from '../../components/MonthsChart.astro'
+import N from '../../components/N.astro'
+import Part from '../../components/Part.astro'
+import YearBand from '../../components/YearBand.astro'
+
+<Case
+  slug="missing-days"
+  closing="Comparing with the source proves the copy. Only something outside the source can question it."
+  evidence={[
+    { name: 'The study', path: 'analysis/missing_days.md' },
+    { name: 'The rule', path: 'analysis/missing_days.md', anchor: 'a-rule-for-the-days' },
+    { name: 'The reviewed list', path: 'config/known_gaps.json' },
+    { name: 'The tests', path: 'tests/test_missing_days.py' },
+    { name: 'What would still pass', path: 'docs/what-would-pass.md' },
+  ]}
+>
+
+<YearBand slot="band" />
+
+<Part title="What looked right">
+
+On January 1, 2027, this lakehouse compared every trip of its public table with the files of the city’s taxi commission, TLC. <N id="criteria" /> checks, no difference. DuckDB, with code of its own and on another computer, had the same totals to the cent. The headline followed: from January–October 2023 to January–October 2026, yellow taxi records grew <N id="growth_records" as="plain" />.
+
+</Part>
+
+<Part title="The clue">
+
+The same files say how the trips outside Flex Fare changed in each month. Nine months fell by <N id="month_fall_low" /> to <N id="month_fall_high" />. September fell by <N id="september_fall" />. The number was on a published page, and nobody had asked why September was different.
+
+<MonthsChart />
+
+</Part>
+
+<Part title="The test">
+
+If the city had stopped, every taxi would show it. So the test looks at a service that should move together with this one: green taxis, with the same two technology providers.
+
+<CloseDays />
+
+From September 22 to 24, 2023, yellow trips outside Flex Fare are almost at zero. Green taxis are between <N id="green_low" as="whole" /> and <N id="green_high" as="whole" /> of their usual level. In the blizzard of February 2026, both fell.
+
+</Part>
+
+<Part title="What is known">
+
+- Both providers stop at <N id="gap_start" /> on September 21, and both come back at midnight on the 25th.
+- The cut follows the pickup clock. <N id="trips_across" /> trips that began before it ended after it, and they are in the file.
+- NYC Open Data has the same gap, with the same counts.
+- TLC’s monthly report gives <N id="tlc_september" /> trips a day. That fits the <N id="days_with_data" /> days with data (<N id="per_day_with_data" />), and not the whole month (<N id="per_day_month" />).
+
+Why the days are missing is not known. This page does not guess.
+
+</Part>
+
+<Part title="The decision">
+
+TLC never restored those days, so waiting was no option. Four were left.
+
+| Option | What it would do |
+| --- | --- |
+| Block the month | September 2023 would never be published. |
+| Fill it in | The table would hold trips that nobody recorded. |
+| Warn in a log | Whoever reads the table would not know. |
+| **Declare it** (in use) | The gap is reviewed data, next to the metric. |
+
+The tables keep what the files have. The gap is in a reviewed list, the monthly table counts its days, and a comparison of both services with an undeclared gap is not published.
+
+</Part>
+
+<Part title="What changed">
+
+Growth since 2023 is about <N id="growth_records_filled" as="plain" />, between <N id="growth_records_filled_low" as="plain" /> and <N id="growth_records_filled_high" as="plain" />. That is an estimate from the same weekdays of the eight weeks around. No change turned around.
+
+</Part>
+
+<Part title="What it still cannot see">
+
+A loss of a few hours. A small provider: one fell silent in the last six days of May 2026, and the rule cannot see it. TLC’s monthly report shows that month <N id="green_may_short" /> short in the green files. A day on which both services lose their trips: only TLC’s monthly number could show that one.
+
+Then every check of the project got the same question. Of <N id="faults" /> wrong files and wrong steps, <N id="faults_unseen" /> pass all of them.
+
+</Part>
+
+</Case>

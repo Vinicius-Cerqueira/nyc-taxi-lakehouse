@@ -1,0 +1,233 @@
+---
+import days from '../data/days.json';
+import { count } from '../lib/format';
+import MonthsTable from './MonthsTable.astro';
+import N from './N.astro';
+
+const top = Math.max(...days.trips);
+const position = (day: string) => (Date.parse(day) - Date.parse(days.first)) / 864e5;
+
+const years = [2023, 2024, 2025, 2026].map((year) => {
+  const first = position(`${year}-01-01`);
+  const trips = days.trips.slice(first, position(`${year + 1}-01-01`));
+  const steps = trips.map((trips) => `V${1000 - Math.round((1000 * trips) / top)}h1`).join('');
+  return { year, first, days: trips.length, path: `M0 1000${steps}V1000z` };
+});
+
+// The strip wraps like a line of text, so that a day is never thinner than a pixel and the gap stays visible.
+const layouts = [1, 2, 4].map((rows) => {
+  const size = years.length / rows;
+  const lanes = Array.from({ length: rows }, (_, n) => {
+    const part = years.slice(n * size, (n + 1) * size);
+    return { years: part, first: part[0]!.first, days: part.reduce((sum, { days }) => sum + days, 0) };
+  });
+  return { rows, lanes, longest: Math.max(...lanes.map(({ days }) => days)) };
+});
+
+const [from, to] = days.gap.map(position) as [number, number];
+const percent = (part: number, whole: number) => `${((100 * part) / whole).toFixed(4)}%`;
+---
+
+<figure class="strip" aria-labelledby="strip-caption">
+  <svg class="paths" aria-hidden="true">
+    {years.map(({ year, path }) => <path id={`trips-${year}`} d={path} />)}
+  </svg>
+  <day-strip
+    role="img"
+    aria-label={`${count(days.trips.length)} yellow lines. Three of them, in September 2023, have almost no height.`}
+  >
+    {
+      layouts.map(({ rows, lanes, longest }) => (
+        <div class={`rows rows-${rows}`}>
+          {lanes.map(({ years, first, days }) => (
+            <div class="lane" style={`width:${percent(days, longest)}`} data-first={first} data-days={days}>
+              <svg viewBox={`0 0 ${days} 1000`} preserveAspectRatio="none">
+                {years.map((year) => (
+                  <use href={`#trips-${year.year}`} x={year.first - first} />
+                ))}
+                <path class="between" d={`M.66 500H${days}`} />
+              </svg>
+              {years.map((year) => (
+                <span class="year" style={`left:${percent(year.first - first, days)}`}>
+                  {year.year}
+                </span>
+              ))}
+              {from >= first && from < first + days && (
+                <span class="bracket" style={`left:${percent(from - first, days)};width:${percent(to - from + 1, days)}`} />
+              )}
+            </div>
+          ))}
+        </div>
+      ))
+    }
+  </day-strip>
+  <div class="inner under">
+    <figcaption id="strip-caption">
+      Yellow taxi trips outside Flex Fare, one line for each of <N id="days" /> days.
+    </figcaption>
+    <MonthsTable />
+  </div>
+</figure>
+
+<script>
+  import { first, trips } from '../data/days.json';
+  import { dayAfter, longDay } from '../lib/dates';
+  import { count } from '../lib/format';
+
+  /** Say which day is under the pointer. The table below the strip has the values for everybody else. */
+  class DayStrip extends HTMLElement {
+    connectedCallback() {
+      const reading = document.createElement('p');
+      reading.className = 'reading';
+
+      const show = (event: PointerEvent) => {
+        const lane = (event.target as Element).closest<HTMLElement>('.lane');
+        if (!lane) return;
+        const { left, width } = lane.getBoundingClientRect();
+        const days = Number(lane.dataset.days);
+        const day = Math.min(days - 1, Math.max(0, Math.floor(((event.clientX - left) / width) * days)));
+        const position = Number(lane.dataset.first) + day;
+        reading.textContent = `${longDay(dayAfter(first, position))}: ${count(trips[position]!)} trips`;
+        lane.style.setProperty('--at', `${(100 * (day + 0.5)) / days}%`);
+        if (reading.parentElement !== lane) lane.append(reading);
+      };
+
+      this.addEventListener('pointermove', show);
+      this.addEventListener('pointerdown', show);
+      this.addEventListener('pointerleave', (event) => {
+        if (event.pointerType !== 'touch') reading.remove(); // After a tap the day stays, or nobody could read it.
+      });
+    }
+  }
+
+  customElements.define('day-strip', DayStrip);
+</script>
+
+<style>
+  .strip {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .paths {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+
+  day-strip {
+    display: flex;
+    flex: 1;
+    touch-action: pan-y;
+  }
+
+  .rows {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .lane {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding-bottom: 1.75rem;
+  }
+
+  .lane svg {
+    flex: 1 1 0;
+    display: block;
+    width: 100%;
+    height: 0;
+    min-height: 3.5rem;
+    fill: var(--yellow);
+    shape-rendering: crispEdges;
+  }
+
+  /* The space between two days. It only exists where it has a physical pixel: a thinner one would look like a gap. */
+  .between {
+    display: none;
+    stroke: var(--asphalt);
+    stroke-width: 1000;
+    stroke-dasharray: 0.34 0.66;
+  }
+
+  .year {
+    position: absolute;
+    bottom: 0;
+    padding: 0.3rem 0 0 0.5rem;
+    border-left: 1px solid var(--chalk-quiet);
+    color: var(--chalk-quiet);
+    font: 400 0.875rem/1.4 var(--mono);
+    pointer-events: none;
+  }
+
+  /* Only the answer of the question puts a mark on the strip. */
+  .bracket {
+    position: absolute;
+    bottom: 0.9rem;
+    display: none;
+    min-width: 9px;
+    height: 0.6rem;
+    border: 2px solid var(--missing);
+    border-top: 0;
+    translate: -3px;
+    pointer-events: none;
+  }
+
+  :global(body:has(which-is-missing > details[open])) .bracket {
+    display: block;
+  }
+
+  .lane :global(.reading) {
+    --half: 8.5rem;
+    position: absolute;
+    bottom: calc(100% - 0.5rem);
+    left: clamp(var(--half), var(--at), 100% - var(--half));
+    z-index: 1;
+    width: calc(2 * var(--half));
+    max-width: none;
+    padding-block: 0.3rem;
+    background: var(--asphalt);
+    color: var(--chalk);
+    font: 400 0.875rem/1.3 var(--mono);
+    text-align: center;
+    translate: -50%;
+    pointer-events: none;
+  }
+
+  .lane:has(:global(.reading))::after {
+    position: absolute;
+    inset: 0 auto 1.75rem var(--at);
+    width: 1px;
+    background: var(--chalk);
+    content: "";
+    pointer-events: none;
+  }
+
+  @media (min-width: 1400px) {
+    .rows-1 {
+      display: flex;
+    }
+  }
+
+  @media (min-width: 731px) and (max-width: 1399px) {
+    .rows-2 {
+      display: flex;
+    }
+  }
+
+  @media (max-width: 730px) {
+    .rows-4 {
+      display: flex;
+    }
+  }
+
+  @media (max-width: 730px) and (min-resolution: 2.5dppx),
+    (min-width: 1100px) and (max-width: 1399px) and (min-resolution: 1.9dppx) {
+    .between {
+      display: inline;
+    }
+  }
+</style>
