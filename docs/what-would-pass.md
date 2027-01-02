@@ -62,7 +62,7 @@ Each cell is what a check said about the fault. "stops" fails a task, and "warns
 
 Neither would have raised a false alarm from January 2023 to October 2026.
 
-1. **The quietest hour of a month is between 2 and 5.** The skipped hour of March is empty too, but judges only March.
+1. **The quietest hour of a month is between 2 and 5.** The skipped hour of March is empty too, but judges only March. The job already prints how many trips start after the month of their file, and a limit there looks cheaper. But a file that TLC cuts by the month in UTC would have none.
 2. **At JFK and LaGuardia, yellow taxis pick up more than they drop off.** Green taxis are the reverse. It misses a swap of a few trips.
 
 | Over the monthly files | Yellow | Green |
@@ -98,4 +98,4 @@ The test took 6 minutes on 2 cores.
 - **TLC's count comes from the healthy world.** The real one seems to [count rides sent twice](../analysis/missing_days.md#tlcs-report-also-tests-the-estimate-of-rides) too.
 - **The other service starts at 3 trips a day here**, and at 1,000 in the project.
 
-The fixed totals and the check of the last load need the real tables, and were not asked.
+The fixed totals and the check of the last load need the real tables, and were not asked. Neither were the types of Gold and the months without trips, because no fault here touches them.
