@@ -1,0 +1,48 @@
+# What the runs used, from the system tables of Databricks
+
+Read on January 2, 2027 from system.billing.usage, system.query.history and system.lakeflow.
+Times are UTC of January 1, 2027. A DBU is the unit that Databricks bills. Free Edition has no bill.
+
+== Each run of the jobs: start, run of the page, seconds, DBU of the pipeline, DBU of the other tasks
+00:40:50 | 1. First load, 40 files | 476 s | 0.70 | 1.26
+00:49:26 | 2. April 2026, first design | 517 s | 0.80 | 1.12
+01:02:17 | Silver from zero, 41 files | 389 s | 0.53 | 1.26
+01:08:56 | May 2026 | 360 s | 0.15 | 1.52
+01:16:04 | 3. June 2026, rejected | 334 s | 1.29 | 0.19
+02:16:22 | 4. July 2026 | 410 s | 0.63 | 1.28
+02:26:10 | 5. August to October 2026 | 444 s | 0.73 | 1.14
+02:33:57 | 6. The same files again | 333 s | 0.12 | 1.54
+02:52:23 | 7. April 2023 corrected | 496 s | 0.83 | 1.31
+03:01:11 | 8. April 2023 restored | 434 s | 0.78 | 1.50
+04:15:51 | 9. Everything from zero, 47 files | 655 s | 1.53 | 1.42
+04:27:08 | 10. The same files again | 349 s | 0.09 | 1.54
+17:30:03 | 11. The same files, and Gold published | 419 s | 0.11 | 1.30
+19:22:54 | Green taxis, first load | 435 s | 0.21 | 0.42
+19:32:22 | 12. The same files again | 403 s | 0.11 | 0.41
+19:40:02 | 13. April 2023 corrected, and published | 568 s | 1.13 | 0.48
+19:52:21 | 14. April 2023 restored | 568 s | 1.23 | 0.47
+20:02:23 | Green taxis, the same files again | 369 s | 0.11 | 0.35
+
+== Each refresh of Silver that read something: start, run of the page, seconds, rows read, read from storage, files read, rows written, spilled to disk
+00:44:13 | 1. First load, 40 files | 52 s | 142,679,382 | 2,320 MB | 39 | 139,279,608 | 3,548 MB
+00:51:09 | 2. April 2026, first design | 185 s | 150,345,959 | 2,383 MB | 54 | 3,831,237 | 0 MB
+01:04:05 | Silver from zero, 41 files | 51 s | 147,201,726 | 2,450 MB | 26 | 143,110,848 | 3,346 MB
+01:10:31 | May 2026 | 19 s | 8,185,767 | 67 MB | 6 | 4,090,834 | 0 MB
+01:17:53 | 3. June 2026, rejected | 12 s | 7,678,590 | 63 MB | 3 | 3,837,247 | 0 MB
+02:18:13 | 4. July 2026 | 10 s | 7,064,312 | 59 MB | 3 | 3,530,108 | 0 MB
+02:28:02 | 5. August to October 2026 | 17 s | 23,165,894 | 193 MB | 4 | 11,578,851 | 0 MB
+02:54:38 | 7. April 2023 corrected | 25 s | 179,307,573 | 121 MB | 25 | 3,288,242 | 0 MB
+03:02:55 | 8. April 2023 restored | 23 s | 179,309,053 | 125 MB | 30 | 3,288,242 | 0 MB
+04:17:26 | 9. Everything from zero, 47 files | 58 s | 169,436,131 | 2,815 MB | 31 | 166,147,888 | 3,610 MB
+19:25:05 | Green taxis, first load | 8 s | 2,471,962 | 49 MB | 4 | 2,471,962 | 0 MB
+19:41:45 | 13. April 2023 corrected, and published | 23 s | 179,309,053 | 113 MB | 27 | 3,288,242 | 0 MB
+19:54:02 | 14. April 2023 restored | 23 s | 179,309,053 | 118 MB | 27 | 3,288,242 | 0 MB
+
+== The job on the same 47 files, in order: start, seconds, DBU of the pipeline, DBU of the other tasks
+02:33:57 | 333 s | 0.12 | 1.54
+04:27:08 | 349 s | 0.09 | 1.54
+05:35:21 | 415 s | 0.12 | 2.02
+06:04:11 | 358 s | 0.11 | 1.55
+17:30:03 | 419 s | 0.11 | 1.30
+17:41:15 | 374 s | 0.11 | 1.45
+19:32:22 | 403 s | 0.11 | 0.41

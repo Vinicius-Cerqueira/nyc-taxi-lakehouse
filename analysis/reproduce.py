@@ -12,8 +12,9 @@ from urllib.request import urlopen
 
 import duckdb
 
-from analysis.report import check_results, load_queries, render_answers
+from analysis.report import changed_gap_note, check_results, load_queries, render_answers
 from sdp.config import Config, ManifestEntry, approved_files, load_config, load_manifest
+from sdp.gaps import load_known_gaps, split_by_version
 from validation.reference import versions_digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,10 +154,11 @@ def main(argv: list[str] | None = None) -> None:
     files = [local_file(entries[name], cache) for name in cfg.expected_files()]
     print(f"Verified {len(files)} Parquet files. Running DuckDB {duckdb.__version__}.")
     results = run_queries(files, cfg)
-    lines = render_answers(results)
+    approved = approved_files(cfg, list(entries.values()))
+    gaps, changed_gaps = split_by_version(load_known_gaps(cfg.known_gaps), approved)
+    lines = [*changed_gap_note(changed_gaps), *render_answers(results, gaps)]
     print("", *lines, sep="\n")
     if args.references:
-        approved = approved_files(cfg, list(entries.values()))
         print(*references(results, [entries[name] for name in cfg.expected_files()]), sep="\n")
         print("versions:", versions_digest(approved))
     if failed := [name for name, ok in check_results(results).items() if not ok]:

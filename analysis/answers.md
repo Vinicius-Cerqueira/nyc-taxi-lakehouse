@@ -6,7 +6,7 @@ The report job writes these tables from Gold, which holds 166,147,858 trip recor
 
 ## Did yellow taxis grow?
 
-**It depends on what you count.** From January–October 2023 to January–October 2026, trip records rose 20.1%. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The estimated rides rose 19.3%, and outside Flex Fare they fell 10.5%. Keep only the rows with a passenger count above zero, as a routine cleaning step would, and the same files say that trips fell 8.3%.
+**It depends on what you count.** From January–October 2023 to January–October 2026, trip records rose 20.1%. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The estimated rides rose 19.3%, and outside Flex Fare they fell 10.5%. Keep only the rows with a passenger count above zero, as a cleaning step would, and the same files say that trips fell 8.3%. [Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the New York taxi files, next to a distance above zero.
 
 | January–October | 2023 | 2024 | 2025 | 2026 | 2023 to 2026 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -24,6 +24,14 @@ The report job writes these tables from Gold, which holds 166,147,858 trip recor
 | Zero or less | 499,112 | 114,052 | −385,060 |
 | Missing | 996,678 | 10,231,831 | +9,235,153 |
 | All trip records | 31,593,869 | 37,945,446 | **+6,351,577** |
+
+**The files of September 2023 are short.** About 392,000 records are missing. With an estimate in their place, the changes above are these ([how it is estimated](missing_days.md)):
+
+| January–October, 2023 to 2026 | Published | Gap filled | Lowest and highest |
+| --- | ---: | ---: | ---: |
+| Trip records | +20.1% | **+18.6%** | +18.5% to +19.0% |
+| Estimated rides | +19.3% | **+17.8%** | +17.7% to +18.2% |
+| Records with a passenger count above zero | −8.3% | **−9.5%** | −9.6% to −9.2% |
 
 ## What changed in the last year?
 

@@ -47,7 +47,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [tests/test_scenarios.py, --ignore=tests/test_scenarios.py]
+        tests:
+          - tests/test_scenarios.py
+          - tests/test_what_would_pass.py
+          - --ignore=tests/test_scenarios.py --ignore=tests/test_what_would_pass.py
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

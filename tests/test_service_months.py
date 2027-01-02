@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import date
-from functools import reduce
+from datetime import date, datetime, timedelta
+from functools import partial, reduce
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +17,10 @@ from conftest import REQUESTED, green_trip, staged, trip
 from conftest import TestEnvironment as Environment
 
 duckdb = pytest.importorskip("duckdb")
+from sdp import service_months
+from sdp.completeness import quiet_days
 from sdp.config import PublicationBlocked, load_manifest
+from sdp.gaps import KnownGap
 from sdp.service_months import SERVICE_MONTHS, common_window, roll_up, usable_versions
 from sdp.services import GREEN, YELLOW
 from validation.recount import differences, recount
@@ -59,8 +62,8 @@ GREEN_FILES = {
 }
 
 
-def row(service: str, month: str, *values) -> dict:
-    return dict(zip(SERVICE_MONTHS, (service, month, *values), strict=True))
+def row(service: str, month: str, *values, days_with_gap: int = 0) -> dict:
+    return dict(zip(SERVICE_MONTHS, (service, month, *values, days_with_gap), strict=True))
 
 
 # records; passenger counts above zero, zero, invalid, missing; Flex Fare, other fares, unknown and missing payment
@@ -144,6 +147,22 @@ def test_differences_name_what_is_missing_and_what_changed(env):
     assert late == f"{JUNE}, pickups of 2026-05: not in the lakehouse"
 
 
+def test_log_names_the_months_that_left_the_report_of_tlc(tmp_path):
+    """The green file of May 2026 is 2 points short. Nothing else of the project looks at the green months."""
+    from validation.publish_service_months import away_from_monthly_report
+
+    days = {"2026-02": 28, "2026-03": 31, "2026-04": 30, "2026-05": 31}
+    rows = [{"service": service, "pickup_month": month, "records": 1000 * number} for service in ("yellow", "green")
+            for month, number in days.items()]  # fmt: skip
+    rows[-1]["records"] = 980 * 31
+    path = tmp_path / "indicators.csv"
+    lines = [f"{month},{service},1000,2027-01-02" for service in ("yellow", "green") for month in days]
+    path.write_text("\n".join(["month,service,trips_per_day,observed_on", *lines[:-1], lines[-1]]), encoding="utf-8")
+    assert away_from_monthly_report(rows, str(path), "green") == ["2026-05: −2.00%, and the three months before +0.00%"]
+    assert away_from_monthly_report(rows, str(path), "yellow") == ["none"]
+    assert away_from_monthly_report(rows[:1], "", "yellow") == ["2026-02: TLC's number is not copied"]
+
+
 def test_month_without_records_blocks_instead_of_counting_zero(env):
     files = [*write(env, "yellow", YELLOW_FILES).values(), env.source("2026-05", GREEN_FILES["2026-05"], service="green")]
     with pytest.raises(PublicationBlocked) as blocked:
@@ -151,6 +170,16 @@ def test_month_without_records_blocks_instead_of_counting_zero(env):
     assert blocked.value.reasons == ["green: no trip record with a pickup in 2026-06"]
     with pytest.raises(PublicationBlocked, match="yellow: no trip record with a pickup in 2026-05"):
         roll_up(recount(files[-1:], START), ["2026-05"])  # A service that is absent is not a service without trips.
+
+
+def test_month_says_how_many_of_its_days_the_source_lost(env):
+    """The days go from noon on May 30 to the end of June 1. Each month has a gap of its own, with its own estimate."""
+    counted = recount([*write(env, "yellow", YELLOW_FILES).values(), *write(env, "green", GREEN_FILES).values()], START)
+    estimates, files = [(1, 2, 3)] * 3, (("yellow_tripdata_2026-05.parquet", "a" * 64),)
+    may, june = (datetime(2026, 5, 30, 12), datetime(2026, 5, 31, 23, 59)), (datetime(2026, 6, 1), datetime(2026, 6, 1, 23, 59))
+    gaps = [KnownGap("yellow", "other", (1,), *part, *estimates, "page.md", date(2027, 1, 2), files) for part in (may, june)]
+    days = {(line["service"], line["pickup_month"]): line["days_with_gap"] for line in roll_up(counted, ["2026-05", "2026-06"], gaps)}
+    assert days == {("green", "2026-05"): 0, ("green", "2026-06"): 0, ("yellow", "2026-05"): 2, ("yellow", "2026-06"): 1}
 
 
 def test_both_services_are_compared_in_the_months_that_both_have(env):
@@ -185,6 +214,7 @@ def lakehouse(spark, test_env):
 
     from sdp.approvals import APPROVALS, REPLACED, ddl
     from sdp.bronze import RESCUED_COLUMN, normalize
+    from sdp.completeness import build_daily_volume
     from sdp.contracts import contract_for
     from sdp.landing import stage_approved_files, version_path
     from sdp.quality import validate_batches
@@ -219,6 +249,7 @@ def lakehouse(spark, test_env):
         silver = store(build_silver(bronze, spark.createDataFrame(replaced, ddl(REPLACED)), cfg.start, cfg.service), cfg.silver)
         approvals = spark.createDataFrame(approved, ddl(APPROVALS))
         store(validate_batches(bronze, silver, approvals, cfg.start, cfg.service), cfg.validation)
+        store(build_daily_volume(silver, cfg.service), cfg.daily_volume)
 
     yield config, load
     for schema in schemas.values():
@@ -231,13 +262,14 @@ def publish(test_env, lakehouse):
     from validation import publish_service_months
 
     config, _ = lakehouse
-    output = test_env.base / "service_months.json"
+    output, known_gaps = (test_env.base / name for name in ("service_months.json", "known_gaps.json"))
 
     def settings(service: str) -> str:
         cfg = config(service)
         tables = ("approvals", "replaced", "bronze", "silver", "publications", "rejections", "service_months")
         data = {name: getattr(cfg, name) for name in ("manifest", "landing", "file_prefix")}
         data |= {"tables": {table: getattr(cfg, table) for table in tables}, "window": dict(zip(("start", "end"), WINDOW, strict=True))}
+        data |= {"known_gaps": str(known_gaps)} if known_gaps.exists() else {}
         path = test_env.base / f"{service}.json"
         path.write_text(json.dumps(data), encoding="utf-8")
         return str(path)
@@ -284,7 +316,11 @@ def test_reader_keeps_the_last_comparison_that_passed(spark, test_env, lakehouse
     assert not spark.catalog.tableExists(table)
 
     test_env.manifest_of("green").write_text(approved_a, encoding="utf-8")
-    assert publish(200)["mismatches"] == []
+    first = publish(200)
+    assert first["mismatches"] == []
+    # These settings have no numbers of TLC, and the job says so for each month without stopping.
+    unknown = [f"{month}: TLC's number is not copied" for month in ("2026-05", "2026-06")]
+    assert [first["details"][f"{name}: months away from TLC's monthly report"] for name in ("yellow", "green")] == [unknown, unknown]
     assert reader() == BY_HAND
     assert publish(210)["mismatches"] == [] and reader() == BY_HAND  # The same files again
 
@@ -317,6 +353,118 @@ def test_reader_keeps_the_last_comparison_that_passed(spark, test_env, lakehouse
     assert publish(500)["mismatches"] == [] and reader() == BY_HAND
     assert reader(version=2) == corrected  # A reader can hold on to one version between queries.
     assert yellow_tables() == before  # Nothing of this wrote to a yellow table.
+
+
+QUIET_DAY = "2026-06-10"
+
+
+def every_day(make, *vendors: int, lost: dict[int, int] | None = None) -> dict[str, list[dict]]:
+    """Write four trips of each provider on every day of May and June, and leave some of them out on the quiet day."""
+    deliveries = {"2026-05": [], "2026-06": []}
+    for day in (str(START + timedelta(days=n)) for n in range(61)):
+        for vendor in vendors:
+            trips = 4 - (lost or {}).get(vendor, 0) * (day == QUIET_DAY)
+            deliveries[day[:7]] += [make(f"{day} {hour:02d}:00:00", 10.0, vendor=vendor) for hour in range(8, 8 + trips)]
+    return deliveries
+
+
+@pytest.mark.spark
+def test_quiet_day_keeps_the_last_comparison_until_somebody_declares_it(spark, test_env, lakehouse, publish, monkeypatch):
+    """The June file arrives short, and every table equals its file. Only the other service tells that trips are missing."""
+    from validation import publish_service_months
+
+    config, load = lakehouse
+    table, daily = config("green").service_months, config("yellow").daily_volume
+    monkeypatch.setattr(publish_service_months, "quiet_days", partial(quiet_days, minimum=4))
+
+    def reader() -> dict[tuple, tuple]:
+        lines = spark.table(table).collect()
+        return {(line["service"], line["pickup_month"]): (line["records"], line["days_with_gap"]) for line in lines}
+
+    def deliver(service: str, deliveries: dict[str, list[dict]]) -> None:
+        write(test_env, service, deliveries)
+        load(service)
+
+    deliver("yellow", every_day(trip, 1, 2))
+    deliver("green", every_day(green_trip, 2))
+    whole = spark.table(daily).collect()
+    assert publish(100)["mismatches"] == []
+    first = {("green", "2026-05"): (124, 0), ("green", "2026-06"): (120, 0), ("yellow", "2026-05"): (248, 0), ("yellow", "2026-06"): (240, 0)}
+    assert reader() == first
+
+    # Provider 1 loses three of its four trips of one day, and green taxis one of four. Until the view is refreshed, it
+    # still has all of them. It must not hide the day.
+    deliver("yellow", every_day(trip, 1, 2, lost={1: 3}))
+    deliver("green", every_day(green_trip, 2, lost={2: 1}))
+    fresh = spark.table(daily)
+    schema, short = fresh.schema, fresh.collect()
+    spark.createDataFrame(whole, schema).write.format("delta").mode("overwrite").saveAsTable(daily)
+    stale = publish(200)
+    assert stale["mismatches"] == ["yellow: the daily volumes add up to the records of every month"]
+    assert stale["criteria"][-1]["observed"] == "['2026-06: 240 in daily_volume and 237 in Silver']"
+    assert reader() == first
+
+    spark.createDataFrame(short, schema).write.format("delta").mode("overwrite").saveAsTable(daily)
+    blocked = publish(300)
+    assert blocked["mismatches"] == ["every day on which a provider went quiet is a declared gap"]
+    line = f"yellow provider 1 on {QUIET_DAY}: 25% of its usual trips, and the other service had 75% of its own"
+    assert blocked["criteria"][-1]["observed"] == str([line])
+    assert blocked["details"]["quiet_days"] == [{"day": QUIET_DAY, "service": "yellow", "provider": 1, "level": 0.25, "control": 0.75}]
+    assert reader() == first
+
+    # Somebody looks at it and declares the day. The same run passes, and the month says what it misses.
+    numbers = dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [3, 3, 3])
+    declared = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "first": f"{QUIET_DAY} 09:00", "last": f"{QUIET_DAY} 23:59"}
+    june = "yellow_tripdata_2026-06.parquet"
+    [measured] = [entry.sha256 for entry in load_manifest(str(test_env.manifest_of("yellow"))) if entry.file_name == june]
+    declared |= numbers | {"evidence": "page.md", "observed_on": "2027-01-02", "files": {june: measured}}
+    listed = test_env.base / "known_gaps.json"
+    listed.write_text(json.dumps({"gaps": [declared]}), encoding="utf-8")
+    passed = publish(300)
+    assert passed["mismatches"] == [] and len(passed["details"]["quiet_days"]) == 1
+    short = first | {("green", "2026-06"): (119, 0), ("yellow", "2026-06"): (237, 1)}
+    assert reader() == short
+
+    # TLC sends June again with every trip. The old declaration would call a whole month short, so it has to go first.
+    deliver("yellow", every_day(trip, 1, 2))
+    restored = publish(400)
+    assert restored["mismatches"] == ["every declared gap was measured in the approved files"]
+    assert restored["criteria"][-1]["observed"] == str([june]) and reader() == short
+    listed.write_text(json.dumps({"gaps": []}), encoding="utf-8")
+    assert publish(400)["mismatches"] == []
+    assert reader() == short | {("yellow", "2026-06"): (240, 0)}
+
+
+@pytest.mark.spark
+def test_later_file_of_one_service_does_not_block_the_comparison(spark, test_env, lakehouse, publish, monkeypatch):
+    """The yellow tables can be a month ahead. Their June file also brings a May trip, which daily_volume has too."""
+    config, load = lakehouse
+    for service, files in (("yellow", YELLOW_FILES), ("green", GREEN_FILES)):
+        write(test_env, service, files)
+        load(service)
+    monkeypatch.setitem(globals(), "WINDOW", ("2026-05-01", "2026-06-01"))
+    assert publish(100)["mismatches"] == []
+    records = {line["service"]: line["records"] for line in spark.table(config("green").service_months).collect()}
+    assert records == {"green": 2, "yellow": 3}  # Of the May files alone
+
+
+@pytest.mark.spark
+def test_table_with_the_earlier_columns_gets_the_new_one(spark, test_env, monkeypatch):
+    """dev has a table from before days_with_gap. Its versions stay as they were, and a late run stays out."""
+    table = f"{test_env.schema}.t{test_env.suffix}_service_months"
+    test_env.created_tables.append(table)
+    with monkeypatch.context() as earlier:
+        columns = {name: kind for name, kind in SERVICE_MONTHS.items() if name != "days_with_gap"}
+        earlier.setattr(service_months, "SERVICE_MONTHS", columns)
+        assert service_months.publish(spark, table, BY_HAND, {}, 100)
+    assert spark.table(table).columns == list(columns)
+
+    assert service_months.publish(spark, table, BY_HAND, {}, 200)
+    assert [line.asDict() for line in spark.table(table).orderBy("service", "pickup_month").collect()] == BY_HAND
+    assert {name: kind.upper() for name, kind in spark.table(table).dtypes} == SERVICE_MONTHS
+    assert spark.sql(f"SELECT * FROM {table} VERSION AS OF 0").columns == list(columns)
+    assert not service_months.publish(spark, table, BY_HAND[:1], {}, 150)
+    assert spark.table(table).count() == len(BY_HAND)
 
 
 @pytest.mark.spark

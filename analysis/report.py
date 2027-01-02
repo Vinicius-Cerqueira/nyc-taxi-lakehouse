@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import re
 from calendar import month_name
+from collections.abc import Sequence
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from pathlib import Path
 
+from sdp.gaps import ESTIMATES, INDICATOR_LIMIT, KnownGap, compare_with_indicator
+
+# Who teaches the filter on the passenger count, on the New York taxi files
+TAUGHT_BY = (
+    "[Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/"
+    "get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/"
+    "data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the "
+    "New York taxi files, next to a distance above zero."
+)
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
 
 
@@ -61,6 +72,33 @@ def movement(before: int, after: int) -> str:
     return f"{'fell' if percent.startswith('−') else 'rose'} {percent[1:]}"
 
 
+def filled_changes(
+    before: int, after: int, missing_before: tuple[int, int, int], missing_after: tuple[int, int, int] = (0, 0, 0)
+) -> tuple[str, str]:
+    """Return the change with the missing records filled in, and the range that their lowest and highest estimates give."""
+    lowest = change(before + missing_before[2], after + missing_after[0])
+    highest = change(before + missing_before[0], after + missing_after[2])
+    return change(before + missing_before[1], after + missing_after[1]), f"{lowest} to {highest}"
+
+
+def about(count: int) -> str:
+    """Write an estimate with three digits. More would promise a precision that it does not have."""
+    return f"{int(round_half_up(count, min(0, 3 - len(str(count))))):,}"
+
+
+def day_range(first: date, last: date) -> str:
+    """Write a range of days, naming each month and each year once."""
+    if first == last:
+        return spoken_day(last)
+    same_month = (first.year, first.month) == (last.year, last.month)
+    end = f"{last.day}, {last.year}" if same_month else spoken_day(last)
+    return f"{spoken_day(first, year=first.year != last.year)} to {end}"
+
+
+def spoken_day(day: date, year: bool = True) -> str:
+    return f"{month_name[day.month]} {day.day}" + (f", {day.year}" if year else "")
+
+
 def markdown(header: list[str], rows: list[tuple], text_columns: int = 1) -> list[str]:
     align = ["---"] * text_columns + ["---:"] * (len(header) - text_columns)
     cells = (
@@ -108,6 +146,54 @@ def coverage_note(months: list[dict], limit: float) -> list[str]:
         f"- **Low passenger coverage**: {len(low)} of {len(months)} months are below {limit:.0%}, from "
         f"{name(low[0])} on. The lowest is {name(worst)}. Passengers per trip describe only the covered trips."
     ]
+
+
+def gap_note(gaps: Sequence[KnownGap], months: list[dict]) -> list[str]:
+    """Name the declared gaps of the published months. No check can see them, because each one believes the file."""
+    published = {row["pickup_month"] for row in months}
+    return [
+        f"- **Days that the files miss**: TLC's files lack trips from {spoken_day(gap.first.date())} at {gap.first:%H:%M} "
+        f"to {spoken_day(gap.last.date())} at {gap.last:%H:%M}. About {about(gap.missing_records[1])} records of providers "
+        f"{' and '.join(map(str, gap.vendor_ids))} are missing, by estimate ([study]({Path(gap.evidence).name}))."
+        for gap in gaps
+        if gap.service == "yellow" and published & {f"{day:%Y-%m}" for day in gap.days()}
+    ]
+
+
+def changed_gap_note(gaps: Sequence[KnownGap]) -> list[str]:
+    """Name the gaps that were measured in another version of a file. Their estimates stay out of the report."""
+    return [
+        f"- **A gap to measure again**: {' and '.join(f'`{name}`' for name, _ in gap.files)} changed after somebody "
+        f"measured the trips that it misses ([study]({Path(gap.evidence).name})). It can have them now, so this report adds "
+        "no estimate."
+        for gap in gaps
+        if gap.service == "yellow"
+    ]
+
+
+def indicator_note(months: list[dict], indicators: dict[tuple[str, str], float], service: str) -> list[str]:
+    """Warn when a month leaves TLC's trips per day by more than the three months before it did."""
+    trips = {row["pickup_month"]: row["trips"] for row in months}
+    away, without, unjudged = compare_with_indicator(trips, indicators, service)
+    notes = []
+    if away:
+        named = ", ".join(f"{month} ({signed(here)} against {signed(usual)})" for month, here, usual in away)
+        notes.append(
+            f"- **Away from TLC's monthly report**: the records per day are more than {INDICATOR_LIMIT} points from the "
+            f"usual difference of the three months before in {named}. The files may be short or repeat records."
+        )
+    if without:
+        later = f" {', '.join(unjudged)} cannot be compared with the three months before." if unjudged else ""
+        notes.append(
+            f"- **No indicator**: TLC's trips per day are not copied for {', '.join(without)}, so nothing outside the files "
+            f"counts these months.{later}"
+        )
+    return notes
+
+
+def signed(percent: Decimal) -> str:
+    """Write −9.52%, or +0.00% for nothing."""
+    return f"{round_half_up(percent) + 0:+.2f}%".replace("-", "−")
 
 
 def average_charges(row: dict) -> dict[str, Decimal | None]:
@@ -248,7 +334,41 @@ def month_table(rows: list[dict]) -> list[str]:
     )
 
 
-def render_answers(results: dict) -> list[str]:
+def gap_lines(first: dict, last: dict, last_month: str, gaps: Sequence[KnownGap]) -> list[str]:
+    """Say which compared period the files cut short, and show the changes with an estimate in the gap."""
+    numbers = range(1, int(last_month[5:]) + 1)
+    inside = [
+        [gap for gap in gaps if gap.service == "yellow" and any(f"{day:%Y-%m}" in period for day in gap.days())]
+        for period in ({f"{row['year']}-{number:02}" for number in numbers} for row in (first, last))
+    ]
+    if not any(inside):
+        return []
+    before, after = (
+        {name: tuple(map(sum, zip((0, 0, 0), *(getattr(gap, name) for gap in found), strict=False))) for name in ESTIMATES}
+        for found in inside
+    )
+    found = [gap for period in inside for gap in period]
+    short = " and ".join(dict.fromkeys(f"{month_name[day.month]} {day.year}" for gap in found for day in gap.days()))
+    rows = []
+    for title, column, name in (
+        ("Trip records", "trips", "missing_records"),
+        ("Estimated rides", "rides", "missing_rides"),
+        ("Records with a passenger count above zero", "with_passenger_count", "missing_with_passengers"),
+    ):
+        filled, limits = filled_changes(first[column], last[column], before[name], after[name])
+        rows.append((title, change(first[column], last[column]), f"**{filled}**", limits))
+    header = f"{months_from_january(last_month)}, {first['year']} to {last['year']}"
+    total = sum(gap.missing_records[1] for gap in found)
+    return [
+        f"**The files of {short} are short.** About {about(total)} records are missing. With an estimate in their place, "
+        f"the changes above are these ([how it is estimated]({Path(found[0].evidence).name})):",
+        "",
+        *markdown([header, "Published", "Gap filled", "Lowest and highest"], rows),
+        "",
+    ]
+
+
+def render_answers(results: dict, gaps: Sequence[KnownGap] = ()) -> list[str]:
     """Write the answers, whatever engine computed them."""
     years, months = results["same_months"], results["months"]
     md = []
@@ -265,7 +385,7 @@ def render_answers(results: dict) -> list[str]:
             f"**It depends on what you count.** From {period} {first['year']} to {period} {last['year']}, trip records "
             f"{records}. A ride can have more than one record, such as a refund, and TLC publishes no trip ID. The "
             f"estimated rides {rides}, and outside Flex Fare they {others}. Keep only the rows with a passenger count "
-            f"above zero, as a routine cleaning step would, and the same files say that trips {counted}.",
+            f"above zero, as a cleaning step would, and the same files say that trips {counted}. {TAUGHT_BY}",
             "",
             *year_table(years, period),
             "",
@@ -274,6 +394,7 @@ def render_answers(results: dict) -> list[str]:
             "",
             *passenger_table(years, results["recount"], last_month),
             "",
+            *gap_lines(first, last, last_month, gaps),
             "## What changed in the last year?",
             "",
             *last_year(years, period),
@@ -291,10 +412,10 @@ def render_answers(results: dict) -> list[str]:
     ]
 
 
-def render(results: dict, checks: dict[str, bool]) -> list[str]:
+def render(results: dict, checks: dict[str, bool], gaps: Sequence[KnownGap] = ()) -> list[str]:
     """Build the answers and their checks. The job supplies the header."""
     return [
-        *render_answers(results),
+        *render_answers(results, gaps),
         "## Checks",
         "",
         *(f"- [{'OK' if ok else 'MISMATCH'}] {name}" for name, ok in checks.items()),

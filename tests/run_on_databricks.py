@@ -10,7 +10,7 @@ import pyspark
 import pytest
 from pyspark.sql import SparkSession
 
-from sdp.identity import print_code_identity
+from sdp.identity import print_code_identity, print_test_identity
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> None:
     os.chdir(args.root)
 
     print_code_identity(args.root)
+    print_test_identity(args.root)
     print(f"spark.version={SparkSession.builder.getOrCreate().version}")
     print(f"pyspark.__version__={pyspark.__version__}")
     print(f"python={sys.version.split()[0]} pytest={pytest.__version__}")

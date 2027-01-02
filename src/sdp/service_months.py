@@ -7,6 +7,8 @@ are an estimate with a page of their own, analysis/ride_key.md, and are not in t
 from __future__ import annotations
 
 import json
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import replace
 
 from pyspark.sql import Column, DataFrame, SparkSession
@@ -14,6 +16,7 @@ from pyspark.sql import functions as F
 
 from sdp.config import Config, PublicationBlocked, approved_files, load_manifest
 from sdp.contracts import delivery_month
+from sdp.gaps import KnownGap, days_with_gap
 from sdp.services import SERVICES, Service
 
 MEASURES = (
@@ -35,6 +38,7 @@ SERVICE_MONTHS = {
     **dict.fromkeys(MEASURES, "BIGINT"),
     "from_other_files": "BIGINT",
     "can_still_change": "BOOLEAN",
+    "days_with_gap": "BIGINT",
 }
 # A reader can go back to any publication of the last year. The table is tiny.
 RETENTION = {"delta.deletedFileRetentionDuration": "interval 365 days", "delta.logRetentionDuration": "interval 365 days"}
@@ -126,13 +130,31 @@ def count_by_file(silver: DataFrame, cfg: Config, versions: list[tuple[str, str]
     )
 
 
+def stale_months(silver: DataFrame, volumes: list[dict], cfg: Config) -> list[str]:
+    """Name the months whose days do not add up to the trips of Silver, with both numbers.
+
+    The pipeline refreshes daily_volume and Silver in separate steps, so one of them can be older. All of Silver counts,
+    because its tables can have a later file than the ones that are compared, and that file brings trips of these months."""
+    pickup_month = F.date_format(cfg.service.pickup, "yyyy-MM").alias("pickup_month")
+    trips = {row["pickup_month"]: row["count"] for row in silver.groupBy(pickup_month).count().collect()}
+    days = Counter()
+    for row in volumes:
+        days[f"{row['pickup_day']:%Y-%m}"] += row["records"]
+    return [
+        f"{month}: {days[month]} in daily_volume and {trips.get(month, 0)} in Silver"
+        for month in cfg.months()
+        if days[month] != trips.get(month, 0)
+    ]
+
+
 # One row per service and pickup month
 
 
-def roll_up(rows: list[dict], months: list[str]) -> list[dict]:
+def roll_up(rows: list[dict], months: list[str], gaps: Sequence[KnownGap] = ()) -> list[dict]:
     """Add the files up. A month without records blocks, because its zero would look like a real count.
 
-    A month can still change while a file that may bring some of its trips has not been delivered."""
+    A month can still change while a file that may bring some of its trips has not been delivered. A month with a declared
+    gap is short in the files, so it says on how many days."""
     published, reasons = [], []
     for name, service in sorted(SERVICES.items()):
         for month in months:
@@ -144,6 +166,7 @@ def roll_up(rows: list[dict], months: list[str]) -> list[dict]:
                 {"service": name, "pickup_month": month}
                 | {measure: sum(row[measure] for row in found) for measure in MEASURES}
                 | {"from_other_files": sum(others), "can_still_change": month in months[-service.late_files :]}
+                | {"days_with_gap": days_with_gap(gaps, name, month)}
             )
     if reasons:
         raise PublicationBlocked(reasons)
@@ -155,7 +178,8 @@ def publish(spark: SparkSession, table: str, rows: list[dict], versions: dict[st
 
     A reader gets the earlier rows or these ones, and never a mix. started_at grows with every run. Delta skips a
     write whose number is not above the last one, so a slow old run cannot replace a newer result. Going back is a new
-    run, after someone approved the earlier files again."""
+    run, after someone approved the earlier files again. The table can be older than one of these columns. The write then
+    adds it, and the versions before stay as they were."""
     note = json.dumps({"started_at": started_at, "versions": versions})
     schema = ", ".join(f"{name} {kind}" for name, kind in SERVICE_MONTHS.items())
     (
@@ -163,7 +187,7 @@ def publish(spark: SparkSession, table: str, rows: list[dict], versions: dict[st
         .coalesce(1)
         .write.format("delta")
         .mode("overwrite")
-        .options(**RETENTION, userMetadata=note, txnAppId="service_months", txnVersion=started_at)
+        .options(**RETENTION, mergeSchema="true", userMetadata=note, txnAppId="service_months", txnVersion=started_at)
         .saveAsTable(table)
     )
     publications = spark.sql(f"DESCRIBE HISTORY {table}").where("userMetadata IS NOT NULL")

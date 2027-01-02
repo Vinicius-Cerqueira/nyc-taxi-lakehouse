@@ -15,6 +15,7 @@ from conftest import trip
 
 duckdb = pytest.importorskip("duckdb")
 from analysis import app_trips
+from sdp.gaps import load_known_gaps
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -445,12 +446,16 @@ def test_every_number_in_the_text_comes_from_a_table():
         f"**+{percent(100 * final[4] / first[4] - 100)}**",
         f"**−{percent(100 - 100 * final[5] / first[5])}**",
     ]
+    [gap] = [gap for gap in load_known_gaps(ROOT / "config/known_gaps.json") if gap.first.year == 2023]
+    falls = sorted(100 - 100 * b[4] / a[4] for a, b in pairs)
     expected = {
+        percent(100 * new / (old + gap.missing_records[1]) - 100),  # With the gap of September 2023 filled
+        percent(falls[1]),  # The other nine months fell at least this much outside Flex Fare.
         percent(100 * new / old - 100),
         percent(100 - 100 * new_counted / old_counted),
         percent(100 - 100 * new_others / old_others),  # Dropping only the missing counts drops the Flex Fare trips.
         percent(min(100 * b[1] / a[1] - 100 for a, b in pairs)),
-        percent(min(100 - 100 * b[4] / a[4] for a, b in pairs)),
+        percent(falls[0]),
         f"{large:,}",
         f"{last[1]:,}",
         percent(100 * large / last[1]),

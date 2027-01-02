@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Results](answers.md) · [DuckDB query](app_trips.sql) · [Run it](#reproduce-the-counts) · [Tests](../tests/test_app_trips.py)
 
-From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it may be no growth at all: since July 13, 2026, one provider seems to send some Flex Fare rides twice. The estimated rides rose 19.3%.
+From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it may be no growth at all: since July 13, 2026, one provider seems to send some Flex Fare rides twice. The estimated rides rose 19.3%. The files of 2023 are short, and [the comparable growth of the records is about 18.6%](missing_days.md).
 
 ![Estimated New York yellow taxi rides, January to October 2026 against 2023. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
 
@@ -18,7 +18,7 @@ This study checks the [lakehouse](answers.md) from outside. DuckDB reads the pub
 | 2026 | 37,945,493 | 10,231,831 | 27.0% | 27,713,662 | 27,599,610 |
 | **2023 to 2026** | **+20.1%** | **10.3x** | | **−9.4%** | **−8.3%** |
 
-Both years are compared on the same 304 days. In each of the ten months, 2026 had at least 16.0% more records than 2023 and at least 0.8% fewer outside Flex Fare. The path was not a straight line. 2025 had more records than 2026.
+Both years are compared on the same 304 days of the calendar, but [the files of 2023 miss three days and a half of September](missing_days.md). In each of the ten months, 2026 had at least 16.0% more records than 2023. Outside Flex Fare, September fell only 0.8% against its short base, and each of the other nine months fell at least 5.2%. The path was not a straight line. 2025 had more records than 2026.
 
 These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [The estimated rides](#is-any-ride-counted-twice) rose 19.3%, and the ones outside Flex Fare fell 10.5%.
 
@@ -91,7 +91,7 @@ Nearly every repeat comes from three weeks. In September and October 2024, 15,91
 
 The 46 files hold 166,148,041 trip records. In all of them, `passenger_count` is missing on every Flex Fare trip and on no other trip. The column is still there, with the same type, so a schema check passes. But the share of records with a passenger count above zero fell from 95.4% in May 2023 to 69.4% in October 2026.
 
-**A routine filter then reverses the trend.** Keeping only the rows with a passenger count above zero turns 20.1% more trips into 8.3% fewer. Dropping only the missing counts gives 9.4% fewer, because they are exactly the Flex Fare trips. Both filters also drop the Flex Fare record of a ride that was sent twice.
+**One filter then reverses the trend.** Keeping only the rows with a passenger count above zero turns 20.1% more trips into 8.3% fewer. Dropping only the missing counts gives 9.4% fewer, because they are exactly the Flex Fare trips. Both filters also drop the Flex Fare record of a ride that was sent twice. [Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the New York taxi files, next to a distance above zero.
 
 The pipeline therefore keeps every row and measures what a consumer has to know. Its [`gold_monthly_trips`](../docs/architecture.md#what-a-consumer-can-rely-on) table has the coverage, the rides and the records that repeat one, by pickup month and type of fare, and the [report job](run_analysis.py) warns about them. The limit for the coverage is 90%. It was first crossed in March 2024, at 87.0%.
 

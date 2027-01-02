@@ -16,7 +16,7 @@ from sdp.services import SERVICES, Service
 VALID_STATUSES = {"pending", "approved"}
 # Tables that only one of the services has
 OPTIONAL_TABLES = ("gold", "gold_monthly", "published", "published_monthly", "approved_publications", "public")
-OPTIONAL_TABLES += ("public_monthly", "service_months")
+OPTIONAL_TABLES += ("public_monthly", "known_gap_months", "service_months")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -63,8 +63,11 @@ class Config:
     approved_publications: str = ""
     public: str = ""  # The views that show the last approved publication
     public_monthly: str = ""
+    known_gap_months: str = ""  # How many days of each month the source lost, for the public months
     service_months: str = ""  # The comparison of both services, published by the green job
     first_delivery: date | None = None  # An older file can hold the first trips of the window.
+    known_gaps: str = ""  # Days that the files miss, and TLC's own trips per day. See sdp/gaps.py.
+    indicators: str = ""
     file_prefix: str = "yellow_tripdata_"
     min_passenger_coverage: float = 0.9  # The report warns about months below this share of trips.
     max_charge_change: float = 0.25  # It also warns when an average charge moves more than this in one month,
@@ -98,7 +101,15 @@ class Config:
     @property
     def validation(self) -> str:
         """The pipeline publishes the validation view next to Silver."""
-        return ".".join([*self.silver.split(".")[:-1], "batch_validation"])
+        return self._next_to_silver("batch_validation")
+
+    @property
+    def daily_volume(self) -> str:
+        """The trips of each day are next to Silver too."""
+        return self._next_to_silver("daily_volume")
+
+    def _next_to_silver(self, name: str) -> str:
+        return ".".join([*self.silver.split(".")[:-1], name])
 
 
 def _months(start: date, end: date) -> list[str]:
@@ -123,10 +134,14 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
     landing = data["landing"]
     if schema and Path(landing).name == landing:  # A bare name is a Volume of the schema.
         landing = f"/Volumes/{schema.replace('.', '/')}/{landing}"
-    manifest = Path(data["manifest"])
+
+    def in_project(name: str) -> str:
+        """Find a file of the settings from the root of the project. A full path stays as it is."""
+        return str(root / data[name]) if data.get(name) else ""
+
     first_delivery = data["window"].get("first_delivery")
     return Config(
-        manifest=str(manifest if manifest.is_absolute() else root / manifest),
+        manifest=in_project("manifest"),
         landing=landing,
         approvals=tables["approvals"],
         replaced=tables["replaced"],
@@ -138,6 +153,8 @@ def load_config(path: str | Path, root: str | Path | None = None, schema: str | 
         start=date.fromisoformat(data["window"]["start"]),
         end=date.fromisoformat(data["window"]["end"]),
         first_delivery=date.fromisoformat(first_delivery) if first_delivery else None,
+        known_gaps=in_project("known_gaps"),
+        indicators=in_project("indicators"),
         file_prefix=data.get("file_prefix", Config.file_prefix),
         min_passenger_coverage=data.get("min_passenger_coverage", Config.min_passenger_coverage),
         max_charge_change=data.get("max_charge_change", Config.max_charge_change),

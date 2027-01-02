@@ -446,7 +446,7 @@ def test_source_comparison_finds_a_loss_hidden_by_a_duplicate(spark, test_env):
     validation = validate_batches(run.bronze, damaged, run.approvals, cfg.start)
     gold = build_gold(damaged, publication_gate(damaged, validation, run.approvals))
 
-    # All seven publication rules, the row count and the monthly totals still agree.
+    # Every rule of the validation, the row count and the monthly totals still agree.
     assert validation.where("ok").count() == 2
     assert gold.count() == run.gold.count()
     assert monthly_totals(gold) == monthly_totals(run.gold)
@@ -551,7 +551,8 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     result = accept(config)
     assert result["mismatches"] == []
     assert [item["criterion"] for item in result["inconclusive"]] == ["last load"]
-    assert len(result["criteria"]) == 22  # docs/operations.md tells the operator to expect this number.
+    # docs/operations.md tells the operator to expect this number. There, the last load is one more.
+    assert len(result["criteria"]) == 23
     assert result["details"]["files_after_the_pickup_month"] == ["+0: 5", "+1: 1"]
     # What the files hold, for the publication of Gold: two months of trips, and a row per month and type of fare
     assert {month: count for month, (count, _) in result["details"]["source_trips"].items()} == {"2023-03": "2", "2023-04": "4"}
@@ -594,6 +595,22 @@ def test_acceptance_passes_an_approved_change_and_finds_lost_trips(
     assert accept(config)["mismatches"] == [same_months, "every delivered month has trips"]
     with pytest.raises(PublicationBlocked, match="month without trips in Gold: 2023-04"):
         report(config)
+
+
+def test_acceptance_asks_for_every_row_of_a_file(spark, test_env, publish, accept):
+    """A row can stay out of Silver, but not without a count. This is the only check that starts from all the rows."""
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    files = two_months(test_env)
+    test_env.source("2023-03", [trip("2023-03-10 10:00:00", 40.0), trip("2023-02-28 23:59:59", 9.0)])
+    test_env.write_manifest(files)
+    run = run_locally(spark, cfg)
+    assert accept(publish(cfg, run))["mismatches"] == []
+
+    uncounted = run.validation.withColumn("rows_before_window", F.lit(0).cast("bigint"))
+    result = accept(publish(cfg, replace(run, validation=uncounted)))
+    assert [(item["criterion"], item["observed"]) for item in result["criteria"] if not item["match"]] == [
+        ("every row of the approved files is published or is from before the first published day", f"['{MAR}: 1 of 2']")
+    ]
 
 
 def test_report_fails_when_the_gold_tables_disagree(spark, test_env, publish, report):
@@ -670,6 +687,29 @@ def test_report_dates_the_refresh_and_names_a_version_that_is_not_approved(spark
     test_env.source("2023-04", [trip("2023-04-10 10:00:00", 40.0)])
     text = report(publish(cfg, run_locally(spark, cfg), refreshed=math.ceil(time.time())))
     assert "Changed at the source" not in text and "Retained copy" not in text
+
+
+def test_report_leaves_out_a_gap_that_was_measured_in_another_file(spark, test_env, publish, report):
+    """TLC can send the missing trips one day. An old estimate on top of them would count them twice."""
+    cfg = test_env.config("2023-03-01", "2023-05-01")
+    files = two_months(test_env)
+    test_env.write_manifest(files)
+    settings = Path(publish(cfg, run_locally(spark, cfg)))
+
+    def with_gap_of(sha256: str) -> str:
+        gap = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "first": "2023-04-02 00:00"}
+        gap |= {"last": "2023-04-03 23:59", "evidence": "analysis/missing_days.md", "observed_on": "2027-01-02"}
+        gap |= dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [10, 20, 30])
+        listed = test_env.base / "gaps.json"
+        listed.write_text(json.dumps({"gaps": [gap | {"files": {APR: sha256}}]}), encoding="utf-8")
+        path = test_env.base / "job_with_gap.json"
+        path.write_text(json.dumps(json.loads(settings.read_text(encoding="utf-8")) | {"known_gaps": str(listed)}), encoding="utf-8")
+        return str(path)
+
+    text = report(with_gap_of(hashlib.sha256(files["2023-04"].read_bytes()).hexdigest()))
+    assert "**Days that the files miss**" in text and "**A gap to measure again**" not in text
+    text = report(with_gap_of("0" * 64))
+    assert f"**A gap to measure again**: `{APR}`" in text and "**Days that the files miss**" not in text
 
 
 def test_rejection_log_is_append_only(spark, test_env):
