@@ -1,0 +1,38 @@
+---
+import days from '../data/days.json';
+import { monthOf, shortDay } from '../lib/dates';
+import { count } from '../lib/format';
+import { fileLink } from '../lib/repository';
+
+interface Props {
+  /** Only the months of one year */
+  year?: number;
+}
+
+// A row for each of the 1,400 days would help nobody. The months have the lowest day, and the file has all of them.
+const months = days.months.filter(({ month }) => month.startsWith(`${Astro.props.year ?? ''}`));
+---
+
+<details>
+  <summary>The values by month</summary>
+  <table data-series>
+    <thead>
+      <tr>
+        <th scope="col">Month</th><th scope="col">Trips per day</th><th scope="col">Lowest day</th><th scope="col">Trips</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        months.map(({ month, per_day, day, lowest }) => (
+          <tr>
+            <th scope="row">{monthOf(month)}</th>
+            <td>{count(per_day)}</td>
+            <td>{shortDay(new Date(day))}</td>
+            <td>{count(lowest)}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <p><a href={fileLink('docs/missing-days/days.csv')}>Every day, in the file behind this picture</a></p>
+</details>

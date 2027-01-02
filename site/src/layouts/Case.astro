@@ -1,0 +1,138 @@
+---
+import { caseOf, type Slug } from '../cases';
+import { page } from '../lib/paths';
+import { fileLink } from '../lib/repository';
+import Page from './Page.astro';
+
+interface Props {
+  slug: Slug;
+  closing: string;
+  evidence: { name: string; path: string; anchor?: string }[];
+}
+
+const { slug, closing, evidence } = Astro.props;
+const { title, standfirst, next } = caseOf(slug);
+---
+
+<Page {title} description={standfirst}>
+  <article>
+    <header class="asphalt">
+      <div class="inner">
+        <h1>{title}</h1>
+        <p>{standfirst}</p>
+      </div>
+      <slot name="band" />
+    </header>
+    <div class="inner body">
+      <slot />
+    </div>
+    <footer class="inner">
+      <p class="closing">{closing}</p>
+      <section class="evidence">
+        <h2>Evidence</h2>
+        <ul>
+          {
+            evidence.map(({ name, path, anchor }) => (
+              <li>
+                <a href={fileLink(path, anchor)}>{name}</a>
+              </li>
+            ))
+          }
+        </ul>
+      </section>
+    </footer>
+  </article>
+  <nav class="next" aria-label="Next case">
+    <div class="inner">
+      <p>Next case</p>
+      <a href={page(`cases/${next.slug}/`)}>{next.title}</a>
+    </div>
+  </nav>
+</Page>
+
+<style>
+  header {
+    padding-top: clamp(1rem, 4vh, 3.5rem);
+
+    & p {
+      margin-top: clamp(1rem, 2.5vh, 1.75rem);
+      padding-bottom: clamp(2.5rem, 6vh, 5rem);
+      max-width: 42rem;
+      font-size: clamp(1.1875rem, 2vw, 1.5rem);
+      line-height: 1.42;
+    }
+  }
+
+  h1 {
+    max-width: 15em;
+  }
+
+  .body {
+    padding-block: clamp(3.5rem, 7vw, 6.5rem) 0;
+  }
+
+  footer {
+    padding-block: var(--apart);
+  }
+
+  .closing {
+    max-width: 17em;
+    font-size: clamp(2.3rem, 6.4vw, 5.25rem);
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  .evidence {
+    margin-top: clamp(3rem, 6vw, 5rem);
+
+    & h2 {
+      font-size: 1.5rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+
+    & ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 2rem;
+      list-style: none;
+    }
+
+    & a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 2.75rem;
+      font-weight: 600;
+    }
+  }
+
+  .next {
+    background: var(--curb);
+
+    & .inner {
+      padding-block: clamp(3rem, 6vw, 5rem);
+    }
+
+    & a {
+      display: inline-block;
+      padding-block: 0.35rem;
+      font-size: clamp(1.75rem, 4vw, 3rem);
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      text-decoration-thickness: 3px;
+      text-wrap: balance;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    .evidence {
+      display: grid;
+      grid-template-columns: var(--hang) 1fr;
+      align-items: baseline;
+    }
+  }
+</style>
