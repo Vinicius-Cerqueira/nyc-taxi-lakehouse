@@ -1,0 +1,6 @@
+[
+{"log": "docs/evidence/12-same-files.txt", "public": ["94,634,027.66", "92,956,843.11"], "pipeline": ["94,634,027.66", "92,956,843.11"]},
+{"log": "docs/evidence/13-correction-published.txt", "public": ["94,634,029.66", "92,956,843.11"], "pipeline": ["94,634,029.66", "92,956,843.11"]},
+{"log": "docs/evidence/13-correction-published.txt", "public": ["94,634,027.66", "92,956,843.11"], "pipeline": ["94,634,029.66", "92,956,843.11"]},
+{"log": "docs/evidence/14-restored.txt", "public": ["94,634,027.66", "92,956,843.11"], "pipeline": ["94,634,027.66", "92,956,843.11"]}
+]
