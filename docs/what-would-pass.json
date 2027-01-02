@@ -1,0 +1,424 @@
+{
+  "checks": [
+    {
+      "id": "staging",
+      "title": "Staging",
+      "runs": "Before the pipeline: bytes, hash and schema against the reviewed manifest"
+    },
+    {
+      "id": "rules",
+      "title": "Pipeline rules",
+      "runs": "In the pipeline, before Gold is replaced"
+    },
+    {
+      "id": "comparison",
+      "title": "Comparison with the files",
+      "runs": "After Gold is replaced: every row, and the counts of DuckDB"
+    },
+    {
+      "id": "warnings",
+      "title": "Report warnings",
+      "runs": "When the report is written"
+    },
+    {
+      "id": "tlc",
+      "title": "TLC's own count",
+      "runs": "When the report is written, once TLC's trips per day are copied"
+    },
+    {
+      "id": "other_service",
+      "title": "The other service",
+      "runs": "Before the comparison of both services is published"
+    },
+    {
+      "id": "publication",
+      "title": "Published copies",
+      "runs": "After the comparison: the copies and the order of approvals"
+    }
+  ],
+  "faults": [
+    {
+      "id": "provider-silent-days",
+      "place": "source",
+      "title": "One provider sends nothing for three days",
+      "belief": "Taxi demand fell for three days.",
+      "seen_by": [
+        {
+          "check": "tlc",
+          "how": "warns"
+        },
+        {
+          "check": "other_service",
+          "how": "stops"
+        }
+      ],
+      "real": true,
+      "page": "analysis/missing_days.md",
+      "decision": null
+    },
+    {
+      "id": "both-silent-days",
+      "place": "source",
+      "title": "Both services send nothing for three days",
+      "belief": "The city stopped for three days, as in a storm.",
+      "seen_by": [
+        {
+          "check": "tlc",
+          "how": "warns"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "trips-missing",
+      "place": "source",
+      "title": "One trip in a hundred is missing",
+      "belief": "The month had 1% fewer trips.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "accepted"
+    },
+    {
+      "id": "provider-silent-hours",
+      "place": "source",
+      "title": "One provider sends nothing for three hours",
+      "belief": "Three hours of one morning were slow.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "accepted"
+    },
+    {
+      "id": "rides-sent-twice",
+      "place": "source",
+      "title": "Some rides come twice, as two different trips",
+      "belief": "There were 3% more rides.",
+      "seen_by": [
+        {
+          "check": "warnings",
+          "how": "warns"
+        },
+        {
+          "check": "tlc",
+          "how": "warns"
+        }
+      ],
+      "real": true,
+      "page": "analysis/app_trips.md",
+      "decision": null
+    },
+    {
+      "id": "rows-repeated",
+      "place": "source",
+      "title": "Some rows are repeated exactly",
+      "belief": "There were 1% more trips.",
+      "seen_by": [
+        {
+          "check": "warnings",
+          "how": "warns"
+        }
+      ],
+      "real": true,
+      "page": "analysis/exploration.md",
+      "decision": null
+    },
+    {
+      "id": "counts-lost",
+      "place": "source",
+      "title": "A third of the trips lose their passenger count",
+      "belief": "Fewer trips carried passengers.",
+      "seen_by": [
+        {
+          "check": "warnings",
+          "how": "warns"
+        }
+      ],
+      "real": true,
+      "page": "analysis/app_trips.md",
+      "decision": null
+    },
+    {
+      "id": "charge-doubled",
+      "place": "source",
+      "title": "The charge of one type of fare doubles",
+      "belief": "Flex Fare rides cost twice as much.",
+      "seen_by": [
+        {
+          "check": "warnings",
+          "how": "warns"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "absurd-charge",
+      "place": "source",
+      "title": "One trip has an absurd charge",
+      "belief": "Revenue jumped.",
+      "seen_by": [
+        {
+          "check": "warnings",
+          "how": "warns"
+        }
+      ],
+      "real": true,
+      "page": "analysis/exploration.md",
+      "decision": null
+    },
+    {
+      "id": "clock-in-utc",
+      "place": "source",
+      "title": "The clock is in UTC and not in local time",
+      "belief": "People ride four hours later than they do.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "close: the quietest hour of a month is between 2 and 5"
+    },
+    {
+      "id": "zones-swapped",
+      "place": "source",
+      "title": "Pickup and drop-off zones change places",
+      "belief": "Trips start where they end.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "close: pickups against drop-offs at the two airports"
+    },
+    {
+      "id": "kilometers",
+      "place": "source",
+      "title": "The distance is in kilometers",
+      "belief": "Trips became 61% longer in miles.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "accepted"
+    },
+    {
+      "id": "pickups-missing",
+      "place": "source",
+      "title": "Some trips have no pickup time",
+      "belief": "Nothing: the trips would leave every month in silence.",
+      "seen_by": [
+        {
+          "check": "rules",
+          "how": "stops"
+        },
+        {
+          "check": "comparison",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "another-type",
+      "place": "source",
+      "title": "A column has another type",
+      "belief": "Values may be cut or read as empty.",
+      "seen_by": [
+        {
+          "check": "staging",
+          "how": "stops"
+        }
+      ],
+      "real": true,
+      "page": "analysis/exploration.md",
+      "decision": null
+    },
+    {
+      "id": "not-approved",
+      "place": "table",
+      "title": "The file is not the approved one",
+      "belief": "The numbers come from the reviewed file.",
+      "seen_by": [
+        {
+          "check": "staging",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "loaded-twice",
+      "place": "table",
+      "title": "A file is loaded twice",
+      "belief": "Trips doubled in one month.",
+      "seen_by": [
+        {
+          "check": "rules",
+          "how": "stops"
+        },
+        {
+          "check": "comparison",
+          "how": "stops"
+        },
+        {
+          "check": "warnings",
+          "how": "warns"
+        },
+        {
+          "check": "tlc",
+          "how": "warns"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "trip-lost",
+      "place": "table",
+      "title": "One trip is lost",
+      "belief": "The table has every trip of the file.",
+      "seen_by": [
+        {
+          "check": "rules",
+          "how": "stops"
+        },
+        {
+          "check": "comparison",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "lost-and-repeated",
+      "place": "table",
+      "title": "One trip is lost and another with the same charge is there twice",
+      "belief": "The count and the total are right, so the rows are too.",
+      "seen_by": [
+        {
+          "check": "comparison",
+          "how": "stops"
+        },
+        {
+          "check": "warnings",
+          "how": "warns"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "charge-changed",
+      "place": "table",
+      "title": "One charge changes",
+      "belief": "The trip cost what the table says.",
+      "seen_by": [
+        {
+          "check": "rules",
+          "how": "stops"
+        },
+        {
+          "check": "comparison",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "zone-changed",
+      "place": "table",
+      "title": "One zone changes",
+      "belief": "The trip started where the table says.",
+      "seen_by": [
+        {
+          "check": "comparison",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "tip-changed",
+      "place": "table",
+      "title": "One tip changes, in a column that Gold does not have",
+      "belief": "The tip in Silver is the one in the file.",
+      "seen_by": [],
+      "real": false,
+      "page": null,
+      "decision": "accepted"
+    },
+    {
+      "id": "replaced-served",
+      "place": "table",
+      "title": "The replaced version of a file is served",
+      "belief": "The correction is in the numbers.",
+      "seen_by": [
+        {
+          "check": "rules",
+          "how": "stops"
+        },
+        {
+          "check": "comparison",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "changed-after-comparison",
+      "place": "publication",
+      "title": "The tables change after the comparison",
+      "belief": "The public numbers are the compared ones.",
+      "seen_by": [
+        {
+          "check": "publication",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "older-run-ends-late",
+      "place": "publication",
+      "title": "An older run ends after a newer one",
+      "belief": "The public numbers are the newest ones.",
+      "seen_by": [
+        {
+          "check": "publication",
+          "how": "stops"
+        }
+      ],
+      "real": false,
+      "page": null,
+      "decision": null
+    },
+    {
+      "id": "early-read",
+      "place": "publication",
+      "title": "Somebody reads the pipeline's tables before the comparison ends",
+      "belief": "What Gold returns was checked.",
+      "seen_by": [],
+      "too_late": [
+        "comparison"
+      ],
+      "real": false,
+      "page": null,
+      "decision": "closed for the public views in dev, accepted for gold_trips"
+    }
+  ]
+}
