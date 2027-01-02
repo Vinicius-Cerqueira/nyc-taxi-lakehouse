@@ -18,7 +18,7 @@ TAUGHT_BY = (
     "[Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/"
     "get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/"
     "data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the "
-    "New York taxi files. They taught it before Flex Fare grew."
+    "New York taxi files."
 )
 LATE_FILES = 2  # No trip arrived more than two files after its month. See exploration.md.
 INDICATOR_LIMIT = Decimal("1.5")  # Points between a month's difference from TLC's report and the usual one
