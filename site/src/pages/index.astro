@@ -4,7 +4,7 @@ import N from '../components/N.astro';
 import Question from '../components/Question.astro';
 import Strip from '../components/Strip.astro';
 import Page from '../layouts/Page.astro';
-import { known, text } from '../lib/numbers';
+import { text } from '../lib/numbers';
 import { page } from '../lib/paths';
 import { fileLink, has } from '../lib/repository';
 import { settings } from '../settings';
@@ -92,13 +92,12 @@ import { settings } from '../settings';
   </section>
 
   {
-    has('docs/how-this-was-built.md') && known('ai_commits') && (
+    has('docs/how-this-was-built.md') && (
       <section class="inner split">
         <h2>How it was built</h2>
         <div>
           <p>
-            AI assistants took part in <N id={'ai_commits' as 'files'} /> of the first <N id={'first_commits' as 'files'} />{' '}
-            commits. One page says where they were wrong, and how it showed.
+            AI assistants took part in most of this repository. One page says where they were wrong, and how it showed.
           </p>
           <p>
             <a href={page('how-it-was-built/')}>How it was built</a>
