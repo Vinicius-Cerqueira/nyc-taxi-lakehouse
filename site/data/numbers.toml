@@ -49,10 +49,10 @@ repeat = "python -m analysis.exploration"
 show = "count"
 
 [criteria]
-what = "Criteria of the comparison with the files. All of them passed"
+what = "Criteria that the comparison with the files had on January 1, 2027. All of them passed"
 kind = "measured"
-page = "docs/evidence/README.md#databricks-runs-of-january-1-2027"
-words = "passed its {} criteria"
+page = "docs/evidence/14-restored.txt"
+words = "criteria: {}; mismatches: 0; inconclusive: 0\nresult saved to /Volumes/workspace/dev_<user>_nyc_yellow_taxi/results/acceptance_"
 files = "yellow"
 repeat = "databricks bundle run sdp_workflow --profile <profile>"
 show = "count"
@@ -66,7 +66,55 @@ files = "yellow_tripdata_2023-04.parquet"
 repeat = "databricks bundle run sdp_workflow --only publish_gold --params publication=<number> --profile <profile>"
 show = "count"
 
+[dbu_pipeline]
+what = "DBU of the pipeline in the run that added July 2026. A DBU is the unit that Databricks bills"
+label = "The pipeline"
+kind = "measured"
+page = "docs/evidence/README.md#what-the-runs-used"
+words = "To add July, the pipeline used {} DBU"
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "SELECT sum(usage_quantity) FROM system.billing.usage WHERE usage_metadata.dlt_update_id = '<update>'"
+show = "amount"
+
+[dbu_tasks]
+what = "DBU of the other tasks of that run, such as the comparison of the tables with the files"
+label = "The checks and the report"
+kind = "measured"
+page = "docs/evidence/README.md#what-the-runs-used"
+words = "and the other tasks used {}. Run 6"
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "SELECT sum(usage_quantity) FROM system.billing.usage WHERE usage_metadata.job_run_id = '<run>'"
+show = "amount"
+
+[month_dbu]
+what = "DBU of one run, the one that added July 2026. The same job has varied, so one run is not a price"
+kind = "measured"
+of = "dbu_pipeline + dbu_tasks"
+page = "docs/evidence/README.md#what-the-runs-used"
+parts = ["dbu_pipeline", "dbu_tasks"]
+files = "yellow_tripdata_2026-07.parquet"
+repeat = "databricks bundle run sdp_workflow --params until=2026-07 --profile <profile>"
+show = "amount"
+
 # The missing days
+
+[faults]
+what = "Wrong files and wrong steps that a test injects, to see which checks notice"
+kind = "simulated"
+page = "docs/what-would-pass.md#what-would-still-pass"
+words = "of the {} faults pass every check"
+files = "none"
+repeat = "python -m tests.faults --write"
+show = "count"
+
+[faults_unseen]
+what = "Injected faults that every check lets through"
+kind = "simulated"
+page = "docs/what-would-pass.md#what-would-still-pass"
+words = "**{} of the 25 faults pass every check"
+files = "none"
+repeat = "python -m tests.faults --write"
+show = "count"
 
 [days]
 what = "Days from January 1, 2023 to October 31, 2026"

@@ -6,7 +6,6 @@ import MonthsChart from '../../components/MonthsChart.astro'
 import N from '../../components/N.astro'
 import Part from '../../components/Part.astro'
 import YearBand from '../../components/YearBand.astro'
-import { has } from '../../lib/repository'
 
 <Case
   slug="missing-days"
@@ -16,6 +15,7 @@ import { has } from '../../lib/repository'
     { name: 'The rule', path: 'analysis/missing_days.md', anchor: 'a-rule-for-the-days' },
     { name: 'The reviewed list', path: 'config/known_gaps.json' },
     { name: 'The tests', path: 'tests/test_missing_days.py' },
+    { name: 'What would still pass', path: 'docs/what-would-pass.md' },
   ]}
 >
 
@@ -67,7 +67,7 @@ TLC never restored those days, so waiting was no option. Four were left.
 | Warn in a log | Whoever reads the table would not know. |
 | **Declare it** (in use) | The gap is reviewed data, next to the metric. |
 
-The tables keep what the files have. The gap is in a reviewed list{has('src/sdp/completeness.py') ? ', the monthly table counts its days, and a comparison of both services with an undeclared gap is not published.' : '.'}
+The tables keep what the files have. The gap is in a reviewed list, the monthly table counts its days, and a comparison of both services with an undeclared gap is not published.
 
 </Part>
 
@@ -80,6 +80,8 @@ Growth since 2023 is about <N id="growth_records_filled" as="plain" />, between 
 <Part title="What it still cannot see">
 
 A loss of a few hours. A small provider: one fell silent in the last six days of May 2026, and the rule cannot see it. TLC’s monthly report shows that month <N id="green_may_short" /> short in the green files. A day on which both services lose their trips: only TLC’s monthly number could show that one.
+
+Then every check of the project got the same question. Of <N id="faults" /> wrong files and wrong steps, <N id="faults_unseen" /> pass all of them.
 
 </Part>
 
