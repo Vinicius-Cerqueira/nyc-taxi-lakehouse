@@ -6,6 +6,8 @@
 
 **Central Manhattan is the exception.** Uber was sooner in both cases there. In the rest of the city the typical trips are 9 seconds apart, and Lyft's slow ones are two minutes shorter.
 
+**September gives the same order.** Lyft's lead for the slow pickups is larger there, and Uber's for the typical trip is smaller. [What repeats and what does not](#does-it-repeat-in-september)
+
 ![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, then 11:21 and 9:22.](../docs/uber-lyft.svg)
 
 | Completed trips | Half took up to, Uber | Lyft | Sooner | Nine in ten took up to, Uber | Lyft | Sooner |
@@ -24,13 +26,31 @@
 
 **The order also repeats.** 1,714 of 2,588 combinations of zone, hours and type of day have at least 200 trips of each service in each of four weeks. They have 93.8% of the trips. Outside central Manhattan, half of them had Uber ahead at the median and Lyft ahead at the 90th percentile [in all four weeks](../docs/hvfhv-pilot.md#who-was-ahead-in-every-week). The opposite never happened.
 
+## Does it repeat in September?
+
+**Who is sooner does. The list of places does in part.** [What September had to show](../docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read. [Eleven of thirteen answers](../docs/hvfhv-pilot.md#september-next-to-october) are the same.
+
+| Completed trips | Half took up to, Uber | Lyft | Sooner | Nine in ten took up to, Uber | Lyft | Sooner |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| New York City | 4:34 | 4:47 | Uber, 13 s | 11:00 | 9:26 | Lyft, 94 s |
+| Central Manhattan | 4:02 | 4:41 | Uber, 39 s | 9:14 | 9:43 | Uber, 29 s |
+| Everywhere else | 4:51 | 4:49 | Lyft, 2 s | 11:44 | 9:20 | Lyft, 144 s |
+
+The table stands on 15,236,491 Uber trips and 5,501,407 Lyft trips, 98.9% and 98.7% of their records.
+
+- **Lyft's shorter slow pickups are the firmest result.** Outside central Manhattan they are ahead by 119 seconds in October and 144 in September. In the whole city, the same mix of zones and hours leaves the gap as it is.
+- **Uber's lead for the typical trip is thin.** It went from 24 seconds to 13. With the same mix on both sides, 9 to 12 are left. Under 10 this study names nobody, because each company sends its own times. Outside central Manhattan that is the case in both months: 9 seconds for Uber in October, and 2 for Lyft in September.
+- **One of October's three places did not come back.** The next section says which.
+
 ## Where should an operations team look first?
 
-**At LaGuardia, on weekdays from 20:00 to midnight.** Two in three Uber trips and half of Lyft's took more than ten minutes, 2,644 a day. On each of the 22 days, between 1,630 and 3,595 trips did. At the median, the recorded arrival of the driver came 11:14 after an Uber request and 8:08 after a Lyft one, and the pickup 0:16 and 0:50 after the arrival. So most of the time seems to pass before the car is there. TLC defines the arrival for accessible vehicles only, which makes this a hint and not a proof.
+**At LaGuardia, on weekdays from 20:00 to midnight.** In October, two in three Uber trips and half of Lyft's took more than ten minutes, 2,644 a day. On each of the 22 days, between 1,630 and 3,595 trips did. At the median, the recorded arrival of the driver came 11:14 after an Uber request and 8:08 after a Lyft one, and the pickup 0:16 and 0:50 after the arrival. So most of the time seems to pass before the car is there. TLC defines the arrival for accessible vehicles only, which makes this a hint and not a proof.
 
-JFK on weekend nights and Canarsie on weekday mornings come next.
+**JFK on weekend nights comes next.** Both places were slow in all eight weeks. Canarsie on weekday mornings was third in October. It was not slow in two weeks of September, so it is not a place to start.
 
-![Share of trips over ten minutes in each of four weeks, for three places. LaGuardia Airport on weekdays, 20–24 h: 2,644 a day, Uber 66% and Lyft 48%. JFK Airport on weekends, 20–24 h: 1,192 a day, Uber 35% and Lyft 33%. Canarsie on weekdays, 06–10 h: 370 a day, Uber 29% and Lyft 25%.](../docs/uber-lyft-places.svg)
+![Share of trips over ten minutes in four weeks of September and four of October 2026, for three places. LaGuardia Airport on weekdays, 20–24 h: slow in 8 of 8 weeks, Uber 55% and then 66%, Lyft 38% and then 48%. JFK Airport on weekends, 20–24 h: slow in 8 of 8 weeks, Uber 36% and then 35%, Lyft 39% and then 33%. Canarsie on weekdays, 06–10 h: slow in 6 of 8 weeks, Uber 30% and then 29%, Lyft 20% and then 25%.](../docs/uber-lyft-places.svg)
+
+This is October's list:
 
 | Where and when | Borough | Trips a day | Over 10 minutes a day | Uber, over 10 minutes | Lyft | Uber, P90 | Lyft, P90 | Weeks | Coverage |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -40,22 +60,24 @@ JFK on weekend nights and Canarsie on weekday mornings come next.
 
 A combination enters the list when at least one in five trips of each service took more than ten minutes in each of the four weeks. 25 combinations pass, in 16 zones, and the two airports have 78% of their long pickups. The list ranks them by such trips per day, with one entry per zone.
 
-**Look into it, and change nothing yet.** The file says where long pickups repeat, and not why. To decide on a change, three things are missing:
+**One month finds the airports, and not the neighborhoods.** Of the 25 combinations with long pickups in every week of October 2026, 10 have them in every week of September 2026 too. September 2026 has 12 in all. The zones that come back are LaGuardia Airport, JFK Airport, Far Rockaway and Hammels/Arverne. The last two are neighbors on the Rockaway peninsula, in Queens.
+
+**Look into it, and change nothing yet.** The files say where long pickups repeat, and not why. To decide on a change, three things are missing:
 
 - **Requests without a pickup.** Cancellations could point to other places.
 - **When a driver accepted, and how many cars were waiting.** Without them, nobody can tell too few drivers from a slow way through the airport.
 - **What riders chose, and when they were ready.** A cheaper ride with a longer wait looks slow here. So does a request from the baggage claim.
 
-**What would change this choice:** a second month with LaGuardia under one in five trips, or cancellations that concentrate somewhere else. The share there was already falling, from 73% of Uber's trips in the second week to 61% in the fourth. At JFK the two lines cross, so the file does not say which service is slower there.
+**What would change this choice:** cancellations that concentrate somewhere else, or a month with LaGuardia under one in five trips. September could have been that month, and its lowest weeks had 50% of Uber's trips and 35% of Lyft's. At JFK the two lines cross, so the files do not say which service is slower there.
 
 ## What these numbers do not show
 
 - **A cause.** Drivers, traffic and riders differ between the services too. Nothing here says that a platform made the difference.
 - **Rides booked ahead.** In 266,597 records the request comes after the pickup. They look like bookings, and nothing in the file says so. They are counted and left out. [Six other rules](../docs/hvfhv-pilot.md#which-conclusions-survive-another-rule) change no order above, and no gap by more than 4 seconds.
-- **That both start the clock at the same moment.** Each company sends its own times. A gap of a few seconds, such as the one outside central Manhattan at the median, could come from how each one records a request. Two minutes are harder to explain that way.
-- **Another month.** October 2026 is the only one that was read.
+- **That both start the clock at the same moment.** Each company sends its own times. A gap of a few seconds, such as the one outside central Manhattan at the median, could come from how each one records a request. So could a part of Uber's 13 seconds in September. Two minutes are harder to explain that way.
+- **Another season.** Only September and October 2026 were read.
 
-The line at East 96th and West 110th Street is TLC's own, from its table of zones. It was chosen after a first look by borough. [Every other cut](../docs/hvfhv-pilot.md#rules-fixed-before-any-zone-was-compared) was fixed before any zone was compared.
+The line at East 96th and West 110th Street is TLC's own, from its table of zones. It was chosen after a first look by borough. [Every other cut](../docs/hvfhv-pilot.md#rules-fixed-before-any-zone-was-compared) was fixed before any zone was compared. For September, all of them were.
 
 ## Reproduce these results
 
@@ -64,10 +86,13 @@ Use Python 3.12 at the repository root. No Databricks account is needed.
 ```bash
 python -m pip install -e .
 python -m analysis.uber_lyft
+python -m analysis.uber_lyft --month 2026-09
 ```
 
-It downloads the file of October 2026, 547 MB, and TLC's table of zones into `data/` once, and checks their SHA-256. From then on it needs no network. It writes the [tables](../docs/uber-lyft/README.md) and both pictures, and fails if a line of these pages is not in the results. With the files already there, it took 49 seconds on 4 threads: 2 to check the files, 8 to read them, 38 to calculate, less than one to check the results and less than one to write them. It needs 2.4 GB of memory. `--data <folder>` uses other copies, and `--trips <file> --output <folder>` reads another month.
+The first command downloads the file of October 2026, 547 MB, and TLC's table of zones into `data/` once, and checks their SHA-256. The second one does the same with September, 510 MB. From then on they need no network. Each one writes the [tables](../docs/uber-lyft/README.md) of its month and both pictures, and fails if a line of these pages is not in the results.
 
-With Java 21 and the `dev` extra, `python -m validation.compare_uber_lyft` computes the same tables in PySpark and [compares them](../docs/hvfhv-pilot.md#two-engines).
+With the files already there, October took 47 seconds on 4 threads: 3 to check the files, 10 to read them, 33 to calculate, and less than one each to check the results and to write them. September took 40. They need up to 2.7 GB of memory. `--data <folder>` uses other copies, and `--trips <file> --output <folder>` reads another month.
 
-Read on January 1, 2027: TLC's [trip record page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page), the [dictionary of the high-volume file](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_hvfhs.pdf) (March 18, 2025) and the [table of zones](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv). The [list of observed versions](../config/hvfhv_manifest.json) has the address, size, rows and SHA-256 of both files.
+With Java 21 and the `dev` extra, `python -m validation.compare_uber_lyft` computes the same tables in PySpark and [compares them](../docs/hvfhv-pilot.md#two-engines). It takes `--month` too.
+
+Read on January 1, 2027: TLC's [trip record page](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page), the [dictionary of the high-volume file](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_hvfhs.pdf) (March 18, 2025) and the [table of zones](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv). The [list of observed versions](../config/hvfhv_manifest.json) has the address, size, rows and SHA-256 of the three files.

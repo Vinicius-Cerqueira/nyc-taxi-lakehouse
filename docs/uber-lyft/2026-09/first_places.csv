@@ -1,0 +1,22 @@
+month,rule,rank,zone_id,zone,borough,day_type,hours,usable,over_10_min,days,per_day
+2026-09,Every usable interval,1,138,LaGuardia Airport,Queens,weekday,20-24,91154,45561,22,2071.0
+2026-09,Every usable interval,2,132,JFK Airport,Queens,weekend,20-24,29660,10849,8,1356.1
+2026-09,Every usable interval,3,117,Hammels/Arverne,Queens,weekday,06-10,5725,2338,22,106.3
+2026-09,No request on a full five minutes,1,138,LaGuardia Airport,Queens,weekday,20-24,90277,44983,22,2044.7
+2026-09,No request on a full five minutes,2,132,JFK Airport,Queens,weekend,20-24,29382,10664,8,1333.0
+2026-09,No request on a full five minutes,3,195,Red Hook,Brooklyn,weekend,20-24,3950,1366,8,170.8
+2026-09,No driver there before the request,1,138,LaGuardia Airport,Queens,weekday,20-24,88896,43744,22,1988.4
+2026-09,No driver there before the request,2,132,JFK Airport,Queens,weekend,20-24,28971,10252,8,1281.5
+2026-09,No driver there before the request,3,117,Hammels/Arverne,Queens,weekday,06-10,5640,2334,22,106.1
+2026-09,Neither of them,1,138,LaGuardia Airport,Queens,weekday,20-24,88428,43490,22,1976.8
+2026-09,Neither of them,2,132,JFK Airport,Queens,weekend,20-24,28827,10179,8,1272.4
+2026-09,Neither of them,3,195,Red Hook,Brooklyn,weekend,20-24,3949,1366,8,170.8
+2026-09,Negative intervals stay in the order,1,138,LaGuardia Airport,Queens,weekday,20-24,91788,45561,22,2071.0
+2026-09,Negative intervals stay in the order,2,132,JFK Airport,Queens,weekend,20-24,29794,10849,8,1356.1
+2026-09,Negative intervals stay in the order,3,117,Hammels/Arverne,Queens,weekday,06-10,6186,2338,22,106.3
+2026-09,"No shared, wheelchair or MTA request",1,138,LaGuardia Airport,Queens,weekday,20-24,88829,43739,22,1988.1
+2026-09,"No shared, wheelchair or MTA request",2,132,JFK Airport,Queens,weekend,20-24,28755,10243,8,1280.4
+2026-09,"No shared, wheelchair or MTA request",3,117,Hammels/Arverne,Queens,weekday,06-10,5620,2306,22,104.8
+2026-09,Hours and days of the request,1,138,LaGuardia Airport,Queens,weekday,20-24,92087,47047,22,2138.5
+2026-09,Hours and days of the request,2,132,JFK Airport,Queens,weekend,20-24,29974,11109,8,1388.6
+2026-09,Hours and days of the request,3,92,Flushing,Queens,weekend,20-24,8391,2517,8,314.6

@@ -2,6 +2,7 @@
   "description": "The versions that the Uber and Lyft study read. Nobody approved them for the lakehouse, and no pipeline reads this list. status: pending | approved.",
   "files": [
     {"file_name": "fhvhv_tripdata_2026-10.parquet", "url": "https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2026-10.parquet", "bytes": 546920216, "rows": 22711570, "sha256": "87ea3348e2a7568481a9cb0a4ae11c7b911f640efa8aa6ee259d947104bc2ae3", "etag": "dc5c149ead3dfea9e49af771e44c770a", "status": "pending", "observed_on": "2027-01-01"},
+    {"file_name": "fhvhv_tripdata_2026-09.parquet", "url": "https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2026-09.parquet", "bytes": 509720685, "rows": 20987681, "sha256": "b146f2cff09b004395b0fb22cea74e2e2ea7932982969949d859a6d6d9064376", "etag": "0b4c0ff7103e7667b6503d9a983795e0-30", "status": "pending", "observed_on": "2027-01-01"},
     {"file_name": "taxi_zone_lookup.csv", "url": "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv", "bytes": 12331, "rows": 265, "sha256": "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed", "etag": "c6064b7c144c716450641f769659d178", "status": "pending", "observed_on": "2027-01-01"}
   ]
 }

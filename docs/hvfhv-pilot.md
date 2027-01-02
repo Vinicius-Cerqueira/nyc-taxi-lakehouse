@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [The study](../analysis/uber_lyft.md) · [Tables](uber-lyft/README.md) · [Green taxis](../analysis/green.md) · [Decisions](decisions.md)
 
-This page began as the design of a pilot. [The study](../analysis/uber_lyft.md) has answered its question for one month, October 2026. **No pipeline or table of the lakehouse reads these files.** The [list of observed versions](../config/hvfhv_manifest.json) says `pending`, and the lakehouse still refuses a file with this name.
+This page began as the design of a pilot. [The study](../analysis/uber_lyft.md) has answered its question for October 2026, and [September repeats most of it](#september-next-to-october). **No pipeline or table of the lakehouse reads these files.** The [list of observed versions](../config/hvfhv_manifest.json) says `pending`, and the lakehouse still refuses a file with this name.
 
 ## Measured
 
@@ -61,11 +61,37 @@ The times of the city, and who was sooner in its two parts, when another rule de
 
 ### Two engines
 
-DuckDB computed the published tables. A [PySpark transformation](../src/sdp/hvfhv.py) has the same rules in its own code. [The comparison](../validation/compare_uber_lyft.py) ran on the whole file, at five levels from the city to a zone in some hours of one week. All counts were equal in the 31,447 groups, and every percentile was within a thousandth of a second, the limit set beforehand.
+DuckDB computed the published tables. A [PySpark transformation](../src/sdp/hvfhv.py) has the same rules in its own code. [The comparison](../validation/compare_uber_lyft.py) ran on both whole files, at five levels from the city to a zone in some hours of one week. All counts were equal in the 31,447 groups of October and in the 28,883 of September, and every percentile was within a thousandth of a second, the limit set beforehand.
 
-It found one mistake. The DuckDB version had called a record without a pickup time a weekend trip. No published number had used it, because this file has no such record.
+It found one mistake. The DuckDB version had called a record without a pickup time a weekend trip. No published number had used it, because neither file has such a record.
 
-On a laptop with 4 threads, DuckDB took 20 seconds. PySpark took 222, and read the file again for each level. That says nothing about Databricks.
+On a laptop with 4 threads, DuckDB took 20 seconds for October. PySpark took 222, and read the file again for each level. That says nothing about Databricks.
+
+## September, next to October
+
+[The rules](#rules-fixed-before-september-was-read) came first. For a place, the two shares are the trips over ten minutes, of Uber and of Lyft.
+
+| What the study says | October 2026 | September 2026 | The same |
+| --- | --- | --- | --- |
+| New York City, half the trips | Uber, 24 s | Uber, 13 s | yes |
+| New York City, nine in ten | Lyft, 69 s | Lyft, 94 s | yes |
+| Central Manhattan, half the trips | Uber, 51 s | Uber, 39 s | yes |
+| Central Manhattan, nine in ten | Uber, 49 s | Uber, 29 s | yes |
+| Everywhere else, half the trips | too close, 9 s | too close, 2 s | yes |
+| Everywhere else, nine in ten | Lyft, 119 s | Lyft, 144 s | yes |
+| The same mix on both sides, half the trips | Uber, 22 to 25 s | Uber, 9 to 12 s, too close in 1 of 4 mixes | no |
+| The same mix on both sides, nine in ten | Lyft, 65 to 75 s | Lyft, 92 to 106 s | yes |
+| Most common order in all four weeks, outside central Manhattan | Uber at the median, Lyft at P90: 651 of 1,281 | Uber at the median, Lyft at P90: 281 of 1,205 | yes |
+| LaGuardia Airport, weekdays 20:00–24:00 | 65.9% and 48.1%, 4 of 4 weeks | 55.3% and 37.5%, 4 of 4 weeks | yes |
+| JFK Airport, weekends 20:00–24:00 | 34.7% and 32.5%, 4 of 4 weeks | 35.6% and 38.8%, 4 of 4 weeks | yes |
+| Canarsie, weekdays 06:00–10:00 | 29.3% and 24.6%, 4 of 4 weeks | 29.9% and 19.9%, 2 of 4 weeks | no |
+| First place in the list | LaGuardia Airport, weekdays 20:00–24:00 | LaGuardia Airport, weekdays 20:00–24:00 | yes |
+
+11 of these 13 answers are the same in September 2026. About the two that are not, and about one that is:
+
+- **The same mix, half the trips.** Uber is ahead in all four mixes, but by less than 10 seconds with Lyft's mix. As recorded, its lead is 13 seconds.
+- **Canarsie.** Lyft had long pickups in 9% and 18% of its trips in the first and the third week. Each week had to reach 20%.
+- **The most common order is less common.** It holds in half of the combinations in October, and in about a quarter of them in September. The opposite order never held in the four weeks of either month.
 
 ## The intervals below zero
 
@@ -78,8 +104,17 @@ In 266,597 records the request comes after the pickup. They are at most 4.1% (Ly
 | Lyft, negative | 93,127 | 40.3% | 35.2% | 99.9% | 27.9% | 10.8 | 50 |
 | Lyft, zero or positive | 6,345,256 | 1.7% | 0.3% | 0.5% | 4.4% | 4.8 | 4 |
 
+September has the same signs:
+
+| Interval | Records | Request on a full minute | On a full five minutes | Driver there before the request | To an airport | Miles, mean | No arrival time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uber, negative | 176,064 | 95.9% | 89.7% | 100.0% | 31.0% | 10.3 | 0 |
+| Uber, zero or positive | 15,236,491 | 2.5% | 1.0% | 0.7% | 4.7% | 5.0 | 0 |
+| Lyft, negative | 73,719 | 44.3% | 39.2% | 100.0% | 21.4% | 9.8 | 0 |
+| Lyft, zero or positive | 5,501,407 | 1.7% | 0.4% | 0.4% | 4.5% | 4.8 | 2 |
+
 - **The driver was there first.** In 99.9% of them, the recorded arrival is before the request. If that arrival is right, the request time is not the moment when somebody asked for that car.
-- **The round minute finds Uber's, and misses Lyft's.** The pilot took a request on a full five minutes for a possible booking. Uber's negative records have one in 85.3% of the cases, and Lyft's in 35.2%. So the rules above use both signs, apart and together.
+- **The round minute finds Uber's, and misses Lyft's.** The pilot took a request on a full five minutes for a possible booking. Uber's negative records have one in 85.3% of the cases, and Lyft's in 35.2%. In September it is 89.7% and 39.2%. So the rules above use both signs, apart and together.
 - **The arrival time is not what the dictionary says.** TLC defines `on_scene_datetime` for accessible vehicles only. All but 54 records have it. Here it is a sign, and never part of an interval.
 
 ## Rules fixed before any zone was compared
@@ -92,12 +127,24 @@ In 266,597 records the request comes after the pickup. They are at most 4.1% (Ly
 - A place is on the list when at least one in five trips of each service is a long pickup in each of the four weeks.
 - The minimums came from the counts alone, before any interval by zone was read.
 
+## Rules fixed before September was read
+
+The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d5c15ff) before any interval of September was read. Only its number of records and its first and last pickup times were known, from the footer of the file.
+
+- **The method does not change.** The interval, the hours, the weeks, the minimums and the parts of the city are the ones above. The line of central Manhattan came after a first look at October. For September it was fixed in advance.
+- **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps.
+- **A place is the same when it is slow again.** One in five trips of each service has to take more than ten minutes in each of the four weeks.
+- **Thirteen answers are compared:** the six of the first table of the study, two with the same mix on both sides, the most common order in all four weeks, the three places, and the first one of the list.
+- **If LaGuardia is not slow again, the study stops recommending it first.** If one of the first six answers changes, the study says so at the top.
+
+Each month has a holiday on a Monday, and it counts as a weekday: Labor Day on September 7, and Columbus Day on October 12.
+
 ## Still a hypothesis
 
 - **The negative intervals are rides booked ahead.** They go to an airport more often, they are twice as long, and Uber's fall on round times. No request came more than 3 hours and 10 minutes before its pickup. A ride booked the day before would show more, if `request_datetime` were the moment of the booking. It could be the time that the ride was booked for. Only Uber, Lyft or TLC can say.
 - **Why pickups at LaGuardia take long.** [Three things are missing](../analysis/uber_lyft.md#where-should-an-operations-team-look-first) to tell.
 - **That a request means the same in both companies.** TLC has one definition, and each company sends its own times. Their negative intervals already look different.
-- **That October is like other months.** One month was read.
+- **That the rest of the year is like these two months.** September has the same order as October, and it is the month right before.
 - **That taxi trips from these companies are not in these files too.** The next section has a first test.
 
 ## Two fields with the same codes
@@ -123,7 +170,7 @@ No conclusion of the study adds taxis and for-hire cars, so this test can wait. 
 | | One month | 46 months |
 | --- | ---: | ---: |
 | Files | 547 MB, 22,711,570 records | 22.7 GB, eight times the yellow ones |
-| The whole study, in DuckDB on a laptop | 49 seconds | Not measured |
+| The whole study, in DuckDB on a laptop | 47 seconds | Not measured |
 | A pipeline run on Databricks | About 40 seconds, estimated from [the first yellow load](evidence/README.md#what-each-run-did) | Not measured |
 
 On Free Edition, one pipeline runs at a time and a limit on compute can stop it. So each run would load one month, check it and stop. All of these have to be true first:
