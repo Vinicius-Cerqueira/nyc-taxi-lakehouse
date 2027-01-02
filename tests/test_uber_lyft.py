@@ -2,6 +2,7 @@
 
 Nothing here needs the network. The last test reads the real file, if it is in data/."""
 
+import copy
 import csv
 import re
 from datetime import date, timedelta
@@ -399,6 +400,88 @@ def test_picture_of_the_places_has_the_share_of_every_week(published):
                 scales.add(round((uber_lyft_charts.BOTTOM - y) / share))
         assert f">{round(place['per_day']):,} a day<" in picture
     assert max(scales) - min(scales) <= 1  # Pixels are rounded to a tenth.
+
+
+# A second month
+
+
+@pytest.fixture
+def again(published):
+    """October once more, as a second month that gives every answer again. Each test changes one thing in it."""
+    return copy.deepcopy(published)
+
+
+def compared(first, second) -> dict[str, tuple[str, str, str]]:
+    """Read the comparison of two months by the question of each line."""
+    _, _, *lines = uber_lyft.repeat_table(first, second)
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+    return {question: (before, after, same) for question, before, after, same in rows}
+
+
+LAGUARDIA = {"zone_id": 138, "day_type": "weekday", "hours": "20-24"}
+
+
+def test_month_with_the_same_results_gives_every_answer_again(published, again):
+    found = compared(published, again)
+    assert len(found) == 13 and {same for *_, same in found.values()} == {"yes"}
+    assert found["New York City, half the trips"] == ("Uber, 24 s", "Uber, 24 s", "yes")
+    assert found["Everywhere else, half the trips"] == ("too close, 9 s", "too close, 9 s", "yes")
+    assert found["The same mix on both sides, nine in ten"][0] == "Lyft, 65 to 75 s"
+    assert found["LaGuardia Airport, weekdays 20:00–24:00"][0] == "65.9% and 48.1%, 4 of 4 weeks"
+    assert uber_lyft.repeat_line(published, again) == "13 of these 13 answers are the same in October 2026."
+
+
+@pytest.mark.parametrize("seconds, service", [(0, "neither"), (9, "neither"), (10, "Uber"), (-9, "neither"), (-10, "Lyft")])
+def test_gap_under_ten_seconds_names_no_service(seconds, service):
+    """Each company sends its own times. This limit was fixed before the second month was read."""
+    assert uber_lyft.sooner({"p50_seconds": 270.0}, {"p50_seconds": 270.0 + seconds}, "p50_seconds") == service
+
+
+@pytest.mark.parametrize(
+    "question, table, rows, value, shown",
+    [
+        ("New York City, half the trips", "areas", {"service": "Uber", "area": "New York City", "rule": uber_lyft.MAIN},
+         {"p50_seconds": 290.0}, "too close, 4 s"),
+        ("New York City, nine in ten", "areas", {"service": "Lyft", "area": "New York City", "rule": uber_lyft.MAIN},
+         {"p90_seconds": 700.0}, "Uber, 62 s"),
+        ("Everywhere else, half the trips", "areas", {"service": "Lyft", "area": "Everywhere else", "rule": uber_lyft.MAIN},
+         {"p50_seconds": 297.0}, "Uber, 12 s"),
+        ("The same mix on both sides, half the trips", "areas", {"service": "Uber", "rule": "Lyft's mix"},
+         {"p50_seconds": 400.0}, "depends on the mix"),
+        ("Most common order in all four weeks, outside central Manhattan", "zone_hours", {"service": "Uber", "compared": "yes"},
+         {"weeks_sooner_p50": 0}, "Lyft at both: 110 of 1,281"),
+        ("LaGuardia Airport, weekdays 20:00–24:00", "zone_hours", {"service": "Lyft"} | LAGUARDIA,
+         {"weeks_long": 3}, "65.9% and 48.1%, 3 of 4 weeks"),
+        ("LaGuardia Airport, weekdays 20:00–24:00", "zone_hours", LAGUARDIA, {"weeks_long": None}, "too few trips"),
+        ("First place in the list", "first_places", {"rule": uber_lyft.MAIN, "rank": 1},
+         {"zone_id": 132, "zone": "JFK Airport", "day_type": "weekend"}, "JFK Airport, weekends 20:00–24:00"),
+    ],
+)  # fmt: skip
+def test_answer_that_changes_is_the_only_one_that_is_not_the_same(published, again, question, table, rows, value, shown):
+    changed = [row for row in again[table] if all(row[key] == wanted for key, wanted in rows.items())]
+    assert changed
+    for row in changed:
+        row |= value
+    found = compared(published, again)
+    assert [name for name, (*_, same) in found.items() if same == "no"] == [question]
+    assert found[question][1] == shown
+    assert uber_lyft.repeat_line(published, again) == "12 of these 13 answers are the same in October 2026."
+
+
+def test_month_without_a_slow_place_has_no_first_one(published, again):
+    again["first_places"] = []
+    assert compared(published, again)["First place in the list"][1:] == ("none", "no")
+
+
+def test_combinations_that_are_slow_again_are_counted(published, again):
+    """One of October's combinations is not slow in the second month, and another one is new."""
+    again["recurrent_weeks"] = [row for row in again["recurrent_weeks"] if any(row[key] != LAGUARDIA[key] for key in LAGUARDIA)]
+    new = {"zone_id": 138, "day_type": "weekend", "hours": "00-06"}
+    again["recurrent_weeks"] += [row | new for row in again["recurrent_weeks"][:1]]
+    assert uber_lyft.recurrent_again_line(published, again) == (
+        "Of the 25 combinations with long pickups in every week of October 2026, 24 have them in every week of October 2026 "
+        "too. October 2026 has 25."
+    )
 
 
 def test_command_recomputes_everything_from_the_cached_files(capsys):
