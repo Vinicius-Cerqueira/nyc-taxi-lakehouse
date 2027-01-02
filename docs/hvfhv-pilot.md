@@ -129,7 +129,7 @@ September has the same signs:
 
 ## Rules fixed before September was read
 
-The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d5c15ff) before any interval of September was read. Only the first and the last pickup time in the footer of its file were known.
+The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d5c15ff) before any interval of September was read. Only its number of records and its first and last pickup times were known, from the footer of the file.
 
 - **The method does not change.** The interval, the hours, the weeks, the minimums and the parts of the city are the ones above. The line of central Manhattan came after a first look at October. For September it was fixed in advance.
 - **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps.
@@ -144,7 +144,7 @@ Each month has a holiday on a Monday, and it counts as a weekday: Labor Day on S
 - **The negative intervals are rides booked ahead.** They go to an airport more often, they are twice as long, and Uber's fall on round times. No request came more than 3 hours and 10 minutes before its pickup. A ride booked the day before would show more, if `request_datetime` were the moment of the booking. It could be the time that the ride was booked for. Only Uber, Lyft or TLC can say.
 - **Why pickups at LaGuardia take long.** [Three things are missing](../analysis/uber_lyft.md#where-should-an-operations-team-look-first) to tell.
 - **That a request means the same in both companies.** TLC has one definition, and each company sends its own times. Their negative intervals already look different.
-- **That the rest of the year is like these two months.** September has the same order as October, and both are autumn months.
+- **That the rest of the year is like these two months.** September has the same order as October, and it is the month right before.
 - **That taxi trips from these companies are not in these files too.** The next section has a first test.
 
 ## Two fields with the same codes

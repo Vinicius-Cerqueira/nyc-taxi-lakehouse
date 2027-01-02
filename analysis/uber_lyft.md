@@ -91,7 +91,7 @@ python -m analysis.uber_lyft --month 2026-09
 
 The first command downloads the file of October 2026, 547 MB, and TLC's table of zones into `data/` once, and checks their SHA-256. The second one does the same with September, 510 MB. From then on they need no network. Each one writes the [tables](../docs/uber-lyft/README.md) of its month and both pictures, and fails if a line of these pages is not in the results.
 
-With the files already there, October took 47 seconds on 4 threads: 3 to check the files, 10 to read them, 33 to calculate, and less than one each to check the results and to write them. September took 40. Each needs 2.7 GB of memory. `--data <folder>` uses other copies, and `--trips <file> --output <folder>` reads another month.
+With the files already there, October took 47 seconds on 4 threads: 3 to check the files, 10 to read them, 33 to calculate, and less than one each to check the results and to write them. September took 40. They need up to 2.7 GB of memory. `--data <folder>` uses other copies, and `--trips <file> --output <folder>` reads another month.
 
 With Java 21 and the `dev` extra, `python -m validation.compare_uber_lyft` computes the same tables in PySpark and [compares them](../docs/hvfhv-pilot.md#two-engines). It takes `--month` too.
 
