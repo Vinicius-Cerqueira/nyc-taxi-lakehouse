@@ -446,7 +446,7 @@ def test_every_number_in_the_text_comes_from_a_table():
         f"**+{percent(100 * final[4] / first[4] - 100)}**",
         f"**−{percent(100 - 100 * final[5] / first[5])}**",
     ]
-    [gap] = load_known_gaps(ROOT / "config/known_gaps.json")
+    [gap] = [gap for gap in load_known_gaps(ROOT / "config/known_gaps.json") if gap.first.year == 2023]
     falls = sorted(100 - 100 * b[4] / a[4] for a, b in pairs)
     expected = {
         percent(100 * new / (old + gap.missing_records[1]) - 100),  # With the gap of September 2023 filled

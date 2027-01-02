@@ -266,6 +266,7 @@ def known_gap(first: str, last: str, service: str = "yellow", with_passengers=(5
         with_passengers,
         "analysis/missing_days.md",
         date(2027, 1, 2),
+        (("yellow_tripdata_2023-09.parquet", "a" * 64),),
     )
 
 
@@ -307,6 +308,8 @@ def test_the_head_of_the_report_names_the_gaps_of_the_published_months():
     assert "from September 21, 2023 at 13:07 to September 24, 2023 at 23:59" in note
     assert "About 20 records of providers 1 and 2" in note
     assert report.gap_note(gaps, months[:1]) == []
+    [note] = report.changed_gap_note(gaps[:1])
+    assert "`yellow_tripdata_2023-09.parquet`" in note and "adds no estimate" in note
 
 
 def test_a_month_that_leaves_the_official_trips_per_day_is_named():
@@ -316,9 +319,12 @@ def test_a_month_that_leaves_the_official_trips_per_day_is_named():
     months = [month(name, int(count * days[name] * 10), 0) for name, count in per_day.items()]
     official = {("yellow", name): 1000.0 for name in per_day} | {("green", "2023-05"): 1.0}
     [note] = report.indicator_note(months, official, "yellow")
-    assert "more than 1.5 points" in note and "2023-04 (−1.6% against +0.0%)" in note
+    assert "more than 1.5 points" in note and "2023-04 (−1.60% against +0.00%)" in note
     assert "2023-05" not in note  # 1.5 points are within the limit.
     del official["yellow", "2023-05"]
     assert report.indicator_note(months[:3], official, "yellow") == []
     _, missing = report.indicator_note(months, official, "yellow")
-    assert "2023-05" in missing and "2023-04" not in missing
+    assert "2023-05" in missing and "2023-04" not in missing and "cannot be compared" not in missing
+    del official["yellow", "2023-03"]
+    [missing] = report.indicator_note(months, official, "yellow")
+    assert "not copied for 2023-03, 2023-05" in missing and "2023-04 cannot be compared" in missing

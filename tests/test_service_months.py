@@ -144,6 +144,22 @@ def test_differences_name_what_is_missing_and_what_changed(env):
     assert late == f"{JUNE}, pickups of 2026-05: not in the lakehouse"
 
 
+def test_log_names_the_months_that_left_the_report_of_tlc(tmp_path):
+    """The green file of May 2026 is 2 points short. Nothing else of the project looks at the green months."""
+    from validation.publish_service_months import away_from_monthly_report
+
+    days = {"2026-02": 28, "2026-03": 31, "2026-04": 30, "2026-05": 31}
+    rows = [{"service": service, "pickup_month": month, "records": 1000 * number} for service in ("yellow", "green")
+            for month, number in days.items()]  # fmt: skip
+    rows[-1]["records"] = 980 * 31
+    path = tmp_path / "indicators.csv"
+    lines = [f"{month},{service},1000,2027-01-02" for service in ("yellow", "green") for month in days]
+    path.write_text("\n".join(["month,service,trips_per_day,observed_on", *lines[:-1], lines[-1]]), encoding="utf-8")
+    assert away_from_monthly_report(rows, str(path), "green") == ["2026-05: −2.00%, and the three months before +0.00%"]
+    assert away_from_monthly_report(rows, str(path), "yellow") == ["none"]
+    assert away_from_monthly_report(rows[:1], "", "yellow") == ["2026-02: TLC's number is not copied"]
+
+
 def test_month_without_records_blocks_instead_of_counting_zero(env):
     files = [*write(env, "yellow", YELLOW_FILES).values(), env.source("2026-05", GREEN_FILES["2026-05"], service="green")]
     with pytest.raises(PublicationBlocked) as blocked:
@@ -284,7 +300,11 @@ def test_reader_keeps_the_last_comparison_that_passed(spark, test_env, lakehouse
     assert not spark.catalog.tableExists(table)
 
     test_env.manifest_of("green").write_text(approved_a, encoding="utf-8")
-    assert publish(200)["mismatches"] == []
+    first = publish(200)
+    assert first["mismatches"] == []
+    # These settings have no numbers of TLC, and the job says so for each month without stopping.
+    unknown = [f"{month}: TLC's number is not copied" for month in ("2026-05", "2026-06")]
+    assert [first["details"][f"{name}: months away from TLC's monthly report"] for name in ("yellow", "green")] == [unknown, unknown]
     assert reader() == BY_HAND
     assert publish(210)["mismatches"] == [] and reader() == BY_HAND  # The same files again
 
