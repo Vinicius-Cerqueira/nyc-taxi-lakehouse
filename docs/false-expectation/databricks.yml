@@ -1,0 +1,34 @@
+# A bundle of its own for the reproduction. It shares nothing with the one in the root of the repository.
+# Development mode adds a personal prefix to the names, so the schema becomes dev_<user>_false_expectation.
+
+bundle:
+  name: false-expectation
+  engine: direct
+
+variables:
+  catalog:
+    description: Unity Catalog catalog that holds the schema. Free Edition has this one.
+    default: workspace
+
+resources:
+  schemas:
+    own_schema:
+      catalog_name: ${var.catalog}
+      name: false_expectation
+      comment: Three tiny tables and two views that compare them. Safe to delete.
+
+  pipelines:
+    false_expectation:
+      name: false-expectation
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.own_schema.name}
+      serverless: true
+      channel: CURRENT
+      libraries:
+        - file:
+            path: ./pipeline.py
+
+targets:
+  dev:
+    default: true
+    mode: development
