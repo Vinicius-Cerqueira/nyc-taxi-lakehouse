@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Results](answers.md) · [Flex Fare study](app_trips.md) · [SQL](ride_key.sql) · [Tests](../tests/test_ride_key.py)
 
-**Little. No rule here changes the direction.** TLC publishes no trip ID, so the number of rides is an estimate. Five ways to count give growth of 19.3% to 20.6% since 2023, and a fall of 4.6% to 5.7% in the last year.
+**Little. No rule here changes the direction.** TLC publishes no trip ID, so the number of rides is an estimate. Five ways to count give growth of 19.3% to 20.6% since 2023, and a fall of 4.6% to 5.7% in the last year. [The files of 2023 miss some days](missing_days.md), so every yellow growth since 2023 on this page is somewhat high.
 
 | January–October | 2023 | 2024 | 2025 | 2026 | 2023 to 2026 | 2025 to 2026 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
