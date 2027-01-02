@@ -16,7 +16,7 @@ from sdp.services import SERVICES, Service
 VALID_STATUSES = {"pending", "approved"}
 # Tables that only one of the services has
 OPTIONAL_TABLES = ("gold", "gold_monthly", "published", "published_monthly", "approved_publications", "public")
-OPTIONAL_TABLES += ("public_monthly", "service_months")
+OPTIONAL_TABLES += ("public_monthly", "known_gap_months", "service_months")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -63,6 +63,7 @@ class Config:
     approved_publications: str = ""
     public: str = ""  # The views that show the last approved publication
     public_monthly: str = ""
+    known_gap_months: str = ""  # How many days of each month the source lost, for the public months
     service_months: str = ""  # The comparison of both services, published by the green job
     first_delivery: date | None = None  # An older file can hold the first trips of the window.
     known_gaps: str = ""  # Days that the files miss, and TLC's own trips per day. See sdp/gaps.py.
