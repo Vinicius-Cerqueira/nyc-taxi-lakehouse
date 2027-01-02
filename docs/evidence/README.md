@@ -108,7 +108,7 @@ Two other runs failed before the one of `294d937`, and both faults were in the t
 
 ## Check the code yourself
 
-Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git. The commits were split by subject after the runs. Each one in this table has exactly the code that ran.
+Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git. The commits were split by subject after the runs. Each one in this table has exactly the code that ran. Each commit also has its own definition of the identity, so these values stay true although later commits leave the studies and the tests out of it.
 
 | Commit | Code identity | Runs |
 | --- | --- | --- |

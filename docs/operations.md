@@ -42,7 +42,9 @@ Its monthly schedule is paused in both targets. Nobody gets an email until `fail
 | `write_report` | The page between the `answers.md` markers. Its first lines warn about low passenger coverage, a jump in the average charge, probable duplicate records, declared days that the files miss, a month whose records per day move away from TLC's trips per day, files that changed at the source, a manifest that is not the reviewed one, and a new month that TLC has published. The limits are in [sdp.json](../config/sdp.json). |
 | `publish_gold`, only in `dev` | `publication` has the number, the trips and the months, and says whether the run copied Gold or found the same rows. The last lines list the publications that can be approved again. When a copy differs from the files, the check names the month and both values. |
 
-To repeat one step, run `databricks bundle run sdp_workflow --only <task>`. Every Python task prints a code identity, computed from the [files that Databricks received](../src/sdp/identity.py). To compute it from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
+To repeat one step, run `databricks bundle run sdp_workflow --only <task>`.
+
+Every Python task prints a code identity, computed from the files that Databricks received. It covers [what the jobs run](../src/sdp/identity.py): `databricks.yml`, `config/`, `src/`, `validation/` and the files of the report in `analysis/`. A new study or a new test does not change it. The job of the tests prints a second identity, over `tests/` alone. To compute the first one from a checkout, run `PYTHONPATH=src python -c "from sdp.identity import print_code_identity; print_code_identity('.')"`.
 
 ## Add a month
 
