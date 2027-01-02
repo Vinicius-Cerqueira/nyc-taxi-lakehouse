@@ -49,6 +49,8 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 
 **What it cannot see:** a loss of a few hours, a provider with fewer than 1,000 trips a day, and a day that both services lost.
 
+**What it names by mistake:** a large provider that closes, starts or passes its taxis on from one day to the next. None did in these files. To ask for normal weeks on both sides would spare those days, and it would also miss a provider that is lost for a month. [What to do then](operations.md#when-the-comparison-names-a-quiet-day).
+
 **Other wrong files pass too.** [What would still pass](what-would-pass.md) injects 25 faults, runs every check on them and says what was decided about the ones that none sees.
 
 ## Gold is public before the last comparison
