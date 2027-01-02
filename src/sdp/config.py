@@ -100,7 +100,15 @@ class Config:
     @property
     def validation(self) -> str:
         """The pipeline publishes the validation view next to Silver."""
-        return ".".join([*self.silver.split(".")[:-1], "batch_validation"])
+        return self._next_to_silver("batch_validation")
+
+    @property
+    def daily_volume(self) -> str:
+        """The trips of each day are next to Silver too."""
+        return self._next_to_silver("daily_volume")
+
+    def _next_to_silver(self, name: str) -> str:
+        return ".".join([*self.silver.split(".")[:-1], name])
 
 
 def _months(start: date, end: date) -> list[str]:

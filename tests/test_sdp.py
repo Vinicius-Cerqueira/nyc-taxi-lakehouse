@@ -20,6 +20,7 @@ from pyspark.sql import functions as F
 
 from sdp.approvals import APPROVALS, REPLACED, ddl, publish_approvals
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize
+from sdp.completeness import DAILY_VOLUME, build_daily_volume
 from sdp.config import Config, PublicationBlocked, load_config
 from sdp.contracts import CONTRACTS, contract_for
 from sdp.gold import build_gold, build_monthly_trips
@@ -415,6 +416,29 @@ def test_another_time_zone_distance_provider_or_file_is_another_ride(spark):
     assert [(row[1], row[2], row[3], row[8]) for row in rows] == [("flex_fare", 1, 1, 0), ("other", 7, 7, 0)]
 
 
+def test_daily_volume_counts_every_trip_by_local_day_provider_and_fare(spark):
+    """A trip without a payment type is not Flex Fare. It has to count, or a file without the field would look empty."""
+    other_provider = _row(JAN, H1, "2023-01-05 12:00:00", 10.0)
+    silver = [
+        _row(JAN, H1, "2023-01-05 00:00:00", 10.0),
+        _row(JAN, H1, "2023-01-05 23:59:59", -10.0),
+        _row(FEB, H2, "2023-01-05 10:00:00", 10.0, payment=None),  # Late delivery
+        _row(JAN, H1, "2023-01-05 11:00:00", 10.0, payment=0),
+        other_provider[:2] + (2,) + other_provider[3:],
+        _row(JAN, H1, "2023-01-06 00:00:00", 10.0),
+    ]
+    first, second = date(2023, 1, 5), date(2023, 1, 6)
+    with _time_zone(spark, "America/New_York"):
+        daily = build_daily_volume(spark.createDataFrame(silver, BATCH_SCHEMA), YELLOW)
+        assert {name: kind.upper() for name, kind in daily.dtypes} == DAILY_VOLUME
+        assert sorted(tuple(row) for row in daily.collect()) == [
+            (first, 1, "flex_fare", 1),
+            (first, 1, "other", 3),
+            (first, 2, "other", 1),
+            (second, 1, "other", 1),
+        ]
+
+
 # 4. Only approved files may enter landing.
 
 
@@ -652,16 +676,25 @@ def test_sdp_end_to_end_replay_and_new_month(spark, test_env, sdp_pipeline):
         march = gold.where("month(tpep_pickup_datetime) = 3 AND year(tpep_pickup_datetime) = 2023")
         hours = march.selectExpr("CAST(tpep_pickup_datetime AS STRING) AS pickup").orderBy("pickup").collect()
         assert [row["pickup"][5:16] for row in hours] == ["03-10 10:00", "03-12 02:30", "03-31 23:59"]
-    assert spark.table(f"{sdp_pipeline.schema}.batch_validation").where("ok").count() == 42
+    verdicts = spark.table(cfg.validation).where("ok")
+    assert verdicts.count() == 42
+    assert verdicts.where("bronze_rows = silver_rows + rows_before_window + missing_pickups").count() == 42
+    daily = spark.table(cfg.daily_volume)
+    assert {name: kind.upper() for name, kind in daily.dtypes} == DAILY_VOLUME
+    assert sorted(tuple(row) for row in daily.where("pickup_day < '2023-02-01'").collect()) == [
+        (date(2023, 1, 1), 1, "other", 1),  # From the December file
+        (date(2023, 1, 3), 1, "other", 2),
+        (date(2023, 1, 10), 1, "other", 1),
+    ]
 
     # The same files again. Nothing may be written, and no view may be computed again.
-    tables = (cfg.bronze, cfg.silver, cfg.gold, cfg.gold_monthly)
+    tables = (cfg.bronze, cfg.silver, cfg.daily_volume, cfg.gold, cfg.gold_monthly)
     before = {table: _rows(spark, table) for table in tables}
     assert _approve(spark, cfg) == 0
     u2 = sdp_pipeline.refresh()
     assert u2.state == "COMPLETED", u2.errors
     assert {table: _rows(spark, table) for table in tables} == before
-    views = [_short_name(table) for table in (cfg.silver, cfg.gold, cfg.gold_monthly)]
+    views = [_short_name(table) for table in tables[1:]]
     assert {u2.techniques.get(view) for view in views} == {"NO_OP"}, u2.techniques
 
     # June brings another schema, a Flex Fare ride sent twice and a trip of a month that is not delivered yet.
@@ -678,8 +711,17 @@ def test_sdp_end_to_end_replay_and_new_month(spark, test_env, sdp_pipeline):
         ("2026-06", "other", 2, 1, Decimal("13.5"), 2, 2, 0, 0, 0),
         ("2026-07", "other", 1, 1, Decimal("200"), 1, 1, 1, 0, 0),
     ]
+    days = spark.table(cfg.daily_volume).where("pickup_day >= '2026-06-01'").collect()
+    assert sorted(tuple(row) for row in days) == [
+        (date(2026, 6, 10), 1, "other", 1),
+        (date(2026, 6, 30), 1, "flex_fare", 1),
+        (date(2026, 6, 30), 1, "other", 1),
+        (date(2026, 7, 1), 1, "other", 1),
+    ]
+    assert spark.table(cfg.daily_volume).count() == len(before[cfg.daily_volume]) + 4
     # Silver only appends, and no view starts from zero. The checks run on the changed versions alone.
     assert u3.techniques[_short_name(cfg.silver)] == "APPEND_ONLY", u3.techniques
+    assert u3.techniques[_short_name(cfg.daily_volume)] != "NO_OP", u3.techniques
     assert "COMPLETE_RECOMPUTE" not in u3.techniques.values(), u3.techniques
     assert [row[0] for row in spark.table(cfg.gold).select("request_source").distinct().collect() if row[0]] == ["HV0003"]
 
