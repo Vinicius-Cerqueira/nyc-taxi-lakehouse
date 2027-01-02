@@ -134,9 +134,9 @@ def heading(place: dict, shares: dict[str, list[list[float]]], y: int) -> list[s
     """Name the place, and say in how many weeks it was slow for both services."""
     slow = [min(both) >= 0.2 for month in zip(*shares.values(), strict=True) for both in zip(*month, strict=True)]
     size = min(20, int(230 / (0.56 * len(place["zone"]))))
+    when = f'<tspan dx="12" font-size="18" font-weight="400" fill="{MUTED}">{place["day_type"]}s, {hours_of(place)}</tspan>'
     return [
-        strong(24, y, place["zone"], size),
-        text(round(24 + 0.56 * size * len(place["zone"]), 1), y, f"{place['day_type']}s, {hours_of(place)}"),
+        strong(24, y, place["zone"], size).replace("</text>", f"{when}</text>"),
         text(616, y, f"slow in {sum(slow)} of {len(slow)} weeks", 18, 600, INK, "end"),
     ]
 

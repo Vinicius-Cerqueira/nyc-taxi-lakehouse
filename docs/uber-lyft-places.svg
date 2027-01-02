@@ -5,8 +5,7 @@
   <g font-family="Segoe UI, Arial, sans-serif">
     <text x="24" y="44" font-size="25" font-weight="700" fill="#f7fafc">Long pickups on completed trips: where to look</text>
     <text x="24" y="73" font-size="19" font-weight="400" fill="#c1ceda">Share over 10 minutes from request to pickup, by week</text>
-    <text x="24" y="114" font-size="20" font-weight="700" fill="#f7fafc">LaGuardia Airport</text>
-    <text x="214.4" y="114" font-size="18" font-weight="400" fill="#c1ceda">weekdays, 20–24 h</text>
+    <text x="24" y="114" font-size="20" font-weight="700" fill="#f7fafc">LaGuardia Airport<tspan dx="12" font-size="18" font-weight="400" fill="#c1ceda">weekdays, 20–24 h</tspan></text>
     <text x="616" y="114" font-size="18" font-weight="600" fill="#f7fafc" text-anchor="end">slow in 8 of 8 weeks</text>
     <g data-panel="138/weekday/20-24" data-bottom="256">
     <path d="M110 256 H506" stroke="#c1ceda" stroke-width="1"/>
@@ -37,8 +36,7 @@
     <text x="510" y="191.4" font-size="18" font-weight="600" fill="#f7fafc">Lyft 48%</text>
     </g>
     <text x="308" y="244" font-size="18" font-weight="400" fill="#c1ceda" text-anchor="middle">1 in 5</text>
-    <text x="24" y="298" font-size="20" font-weight="700" fill="#f7fafc">JFK Airport</text>
-    <text x="147.2" y="298" font-size="18" font-weight="400" fill="#c1ceda">weekends, 20–24 h</text>
+    <text x="24" y="298" font-size="20" font-weight="700" fill="#f7fafc">JFK Airport<tspan dx="12" font-size="18" font-weight="400" fill="#c1ceda">weekends, 20–24 h</tspan></text>
     <text x="616" y="298" font-size="18" font-weight="600" fill="#f7fafc" text-anchor="end">slow in 8 of 8 weeks</text>
     <g data-panel="132/weekend/20-24" data-bottom="392">
     <path d="M110 392 H506" stroke="#c1ceda" stroke-width="1"/>
@@ -68,8 +66,7 @@
     <text x="510" y="331.2" font-size="18" font-weight="600" fill="#f7fafc">Uber 35%</text>
     <text x="510" y="353.2" font-size="18" font-weight="600" fill="#f7fafc">Lyft 33%</text>
     </g>
-    <text x="24" y="434" font-size="20" font-weight="700" fill="#f7fafc">Canarsie</text>
-    <text x="113.6" y="434" font-size="18" font-weight="400" fill="#c1ceda">weekdays, 06–10 h</text>
+    <text x="24" y="434" font-size="20" font-weight="700" fill="#f7fafc">Canarsie<tspan dx="12" font-size="18" font-weight="400" fill="#c1ceda">weekdays, 06–10 h</tspan></text>
     <text x="616" y="434" font-size="18" font-weight="600" fill="#f7fafc" text-anchor="end">slow in 6 of 8 weeks</text>
     <g data-panel="39/weekday/06-10" data-bottom="512">
     <path d="M110 512 H506" stroke="#c1ceda" stroke-width="1"/>

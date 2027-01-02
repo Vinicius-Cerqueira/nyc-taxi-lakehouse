@@ -493,6 +493,8 @@ def test_picture_of_one_month_has_its_four_weeks(published):
     """This is what somebody gets for a month that the study does not have."""
     picture = uber_lyft_charts.draw([published])["uber-lyft-places.svg"]
     assert len(re.findall("data-mark=", picture)) == 3 * 2 * 4 and ">slow in 4 of 4 weeks<" in picture
+    # One text holds the name and the hours, so a wide name pushes the hours away and never covers them.
+    assert re.search(r">LaGuardia Airport<tspan [^>]*>weekdays, 20–24 h</tspan></text>", picture)
     [x] = re.findall(r'<text x="([\d.]+)"[^>]*>1 in 5<', picture)
     assert uber_lyft_charts.FIRST < float(x) < uber_lyft_charts.FIRST + 3 * uber_lyft_charts.WEEK  # Under the weeks, and not in the names
 
