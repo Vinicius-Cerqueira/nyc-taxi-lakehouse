@@ -96,6 +96,13 @@ GREEN_RECORDS = sum(entry.rows for entry in load_manifest(load_config(ROOT / "co
     [
         ("analysis/ride_key.md", {"2.9", "0.1"}),  # The size of the files, in GB, and the limit of a near pair, in miles
         ("analysis/green.md", {f"{GREEN_RECORDS:,}", "3.12"}),  # The manifest has the first one.
+        # The command compares these sentences with the page too. The last four are a limit of the rule, the version of
+        # Python, the size of the files and the memory, in GB.
+        (
+            "analysis/missing_days.md",
+            {"392,000", "1,171", "1,821", "1,512", "2,405", "4,633", "5,732", "385,589", "1,400", "1.95%", "0.03%", "12.5%", "12.7%"}
+            | {"1,000", "3.12", "2.9", "2.3"},
+        ),
     ],
 )
 def test_every_number_in_the_text_of_a_study_comes_from_its_tables(page, others):

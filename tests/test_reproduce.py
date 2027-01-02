@@ -27,8 +27,8 @@ def test_published_results_need_duckdb_only():
     """A reader who installs the base package has no Spark. Importing it anywhere would stop the runners."""
     code = (
         "import sys; sys.modules.update(pyspark=None, pyarrow=None); "
-        "import analysis.app_trips, analysis.green, analysis.midtown, analysis.reproduce, analysis.ride_key, "
-        "validation.recount"
+        "import analysis.app_trips, analysis.green, analysis.midtown, analysis.missing_days, analysis.reproduce, "
+        "analysis.ride_key, validation.recount"
     )
     environment = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT), str(ROOT / "src")]))
     subprocess.run([sys.executable, "-c", code], env=environment, check=True)
