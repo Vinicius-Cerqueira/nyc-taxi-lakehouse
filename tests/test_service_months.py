@@ -147,6 +147,22 @@ def test_differences_name_what_is_missing_and_what_changed(env):
     assert late == f"{JUNE}, pickups of 2026-05: not in the lakehouse"
 
 
+def test_log_names_the_months_that_left_the_report_of_tlc(tmp_path):
+    """The green file of May 2026 is 2 points short. Nothing else of the project looks at the green months."""
+    from validation.publish_service_months import away_from_monthly_report
+
+    days = {"2026-02": 28, "2026-03": 31, "2026-04": 30, "2026-05": 31}
+    rows = [{"service": service, "pickup_month": month, "records": 1000 * number} for service in ("yellow", "green")
+            for month, number in days.items()]  # fmt: skip
+    rows[-1]["records"] = 980 * 31
+    path = tmp_path / "indicators.csv"
+    lines = [f"{month},{service},1000,2027-01-02" for service in ("yellow", "green") for month in days]
+    path.write_text("\n".join(["month,service,trips_per_day,observed_on", *lines[:-1], lines[-1]]), encoding="utf-8")
+    assert away_from_monthly_report(rows, str(path), "green") == ["2026-05: −2.00%, and the three months before +0.00%"]
+    assert away_from_monthly_report(rows, str(path), "yellow") == ["none"]
+    assert away_from_monthly_report(rows[:1], "", "yellow") == ["2026-02: TLC's number is not copied"]
+
+
 def test_month_without_records_blocks_instead_of_counting_zero(env):
     files = [*write(env, "yellow", YELLOW_FILES).values(), env.source("2026-05", GREEN_FILES["2026-05"], service="green")]
     with pytest.raises(PublicationBlocked) as blocked:
@@ -157,11 +173,12 @@ def test_month_without_records_blocks_instead_of_counting_zero(env):
 
 
 def test_month_says_how_many_of_its_days_the_source_lost(env):
-    """The gap goes from noon on May 30 to the end of June 1. It touches three days of yellow taxis."""
+    """The days go from noon on May 30 to the end of June 1. Each month has a gap of its own, with its own estimate."""
     counted = recount([*write(env, "yellow", YELLOW_FILES).values(), *write(env, "green", GREEN_FILES).values()], START)
-    estimate, moments = (1, 2, 3), (datetime(2026, 5, 30, 12), datetime(2026, 6, 1, 23, 59))
-    gap = KnownGap("yellow", "other", (1,), *moments, estimate, estimate, estimate, "page.md", date(2027, 1, 2))
-    days = {(line["service"], line["pickup_month"]): line["days_with_gap"] for line in roll_up(counted, ["2026-05", "2026-06"], [gap])}
+    estimates, files = [(1, 2, 3)] * 3, (("yellow_tripdata_2026-05.parquet", "a" * 64),)
+    may, june = (datetime(2026, 5, 30, 12), datetime(2026, 5, 31, 23, 59)), (datetime(2026, 6, 1), datetime(2026, 6, 1, 23, 59))
+    gaps = [KnownGap("yellow", "other", (1,), *part, *estimates, "page.md", date(2027, 1, 2), files) for part in (may, june)]
+    days = {(line["service"], line["pickup_month"]): line["days_with_gap"] for line in roll_up(counted, ["2026-05", "2026-06"], gaps)}
     assert days == {("green", "2026-05"): 0, ("green", "2026-06"): 0, ("yellow", "2026-05"): 2, ("yellow", "2026-06"): 1}
 
 
@@ -299,7 +316,11 @@ def test_reader_keeps_the_last_comparison_that_passed(spark, test_env, lakehouse
     assert not spark.catalog.tableExists(table)
 
     test_env.manifest_of("green").write_text(approved_a, encoding="utf-8")
-    assert publish(200)["mismatches"] == []
+    first = publish(200)
+    assert first["mismatches"] == []
+    # These settings have no numbers of TLC, and the job says so for each month without stopping.
+    unknown = [f"{month}: TLC's number is not copied" for month in ("2026-05", "2026-06")]
+    assert [first["details"][f"{name}: months away from TLC's monthly report"] for name in ("yellow", "green")] == [unknown, unknown]
     assert reader() == BY_HAND
     assert publish(210)["mismatches"] == [] and reader() == BY_HAND  # The same files again
 
@@ -394,11 +415,24 @@ def test_quiet_day_keeps_the_last_comparison_until_somebody_declares_it(spark, t
     # Somebody looks at it and declares the day. The same run passes, and the month says what it misses.
     numbers = dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [3, 3, 3])
     declared = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "first": f"{QUIET_DAY} 09:00", "last": f"{QUIET_DAY} 23:59"}
-    gaps = {"gaps": [declared | numbers | {"evidence": "page.md", "observed_on": "2027-01-02"}]}
-    (test_env.base / "known_gaps.json").write_text(json.dumps(gaps), encoding="utf-8")
+    june = "yellow_tripdata_2026-06.parquet"
+    [measured] = [entry.sha256 for entry in load_manifest(str(test_env.manifest_of("yellow"))) if entry.file_name == june]
+    declared |= numbers | {"evidence": "page.md", "observed_on": "2027-01-02", "files": {june: measured}}
+    listed = test_env.base / "known_gaps.json"
+    listed.write_text(json.dumps({"gaps": [declared]}), encoding="utf-8")
     passed = publish(300)
     assert passed["mismatches"] == [] and len(passed["details"]["quiet_days"]) == 1
-    assert reader() == first | {("green", "2026-06"): (119, 0), ("yellow", "2026-06"): (237, 1)}
+    short = first | {("green", "2026-06"): (119, 0), ("yellow", "2026-06"): (237, 1)}
+    assert reader() == short
+
+    # TLC sends June again with every trip. The old declaration would call a whole month short, so it has to go first.
+    deliver("yellow", every_day(trip, 1, 2))
+    restored = publish(400)
+    assert restored["mismatches"] == ["every declared gap was measured in the approved files"]
+    assert restored["criteria"][-1]["observed"] == str([june]) and reader() == short
+    listed.write_text(json.dumps({"gaps": []}), encoding="utf-8")
+    assert publish(400)["mismatches"] == []
+    assert reader() == short | {("yellow", "2026-06"): (240, 0)}
 
 
 @pytest.mark.spark

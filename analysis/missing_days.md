@@ -68,7 +68,7 @@ Without the three empty days, September is as far from the report as the months 
 | Estimated rides outside Flex Fare | 387,750 | 287,941 to 420,916 | −10.5% | **−11.6%** | −11.7% to −11.3% |
 | Records with a passenger count above zero | 386,129 | 286,880 to 419,097 | −8.3% | **−9.5%** | −9.6% to −9.2% |
 
-**What is missing is an estimate.** Each provider and day is filled from the same weekday of one of the eight weeks around it, in the files of August to October 2023. That gives eight totals. The table has their median, cut to a whole trip, and the lowest and the highest one.
+**What is missing is an estimate.** Each provider and day is filled from the same weekday of one of the eight weeks around it, in the files of August to October 2023. That gives eight totals. The table has their median, cut to a whole trip, and the lowest and the highest one. They are eight scenarios, and not a statistical confidence interval.
 
 The two lowest totals come from the weeks of August 24 and August 31. The other six are between 385,589 and 424,966 records. On September 19 and 20 the same trips were at 94% and 91% of their usual level. So the true number may be somewhat lower than the median.
 
@@ -141,6 +141,10 @@ TLC publishes no trip ID, so the [number of rides](ride_key.md) is an estimate. 
 ## What the project does with it
 
 The tables keep what the files have. The gap is declared in [known_gaps.json](../config/known_gaps.json), next to [TLC's trips per day](../config/tlc_indicators.csv). Nothing is filled in.
+
+**The declaration belongs to the file in which the gap was measured.** TLC can still send the trips. When another version of that file is approved, the report leaves the estimate out and asks for a new measurement, because both together would count the trips twice.
+
+**A month that moves away from TLC's report is named.** The limit is 1.5 points from the usual difference of the three months before. The report of the yellow job does it for its months, and the log of the green job for both services. Neither stops.
 
 ## Reproduce these results
 

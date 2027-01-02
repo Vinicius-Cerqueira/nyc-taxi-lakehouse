@@ -85,7 +85,7 @@ The pipeline checks the count and the total of every file before it replaces Gol
 
 **What was seen.** In `dev`, [the first publication](evidence/README.md#gold-published-after-the-comparison) copied 166,147,888 trips, and the next run found the same rows and copied nothing. Then an altered April was published and taken back by its number, while `gold_trips` still had it. Everything else in this table comes from [tests](../tests/test_publication.py) on synthetic trips, in local Delta and on Databricks.
 
-**The public months say which of them are short.** `days_with_gap` counts the days on which TLC's files miss trips, from a [reviewed list](../config/known_gaps.json). That is about the source and not about a publication, so an earlier publication shows what is known today. `publish_gold` never looks for such days itself. The yellow job runs before the green one, so a new month has no other service to be compared with yet.
+**The public months say which of them are short.** `days_with_gap` counts the days on which TLC's files miss trips, from a [reviewed list](../config/known_gaps.json). That is about the source and not about a publication, so an earlier publication shows what is known today. A gap belongs to the version of the file in which somebody measured it. Another version may have the trips, so both publications refuse it until the gap is measured again. `publish_gold` never looks for such days itself. The yellow job runs before the green one, so a new month has no other service to be compared with yet.
 
 **What stays open.** `gold_trips` and `gold_monthly_trips` change as early as before, so readers should get the views and no grant on these tables. That was not tried with a second user. `prod` does not have the task.
 
