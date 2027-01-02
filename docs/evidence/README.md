@@ -4,7 +4,7 @@
 
 The lakehouse ran on Databricks Free Edition, on serverless compute, in the `dev` target, with [CLI 1.34.0](bundle.txt) and Spark 4.2.0. With the 47 files in place, Bronze had 169,547,590 rows and Gold had 166,147,888 trips.
 
-**Every row matched the source.** In the last run, the [comparison with the files](15-declared-gap.txt) passed its 24 criteria. Eleven of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
+**Every row matched the source.** In the last run, the [comparison with the files](16-gap-of-one-file.txt) passed its 24 criteria. Eleven of them are totals that DuckDB had computed on another computer, such as US$ 4,704,565,371.97 in charges.
 
 ![A new month on Databricks. July 2026 arrives. One of four Auto Loader streams wrote 3,530,109 rows to Bronze. Silver read only those rows, in 10 seconds. Gold changed only what it had to. The job also verified the files before and compared every trip with them afterwards.](new-month.svg)
 
@@ -29,6 +29,7 @@ The picture was drawn from the job run and the pipeline event log. It is not a s
 | [13. April 2023 corrected again, and published](13-correction-published.txt) | `336e323` | none | changed rows, 23 s | changed rows, 27 s | 218 s |
 | [14. April 2023 restored again](14-restored.txt) | `336e323` | none | changed rows, 23 s | changed rows, 131 s | 232 s |
 | [15. The same files, with the declared gap](15-declared-gap.txt) | `5e4acf0` | none | skipped | changed rows, 15 s | 100 s |
+| [16. The same files, with the gap tied to its file](16-gap-of-one-file.txt) | `dde22ae` | none | skipped | skipped | 56 s |
 
 With a new month, the whole job takes about seven minutes. Half of that is the comparison with the source files, which reads all of them in every run.
 
@@ -97,6 +98,7 @@ The owner of the project approved the 47 green files on January 1, 2027, after a
 | [The same files, with the gap declared](green-declared-gap.txt) | none | skipped | published, with `days_with_gap` | 58 s | 381 s |
 | [The comparison alone, with the gap not declared](green-undeclared-gap.txt) | not run | not run | refused. Version 2 stayed | not run | 263 s |
 | [The comparison alone, with the gap declared again](green-undeclared-gap.txt) | not run | not run | published, version 3 | not run | 270 s |
+| [The same files, with the gap tied to its file](green-gap-of-one-file.txt) | none | skipped | published, the same rows | 52 s | 374 s |
 
 - **Spark and DuckDB counted the same records** in each of the 94 files, with the same fingerprint of their rows. The 46 months of each service also have the numbers of the [green page](../../analysis/green.md#month-by-month) and the [yellow results](../../analysis/answers.md#month-by-month), computed on another computer.
 - **A column without a type was no problem.** `ehail_fee` has the null type in the two oldest files. Auto Loader read it as empty, as it is in every other file.
@@ -117,6 +119,10 @@ TLC's files have [almost no yellow trip outside Flex Fare](../../analysis/missin
 | September 24 | 1% | 0% | 89% |
 
 `service_months` had version 2 before and after that run. With the gap declared again, the same task passed and wrote version 3.
+
+**A gap belongs to one version of its file.** TLC can still send the trips, and then the same declaration would call a whole month short. Since run 16 both publications refuse a gap that was measured in another version of the file. TLC has sent no such file, so the runs on the real files only show that the check passes. Two tests bring the trips back, one for [the comparison](../../tests/test_service_months.py) and one for [the public views](../../tests/test_publication.py). Both ran on Databricks. The publication stops, and readers keep the last one until somebody changes the list.
+
+**The green job now names May 2026.** Its [log](green-gap-of-one-file.txt) has the green files 1.95% under TLC's monthly report, and 0.01% under it in the three months before. Nothing stops, because it is [a suspicion](../../analysis/missing_days.md#what-stays-open).
 
 **What a reader sees.** The rows are as the files have them, and the count of lost days is next to them. `publish_gold` copied no trip, and the publication of January 1 now shows the new column.
 
@@ -148,12 +154,13 @@ The other 92 rows of the view have 0. In `service_months`, yellow taxis have 2,8
 | [All the tests, with the code of the last runs](tests-publication.txt) | `336e324` | 324 passed |
 | [All the tests, with unfinished pages](tests-find-unfinished-pages.txt) | `5e4acf0`, with two pages half written | 502 passed and 3 failed |
 | [All the tests, on the commit of run 15](tests-completeness.txt) | `5e4acf0` | 505 passed |
+| [All the tests, on the commit of run 16](tests-gap-of-one-file.txt) | `dde22ae` | 514 passed |
 
 They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs the downloaded files or open-source Spark, and until `294d937` also DuckDB. It passes on Linux.
 
 Two other runs failed before the one of `294d937`, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
 
-The tests of January 2 ran twice. The first time, the deployment had unfinished changes in `README.md` and `docs/decisions.md`: two links to a section that was not written yet, and two numbers that no page had. The three checks of the pages that failed found them. The code was the code of run 15. For the second time, only the committed files were deployed.
+The tests of run 15 ran twice. The first time, the deployment had unfinished changes in `README.md` and `docs/decisions.md`: two links to a section that was not written yet, and two numbers that no page had. The three checks of the pages that failed found them. The code was the code of run 15. For the second time, only the committed files were deployed.
 
 ## Check the code yourself
 
@@ -171,7 +178,8 @@ Every task prints a code identity, computed from the files that Databricks recei
 | [`2814193`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/2814193) | `8da6c5b3bb5cd773abeeda565c83de22dcb1e7e16b5e6c7878881f9dd42098db` | 9 |
 | [`294d937`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/294d937) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and its tests |
 | [`336e323`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/336e323) | `ec12a664abf612a834843f12df348a68f58bca91b92b92e03a61ca21ceeeb38b` | 12 to 14, the green runs after the first one, and the tests |
-| [`5e4acf0`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/5e4acf0) | `9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50` | 15, the green runs of January 2 and their tests |
+| [`5e4acf0`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/5e4acf0) | `9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50` | 15, the green runs around it and their tests |
+| [`dde22ae`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/dde22ae) | `fafb981080206b5f6e53ec825292b12ff27da84358d7a2e9ffd0ebf1a2a4e5bf` | 16, the green run after it and the tests |
 
 Three versions in between were not committed. The tests that found the empty commit ran `b08a6e47`, without the fix. Run 11 had `33e07c6e`, with another text in the log of approvals. For both, the green files were still pending. The first load of green taxis had `c0c8a905`, which let DuckDB draw a progress bar in the log. The refused comparison of January 2 had `bf964e10`, with an empty list of gaps.
 
