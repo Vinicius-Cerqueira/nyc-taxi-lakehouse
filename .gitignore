@@ -3,6 +3,9 @@
 *.csv
 # The small published tables of the Uber and Lyft study, without records
 !docs/uber-lyft/*/*.csv
+# TLC's own trips per day, and the days that its files miss
+!config/tlc_indicators.csv
+!docs/missing-days/*.csv
 *.json.gz
 *.zip
 data/

@@ -1,5 +1,7 @@
 {
   "manifest": "config/manifest.json",
+  "known_gaps": "config/known_gaps.json",
+  "indicators": "config/tlc_indicators.csv",
   "window": {"start": "2023-01-01", "end": "2026-11-01", "first_delivery": "2022-12-01"},
   "file_prefix": "yellow_tripdata_",
   "min_passenger_coverage": 0.9,

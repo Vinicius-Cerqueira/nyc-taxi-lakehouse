@@ -1,0 +1,6 @@
+{
+  "description": "Days on which TLC's files miss records. Nothing is filled in: the tables keep what the files have, and the public tables count these days. Each estimate is the lowest, the middle and the highest one. A change here needs a review, like the manifest.",
+  "gaps": [
+    {"service": "yellow", "fare_type": "other", "vendor_ids": [1, 2], "first": "2023-09-21 13:07", "last": "2023-09-24 23:59", "missing_records": [291352, 391694, 424966], "missing_rides": [287941, 387750, 420916], "missing_with_passengers": [286880, 386129, 419097], "evidence": "analysis/missing_days.md", "observed_on": "2027-01-02"}
+  ]
+}
