@@ -1,0 +1,403 @@
+---
+import days from '../data/days.json';
+import { dayAfter, longDay, shortDay } from '../lib/dates';
+import { page } from '../lib/paths';
+import N from './N.astro';
+
+const TOP = 1.25; // Both panels end a quarter above a usual day
+const COUNT = days.windows.a.yellow.length;
+const y = (level: number) => +(100 * (1 - level / TOP)).toFixed(2);
+const percent = (level: number) => `${Math.round(level * 100)}%`;
+
+const panels = Object.entries(days.windows).map(([name, { first, yellow, green, lost }]) => {
+  const dates = yellow.map((_, n) => dayAfter(first, n));
+  const lowest = yellow.indexOf(Math.min(...yellow));
+  // The first lost day still has its morning, so the outline starts on top of that bar.
+  const [from, next, , last] = lost;
+  const outline =
+    from !== undefined && next !== undefined && last !== undefined
+      ? `M${from + 0.06} ${y(yellow[from]!)}V${y(1)}H${last + 0.94}V100H${next + 0.06}V${y(yellow[from]!)}z`
+      : null;
+  const middle = next !== undefined && last !== undefined ? (next + last) / 2 : lowest;
+  const label = outline ? `${shortDay(dates[next!]!)}–${dates[last!]!.getUTCDate()}` : shortDay(dates[lowest]!);
+  return {
+    letter: name.toUpperCase(),
+    bars: yellow.map((level, n) => `M${n + 0.15} 100V${y(level)}h.7V100z`).join(''),
+    line: `M${green.map((level, n) => `${n + 0.5} ${y(level)}`).join('L')}`,
+    outline,
+    labels: [
+      { at: 0, text: shortDay(dates[0]!) },
+      { at: middle, text: label },
+      { at: COUNT - 1, text: shortDay(dates[COUNT - 1]!) },
+    ],
+    rows: dates.map((day, n) => [longDay(day), percent(yellow[n]!), percent(green[n]!)]),
+    // What the picture shows before the answer, in words
+    heard: `${COUNT} days. ${yellow.map(percent).join(', ')}.`,
+  };
+});
+---
+
+<which-is-missing>
+  <div class="panels">
+    {
+      panels.map(({ letter, bars, line, outline, labels, heard }) => (
+        <figure class="panel asphalt" data-panel={letter}>
+          <figcaption class="hidden" id={`panel-${letter}`}>
+            {heard}
+          </figcaption>
+          <div class="head">
+            <button type="button" aria-describedby={`panel-${letter}`}>
+              {letter}
+            </button>
+            <p class="key after">
+              <span class="yellow">Yellow taxis</span>
+              <span class="green">Green taxis</span>
+            </p>
+          </div>
+          <div class="plot" aria-hidden="true">
+            <span style={`top:${y(1)}%`}>100%</span>
+            <span style={`top:${y(0.5)}%`}>50%</span>
+            <svg viewBox={`0 0 ${COUNT} 100`} preserveAspectRatio="none">
+              <path class="grid" d={`M0 ${y(1)}H${COUNT}M0 ${y(0.5)}H${COUNT}M0 100H${COUNT}`} />
+              <path class="bars" d={bars} />
+              <g class="line after">
+                <path class="casing" d={line} />
+                <path d={line} />
+              </g>
+              {outline && <path class="lost after" d={outline} />}
+            </svg>
+          </div>
+          <p class="dates after" aria-hidden="true">
+            {labels.map(({ at, text }) => (
+              <span style={`left:${(100 * (at + 0.5)) / COUNT}%`}>{text}</span>
+            ))}
+          </p>
+        </figure>
+      ))
+    }
+  </div>
+  <p class="verdict" role="status"></p>
+  <details>
+    <summary>The answer</summary>
+    <div class="text">
+      <p>
+        Green taxis, with the same two technology providers, kept driving in A. From September 22 to 24, 2023, they made
+        <N id="green_low" as="whole" /> to <N id="green_high" as="whole" /> of their usual trips, and the files have almost
+        none from yellow taxis outside Flex Fare. In B, during the blizzard of February 23, 2026, both fell, to
+        <N id="storm_green" as="whole" /> and <N id="storm_yellow" />.
+      </p>
+      <p><a href={page('cases/missing-days/')}>How it was found, and what was done about it</a></p>
+      <details class="values">
+        <summary>The values of both panels</summary>
+        <div class="tables">
+          {
+            panels.map(({ letter, rows }) => (
+              <table data-series>
+                <caption>{letter}, as a share of a usual day</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Day</th>
+                    <th scope="col">Yellow</th>
+                    <th scope="col">Green</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([day, yellow, green]) => (
+                    <tr>
+                      <th scope="row">{day}</th>
+                      <td>{yellow}</td>
+                      <td>{green}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))
+          }
+        </div>
+      </details>
+    </div>
+  </details>
+</which-is-missing>
+
+<script>
+  /** Ask first, and show the dates, the green taxis and the lost days only after an answer. */
+  class WhichIsMissing extends HTMLElement {
+    connectedCallback() {
+      const answer = this.querySelector('details')!;
+      const verdict = this.querySelector('.verdict')!;
+      answer.hidden = true;
+
+      for (const panel of this.querySelectorAll<HTMLElement>('.panel')) {
+        // The whole panel can be pressed. Its button is what the keyboard and a screen reader find.
+        panel.addEventListener('click', () => {
+          if (answer.open) return;
+          const right = panel.dataset.panel === 'A';
+          verdict.textContent = right ? 'Yes. A is missing data.' : 'No. B is the blizzard. A is missing data.';
+          answer.hidden = false;
+          answer.open = true;
+          this.toggleAttribute('answered', true);
+          for (const button of this.querySelectorAll('.panel button')) button.setAttribute('aria-disabled', 'true');
+        });
+      }
+      this.toggleAttribute('ready', true);
+    }
+  }
+
+  customElements.define('which-is-missing', WhichIsMissing);
+</script>
+
+<style>
+  which-is-missing {
+    display: block;
+  }
+
+  .panels {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .panel {
+    --pad: clamp(0.75rem, 1.6vw, 1.25rem);
+    padding: var(--pad) var(--pad) 0.5rem;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 3.5rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .head button {
+    width: 3.5rem;
+    height: 3.5rem;
+    padding: 0.3rem 0 0;
+    border: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 900 2.5rem/1 var(--sans);
+  }
+
+  .key {
+    display: grid;
+    gap: 0.35rem;
+    color: var(--chalk);
+    font: 400 0.875rem/1.2 var(--mono);
+
+    & span {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    & span::before {
+      width: 1.1rem;
+      height: 0.8rem;
+      background: var(--yellow);
+      content: "";
+    }
+
+    & .green::before {
+      height: 4px;
+      background: var(--green);
+    }
+  }
+
+  .plot {
+    position: relative;
+    height: clamp(9rem, 22vw, 19rem);
+    margin-left: 2.75rem;
+
+    & span {
+      position: absolute;
+      left: -2.75rem;
+      color: var(--chalk-quiet);
+      font: 400 0.875rem/1 var(--mono);
+      transform: translateY(-45%);
+    }
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  path {
+    vector-effect: non-scaling-stroke;
+  }
+
+  .grid {
+    stroke: var(--chalk-quiet);
+    stroke-width: 1px;
+    opacity: 0.4;
+  }
+
+  .bars {
+    fill: var(--yellow);
+  }
+
+  .line path {
+    fill: none;
+    stroke: var(--green);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .line .casing {
+    stroke: var(--asphalt);
+    stroke-width: 9px;
+  }
+
+  .lost {
+    fill: none;
+    stroke: var(--missing);
+    stroke-width: 3px;
+  }
+
+  .dates {
+    position: relative;
+    height: 2rem;
+    margin-left: 2.75rem;
+    max-width: none;
+    color: var(--chalk-quiet);
+    font: 400 0.875rem/1 var(--mono);
+
+    & span {
+      position: absolute;
+      top: 0.65rem;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+
+    & span:first-child {
+      transform: translateX(-0.5rem);
+    }
+
+    & span:last-child {
+      transform: translateX(calc(-100% + 0.5rem));
+    }
+  }
+
+  /* Opening the answer shows the rest of the picture, with or without JavaScript. The line draws itself, then the outline. */
+  .after {
+    visibility: hidden;
+  }
+
+  which-is-missing:has(> details[open]) .after {
+    visibility: visible;
+  }
+
+  .line,
+  .lost {
+    clip-path: inset(-10% 100% -10% -2%);
+  }
+
+  which-is-missing:has(> details[open]) :is(.line, .lost) {
+    clip-path: inset(-10% -2% -10% -2%);
+    transition: clip-path 200ms linear;
+  }
+
+  which-is-missing:has(> details[open]) .lost {
+    transition-delay: 200ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    which-is-missing:has(> details[open]) :is(.line, .lost) {
+      transition: none;
+    }
+  }
+
+  [ready]:not([answered]) .panel {
+    cursor: pointer;
+
+    &:hover {
+      outline: 4px solid var(--ink);
+      outline-offset: 4px;
+    }
+  }
+
+  which-is-missing > details {
+    margin-top: 2rem;
+  }
+
+  .verdict {
+    max-width: none;
+    font-size: clamp(2rem, 4.4vw, 3.5rem);
+    font-weight: 900;
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  .verdict:not(:empty) {
+    margin-top: 2rem;
+  }
+
+  [answered] > details {
+    margin-top: 1.25rem;
+
+    & > summary {
+      display: none;
+    }
+  }
+
+  .text {
+    & > p + p {
+      margin-top: 1rem;
+    }
+  }
+
+  .tables {
+    display: grid;
+    gap: 2rem;
+  }
+
+  /* On a phone both panels are taller than the screen. The verdict waits at its lower edge until its own place comes up. */
+  @media (max-width: 47.99rem) {
+    .verdict:not(:empty) {
+      position: sticky;
+      bottom: 0;
+      margin-inline: calc(-1 * var(--side));
+      margin-top: 1rem;
+      padding: 1rem var(--side) 0.5rem;
+      background: var(--paper);
+    }
+
+    [answered] > details {
+      margin-top: 0.75rem;
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .panels,
+    .tables {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  @media (min-width: 64rem) {
+    [answered] {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 1rem;
+      align-items: start;
+
+      & .panels {
+        grid-column: 1 / -1;
+      }
+
+      & > details {
+        margin-top: 2.35rem;
+      }
+    }
+
+    /* On one line, with air before the text beside it */
+    .verdict {
+      font-size: clamp(2rem, 4vw, 3.1rem);
+    }
+  }
+</style>
