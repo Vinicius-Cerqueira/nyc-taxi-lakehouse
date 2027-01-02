@@ -29,7 +29,7 @@ All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came 
 
 ## Uber or Lyft: who picks you up sooner?
 
-**Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. The same mix of zones and hours on both sides leaves the city's order as it is.
+**Uber, by 24 seconds, for the typical trip. For the slowest ones, it depends on where you are.** In October 2026, one Uber trip in ten took longer than 10:38 from request to pickup, and one Lyft trip in ten longer than 9:29. In central Manhattan Uber was sooner in both cases. September gives the same order, with a smaller lead for Uber and a larger one for Lyft. [What it had to show](docs/hvfhv-pilot.md#rules-fixed-before-september-was-read) was written down before its file was read.
 
 [![Time from request to pickup on completed trips, October 2026. New York City: half the trips took up to 4:30 with Uber and 4:54 with Lyft, and nine in ten up to 10:38 and 9:29. Central Manhattan: 4:01 and 4:52, then 9:00 and 9:49. Everywhere else: 4:45 and 4:54, then 11:21 and 9:22.](docs/uber-lyft.svg)](analysis/uber_lyft.md)
 
@@ -89,7 +89,7 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 
 - **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
 - **Green taxis stop at Silver.** Their [comparison with yellow taxis](docs/evidence/README.md#green-taxis-and-the-comparison-of-both-services) is a candidate in `dev`.
-- **Uber and Lyft are a study of one month.** No table of the lakehouse has them, and the file has no request that got no car.
+- **Uber and Lyft are a study of two months.** No table of the lakehouse has them, and the files have no request that got no car.
 - **Gold changes before the last comparison with the source.** [Public views behind an approval](docs/decisions.md#gold-is-public-before-the-last-comparison) close this gap in `dev`.
 - **No cost was measured.** The times are single runs on shared compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 

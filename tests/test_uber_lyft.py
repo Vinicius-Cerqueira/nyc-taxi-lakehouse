@@ -2,8 +2,10 @@
 
 Nothing here needs the network. The last test reads the real file, if it is in data/."""
 
+import copy
 import csv
 import re
+import shutil
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -20,6 +22,7 @@ UBER, LYFT = "HV0003", "HV0005"
 LOOKUP = """"LocationID","Borough","Zone","service_zone"
 39,"Brooklyn","Canarsie","Boro Zone"
 74,"Manhattan","East Harlem North","Boro Zone"
+132,"Queens","JFK Airport","Airports"
 138,"Queens","LaGuardia Airport","Airports"
 236,"Manhattan","Upper East Side North","Yellow Zone"
 237,"Manhattan","Upper East Side South","Yellow Zone"
@@ -47,16 +50,19 @@ def load(db, tmp_path):
     return read
 
 
-def every_day(seconds: int = 310, zone: int = 237) -> list[dict]:
+def days_of(month: str) -> list[date]:
+    first, after = uber_lyft.first_and_next(month)
+    return [first + timedelta(days=n) for n in range((after - first).days)]
+
+
+def every_day(seconds: int = 310, zone: int = 237, month: str = "2026-10") -> list[dict]:
     """One trip of each company on every day, so that the month is complete."""
-    days = [date(2026, 10, 1) + timedelta(days=n) for n in range(31)]
-    return [ride(f"{day} 12:00:00", seconds, company, zone) for day in days for company in (UBER, LYFT)]
+    return [ride(f"{day} 12:00:00", seconds, company, zone) for day in days_of(month) for company in (UBER, LYFT)]
 
 
-def busy(company: str, zone: int, seconds: list[int], hour: int = 21, weekdays: bool = True) -> list[dict]:
+def busy(company: str, zone: int, seconds: list[int], hour: int = 21, weekdays: bool = True, month: str = "2026-10") -> list[dict]:
     """Repeat these intervals on every day of one type, 200 trips or more in each of the four weeks."""
-    days = [date(2026, 10, 1) + timedelta(days=n) for n in range(31)]
-    days = [day for day in days if (day.isoweekday() < 6) == weekdays]
+    days = [day for day in days_of(month) if (day.isoweekday() < 6) == weekdays]
     times = -(-200 // (len(seconds) * (5 if weekdays else 2)))
     return [
         ride(f"{day} {hour:02d}:{n % 60:02d}:{i % 60:02d}", wait, company, zone)
@@ -256,6 +262,15 @@ def test_first_places_are_slow_for_both_services_in_every_week(load):
     assert len(tables["recurrent_weeks"]) == 3 * 2 * 4
 
 
+def test_second_month_keeps_the_weeks_of_the_places_that_the_first_one_named(load):
+    """A place that is not slow again has to be seen too. It does not enter the count of slow ones."""
+    rows = busy(UBER, 138, [700] * 40) + busy(LYFT, 138, [700] * 40) + busy(UBER, 39, [60] * 40, 8) + busy(LYFT, 39, [60] * 40, 8)
+    canarsie = {"zone_id": 39, "day_type": "weekday", "hours": "06-10"}
+    tables = uber_lyft.study(load([*every_day(), *rows]), "2026-10", [canarsie])
+    assert {row["zone_id"] for row in tables["recurrent_weeks"]} == {39, 138} and len(tables["recurrent_weeks"]) == 2 * 2 * 4
+    assert uber_lyft.recurrent_cells(tables) == {(138, "weekday", "20-24")}
+
+
 def test_levels_add_up_or_the_study_stops(load):
     tables = uber_lyft.study(load([*every_day(), ride("2026-10-05 08:00:00", -5, zone=265)]), "2026-10")
     uber_lyft.check(tables)
@@ -267,13 +282,20 @@ def test_levels_add_up_or_the_study_stops(load):
 # The command
 
 
+def small_month(folder: Path, month: str) -> tuple[Path, Path]:
+    """Write a complete small month, as somebody would pass it to the command."""
+    rows = every_day(month=month) + busy(UBER, 138, [60] * 20 + [700] * 20, month=month)
+    for company in (UBER, LYFT):
+        rows += busy(company, 132, [60] * 20 + [700] * 20, 21, False, month) + busy(company, 39, [60] * 40, 8, True, month)
+    zones = folder / "taxi_zone_lookup.csv"
+    zones.write_text(LOOKUP, encoding="utf-8")
+    trips = folder / f"fhvhv_tripdata_{month}.parquet"
+    return write_rides(trips, rows + busy(LYFT, 138, [60] * 25 + [800] * 15, month=month)), zones
+
+
 @pytest.fixture
 def local_month(tmp_path):
-    """A complete small month on disk, as somebody would pass it to the command."""
-    rows = [*every_day(), *busy(UBER, 138, [60] * 20 + [700] * 20), *busy(LYFT, 138, [60] * 25 + [800] * 15)]
-    zones = tmp_path / "taxi_zone_lookup.csv"
-    zones.write_text(LOOKUP, encoding="utf-8")
-    return write_rides(tmp_path / "fhvhv_tripdata_2026-10.parquet", rows), zones
+    return small_month(tmp_path, "2026-10")
 
 
 def test_running_again_writes_the_same_bytes(local_month, tmp_path, capsys):
@@ -284,7 +306,7 @@ def test_running_again_writes_the_same_bytes(local_month, tmp_path, capsys):
         outputs.append({path.name: path.read_bytes() for path in sorted((tmp_path / "out").iterdir())})
     assert outputs[0] == outputs[1]
     assert {f"{name}.csv" for name in uber_lyft.COLUMNS} | {"uber-lyft.svg", "uber-lyft-places.svg"} == set(outputs[0])
-    assert "not the version that the page describes" in capsys.readouterr().out
+    assert "is not a version that the study read" in capsys.readouterr().out
 
 
 def test_another_file_never_replaces_the_published_tables(local_month):
@@ -293,8 +315,44 @@ def test_another_file_never_replaces_the_published_tables(local_month):
         uber_lyft.main(["--trips", str(trips), "--zones", str(zones)])
 
 
+@pytest.mark.parametrize("month", uber_lyft.MONTHS)
+def test_each_month_of_the_study_has_its_own_file(month, tmp_path, monkeypatch):
+    """Both files have about 500 MB, so a month never asks for the other one."""
+    asked = []
+    monkeypatch.setattr("analysis.uber_lyft.local_file", lambda entry, *_, **__: asked.append(entry.file_name) or tmp_path)
+    uber_lyft.observed_files(tmp_path, month)
+    assert asked == [f"fhvhv_tripdata_{month}.parquet", "taxi_zone_lookup.csv"]
+
+
+@pytest.mark.parametrize("others", [["--month", "2026-08"], ["--month", "2026-09", "--trips", "fhvhv_tripdata_2026-09.parquet"]])
+def test_month_outside_the_study_needs_a_file_and_a_folder(others):
+    with pytest.raises(SystemExit) as stopped:
+        uber_lyft.main(others)
+    assert stopped.value.code == 2
+
+
+def test_second_month_writes_its_own_tables_and_then_shows_both(tmp_path, monkeypatch):
+    """The tables of the first month stay, and so does the picture that has only that month."""
+    files = small_month(tmp_path, "2026-09")
+    monkeypatch.setattr("analysis.uber_lyft.observed_files", lambda *_: files)
+    for name in ("TABLES", "PICTURES"):
+        monkeypatch.setattr(uber_lyft, name, Path(shutil.copytree(getattr(uber_lyft, name), tmp_path / name)))
+    again = (uber_lyft.TABLES / "2026-09", uber_lyft.PICTURES / "uber-lyft-places.svg")
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file() and not {path, path.parent} & {*again}}
+    monkeypatch.setattr("analysis.uber_lyft.repeat_tables", lambda first, second: [[second["areas"][0]["month"]]])
+    monkeypatch.setattr("analysis.uber_lyft.repeat_sentences", lambda first, second: [f"After {first['areas'][0]['month']}"])
+    with pytest.raises(SystemExit, match="(?s)not on the pages:.*After 2026-10"):
+        uber_lyft.main(["--month", "2026-09"])
+    assert {path: path.read_bytes() for path in before} == before
+    assert "Canarsie, weekdays, 06–10 h, September, Uber: 0%, 0%, 0%, 0%." in again[1].read_text(encoding="utf-8")
+    weeks = uber_lyft.read_tables(again[0])["recurrent_weeks"]
+    assert [(row["first_day"], row["last_day"]) for row in weeks[:4]] == [
+        ("2026-09-01", "2026-09-07"), ("2026-09-08", "2026-09-14"), ("2026-09-15", "2026-09-21"), ("2026-09-22", "2026-09-28"),
+    ]  # fmt: skip
+
+
 def test_another_month_does_not_download_the_published_one(local_month, tmp_path, monkeypatch):
-    """Only the table of zones is missing, and the other observed file has 547 MB."""
+    """Only the table of zones is missing, and an observed file has about 500 MB."""
     trips, zones = local_month
     asked = []
     monkeypatch.setattr("analysis.uber_lyft.local_file", lambda entry, *_, **__: asked.append(entry.file_name) or zones)
@@ -310,30 +368,44 @@ def test_cached_files_are_enough_without_a_network(tmp_path, monkeypatch):
     for entry in load_manifest(uber_lyft.MANIFEST):
         (tmp_path / entry.file_name).write_bytes(b"other bytes")
     with pytest.raises(ValueError, match="differs from the manifest"):
-        uber_lyft.observed_files(tmp_path)
+        uber_lyft.observed_files(tmp_path, uber_lyft.MONTHS[0])
 
 
 # What is published
 
 
 @pytest.fixture(scope="module")
-def published():
-    return uber_lyft.read_tables(uber_lyft.TABLES)
+def months():
+    return {month: uber_lyft.read_tables(uber_lyft.TABLES / month) for month in uber_lyft.MONTHS}
 
 
-def test_published_tables_add_up_and_have_one_row_per_key(published):
-    uber_lyft.check(published)
-    for name, rows in published.items():
+@pytest.fixture(scope="module")
+def published(months):
+    """The month that the study and both pictures show."""
+    return months[uber_lyft.MONTHS[0]]
+
+
+@pytest.mark.parametrize("month", uber_lyft.MONTHS)
+def test_published_tables_add_up_and_have_one_row_per_key(months, month):
+    uber_lyft.check(months[month])
+    for name, rows in months[month].items():
         keys = [tuple(row[key] for key in uber_lyft.KEYS[name]) for row in rows]
-        assert len(keys) == len(set(keys)), name
-        with (uber_lyft.TABLES / f"{name}.csv").open(encoding="utf-8", newline="") as lines:
+        assert len(keys) == len(set(keys)) and {row["month"] for row in rows} == {month}, name
+        with (uber_lyft.TABLES / month / f"{name}.csv").open(encoding="utf-8", newline="") as lines:
             assert next(csv.reader(lines)) == list(uber_lyft.COLUMNS[name])
-        described = (uber_lyft.TABLES / "README.md").read_text(encoding="utf-8")
-        assert re.search(rf"^\| \[{name}\.csv\]\({name}\.csv\) \| .* \| {len(rows):,} \|$", described, re.MULTILINE), name
 
 
-def test_tables_of_the_pages_come_from_the_published_tables(published):
-    assert uber_lyft.not_on_the_pages(uber_lyft.page_tables(published), uber_lyft.page_sentences(published)) == []
+def test_page_of_the_tables_counts_the_rows_of_both_months(months):
+    described = (uber_lyft.TABLES / "README.md").read_text(encoding="utf-8")
+    for name in uber_lyft.COLUMNS:
+        links = " | ".join(f"[{len(tables[name]):,}]({month}/{name}.csv)" for month, tables in months.items())
+        assert re.search(rf"^\| `{name}` \| .* \| {re.escape(links)} \|$", described, re.MULTILINE), links
+
+
+def test_tables_of_the_pages_come_from_the_published_tables(months, published):
+    tables = [*uber_lyft.page_tables(published), *uber_lyft.repeat_tables(*months.values())]
+    sentences = [*uber_lyft.page_sentences(published), *uber_lyft.repeat_sentences(*months.values())]
+    assert uber_lyft.not_on_the_pages(tables, sentences) == []
 
 
 def spoken_text(page: Path) -> tuple[str, str]:
@@ -343,36 +415,40 @@ def spoken_text(page: Path) -> tuple[str, str]:
     return "\n".join(line for line in lines if line.startswith("|")), "\n".join(text)
 
 
-def test_every_number_in_the_text_has_a_source(published):
+@pytest.fixture(scope="module")
+def pictures(months):
+    return uber_lyft_charts.draw(list(months.values()))
+
+
+def test_every_number_in_the_text_has_a_source(months, published, pictures):
     """The text is written by hand. A number that the results no longer give could stay there after the data changed."""
     numbers = re.compile(r"(?<![:\d])\d+:\d\d(?![:\d])|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?%")
-    pictures = uber_lyft_charts.draw(published).values()
     tables = "\n".join(spoken_text(page)[0] for page in uber_lyft.PAGES)
-    known = set(numbers.findall("\n".join([tables, *uber_lyft.page_sentences(published), *pictures])))
+    sentences = [*uber_lyft.page_sentences(published), *uber_lyft.repeat_sentences(*months.values())]
+    known = set(numbers.findall("\n".join([tables, *sentences, *pictures.values()])))
     known.add(f"{uber_lyft.ZONE_MINIMUM:,}")
     # The groups that validation.compare_uber_lyft compared, and the taxi trips of the older test of the overlap
-    others = {"uber_lyft.md": set(), "hvfhv-pilot.md": {"31,447", "269,428"}}
+    others = {"uber_lyft.md": set(), "hvfhv-pilot.md": {"31,447", "28,883", "269,428"}}
     for page in uber_lyft.PAGES:
         assert set(numbers.findall(spoken_text(page)[1])) - known == others[page.name], page.name
 
 
-def test_what_is_said_instead_of_a_picture_has_its_numbers(published):
+def test_what_is_said_instead_of_a_picture_has_its_numbers(pictures):
     """A reader who does not see the picture gets the same numbers, in the study and in the README."""
-    pictures = uber_lyft_charts.draw(published)
     for page in (uber_lyft.PAGES[0], ROOT / "README.md"):
         for words, name in re.findall(r"!\[([^\]]+)\]\((?:\.\./)?docs/(uber-lyft[^)]*\.svg)\)", page.read_text(encoding="utf-8")):
             said, drawn = (set(re.findall(r"\d+(?:[:,]\d+)*%?", source)) for source in (words, pictures[name]))
             assert said and said <= drawn, (page.name, name)
 
 
-def test_pictures_are_drawn_from_the_published_tables(published):
+def test_pictures_are_drawn_from_the_published_tables(pictures):
     """The same rows give the same bytes, so a picture cannot show another number than the tables."""
-    for name, picture in uber_lyft_charts.draw(published).items():
+    for name, picture in pictures.items():
         assert (ROOT / "docs" / name).read_text(encoding="utf-8") == picture, name
 
 
-def test_picture_of_the_percentiles_says_which_service_was_sooner(published):
-    picture = uber_lyft_charts.draw(published)["uber-lyft.svg"]
+def test_picture_of_the_percentiles_says_which_service_was_sooner(published, pictures):
+    picture = pictures["uber-lyft.svg"]
     for area in ("New York City", "Central Manhattan", "Everywhere else"):
         for column in ("p50_seconds", "p90_seconds"):
             times = {s: only(published["areas"], service=s, area=area, rule=uber_lyft.MAIN)[column] for s in ("Uber", "Lyft")}
@@ -384,28 +460,142 @@ def test_picture_of_the_percentiles_says_which_service_was_sooner(published):
                 assert f">{uber_lyft.clock(seconds)}<" in picture
 
 
-def test_picture_of_the_places_has_the_share_of_every_week(published):
-    """Two services in four weeks for each place, with one scale for all of them."""
-    picture, scales = uber_lyft_charts.draw(published)["uber-lyft-places.svg"], set()
+def test_picture_of_the_places_has_the_share_of_every_week(months, published, pictures):
+    """Two services in four weeks of both months for each place, with one scale for all of them."""
+    picture, scales = pictures["uber-lyft-places.svg"], set()
     first = [row for row in published["first_places"] if row["rule"] == uber_lyft.MAIN]
-    marks = re.findall(r'(?:cy="([\d.]+)"|d="M\d+ [\d.]+ L\d+ ([\d.]+) L[^"]*")[^>]* data-mark="(\S+)" data-share="([\d.]+)"', picture)
-    shown = {key: (float(circle or diamond), float(share)) for circle, diamond, key, share in marks}
-    assert len(shown) == len(first) * 2 * 4
+    marks = re.findall(r'data-mark="(\S+)" data-share="([\d.]+)" data-above="([\d.]+)"', picture)
+    shown = {key: (float(share), float(above)) for key, share, above in marks}
+    assert len(shown) == len(marks) == len(first) * 2 * 2 * 4
     for place in first:
-        for row in published["recurrent_weeks"]:
-            if (row["zone_id"], row["day_type"], row["hours"]) == (place["zone_id"], place["day_type"], place["hours"]):
-                y, share = shown[f"{row['zone_id']}/{row['day_type']}/{row['hours']}/{row['service']}/{row['week']}"]
-                assert share == pytest.approx(row["over_10_min"] / row["usable"], abs=1e-4)
-                scales.add(round((uber_lyft_charts.BOTTOM - y) / share))
-        assert f">{round(place['per_day']):,} a day<" in picture
-    assert max(scales) - min(scales) <= 1  # Pixels are rounded to a tenth.
+        cell = {key: place[key] for key in ("zone_id", "day_type", "hours")}
+        slow = {}
+        for month, tables in months.items():
+            for row in tables["recurrent_weeks"]:
+                if all(row[key] == value for key, value in cell.items()):
+                    key = f"{month}/{'/'.join(map(str, cell.values()))}/{row['service']}/{row['week']}"
+                    share, above = shown[key]
+                    assert share == pytest.approx(row["over_10_min"] / row["usable"], abs=1e-4)
+                    assert above == pytest.approx(share * uber_lyft_charts.PIXELS_PER_SHARE, abs=0.1)
+                    slow[month, row["week"]] = slow.get((month, row["week"]), True) and row["over_10_min"] * 5 >= row["usable"]
+            for service in ("Uber", "Lyft"):
+                row = only(tables["zone_hours"], service=service, **cell)
+                assert f">{service} {uber_lyft.percentage(row['over_10_min'], row['usable'], 0)}<" in picture
+        assert len(slow) == 8 and f">slow in {sum(slow.values())} of 8 weeks<" in picture
+        # Each mark is that far above the line at the bottom of its own panel.
+        panel = re.search(rf'<g data-panel="{"/".join(map(str, cell.values()))}" data-bottom="(\d+)">(.*?)</g>', picture, re.DOTALL)
+        for y, above in re.findall(r'(?:cy="|d="M[\d.]+ )([\d.]+)[^>]*data-above="([\d.]+)"', panel[2]):
+            scales.add(round(int(panel[1]) - float(y) - float(above)))
+    assert scales <= {0, 9}  # A diamond starts at its top, nine pixels above its middle.
 
 
-def test_command_recomputes_everything_from_the_cached_files(capsys):
-    """Every table, both pages and both pictures, from the 22.7 million records."""
-    if not all((ROOT / "data" / entry.file_name).exists() for entry in load_manifest(uber_lyft.MANIFEST)):
-        pytest.skip("Run python -m analysis.uber_lyft to cache the high-volume file")
-    uber_lyft.main([])
+def test_picture_of_one_month_has_its_four_weeks(published):
+    """This is what somebody gets for a month that the study does not have."""
+    picture = uber_lyft_charts.draw([published])["uber-lyft-places.svg"]
+    assert len(re.findall("data-mark=", picture)) == 3 * 2 * 4 and ">slow in 4 of 4 weeks<" in picture
+    # One text holds the name and the hours, so a wide name pushes the hours away and never covers them.
+    assert re.search(r">LaGuardia Airport<tspan [^>]*>weekdays, 20–24 h</tspan></text>", picture)
+    [x] = re.findall(r'<text x="([\d.]+)"[^>]*>1 in 5<', picture)
+    assert uber_lyft_charts.FIRST < float(x) < uber_lyft_charts.FIRST + 3 * uber_lyft_charts.WEEK  # Under the weeks, and not in the names
+
+
+# A second month
+
+
+@pytest.fixture
+def again(published):
+    """October once more, as a second month that gives every answer again. Each test changes one thing in it."""
+    return copy.deepcopy(published)
+
+
+def compared(first, second) -> dict[str, tuple[str, str, str]]:
+    """Read the comparison of two months by the question of each line."""
+    _, _, *lines = uber_lyft.repeat_table(first, second)
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+    return {question: (before, after, same) for question, before, after, same in rows}
+
+
+LAGUARDIA = {"zone_id": 138, "day_type": "weekday", "hours": "20-24"}
+
+
+def test_month_with_the_same_results_gives_every_answer_again(published, again):
+    found = compared(published, again)
+    assert len(found) == 13 and {same for *_, same in found.values()} == {"yes"}
+    assert found["New York City, half the trips"] == ("Uber, 24 s", "Uber, 24 s", "yes")
+    assert found["Everywhere else, half the trips"] == ("too close, 9 s", "too close, 9 s", "yes")
+    assert found["The same mix on both sides, nine in ten"][0] == "Lyft, 65 to 75 s"
+    assert found["LaGuardia Airport, weekdays 20:00–24:00"][0] == "65.9% and 48.1%, 4 of 4 weeks"
+    assert uber_lyft.repeat_line(published, again) == "13 of these 13 answers are the same in October 2026."
+
+
+@pytest.mark.parametrize("seconds, service", [(0, "neither"), (9, "neither"), (10, "Uber"), (-9, "neither"), (-10, "Lyft")])
+def test_gap_under_ten_seconds_names_no_service(seconds, service):
+    """Each company sends its own times. This limit was fixed before the second month was read."""
+    assert uber_lyft.sooner({"p50_seconds": 270.0}, {"p50_seconds": 270.0 + seconds}, "p50_seconds") == service
+
+
+@pytest.mark.parametrize(
+    "question, table, rows, value, shown",
+    [
+        ("New York City, half the trips", "areas", {"service": "Uber", "area": "New York City", "rule": uber_lyft.MAIN},
+         {"p50_seconds": 290.0}, "too close, 4 s"),
+        ("New York City, nine in ten", "areas", {"service": "Lyft", "area": "New York City", "rule": uber_lyft.MAIN},
+         {"p90_seconds": 700.0}, "Uber, 62 s"),
+        ("Everywhere else, half the trips", "areas", {"service": "Lyft", "area": "Everywhere else", "rule": uber_lyft.MAIN},
+         {"p50_seconds": 297.0}, "Uber, 12 s"),
+        ("The same mix on both sides, half the trips", "areas", {"service": "Uber", "rule": "Lyft's mix"},
+         {"p50_seconds": 400.0}, "depends on the mix"),
+        ("The same mix on both sides, half the trips", "areas", {"service": "Uber", "rule": "Lyft's mix"},
+         {"p50_seconds": 285.0}, "Uber, 9 to 25 s, too close in 1 of 4 mixes"),
+        ("Most common order in all four weeks, outside central Manhattan", "zone_hours", {"service": "Uber", "compared": "yes"},
+         {"weeks_sooner_p50": 0}, "Lyft at both: 110 of 1,281"),
+        ("LaGuardia Airport, weekdays 20:00–24:00", "zone_hours", {"service": "Lyft"} | LAGUARDIA,
+         {"weeks_long": 3}, "65.9% and 48.1%, 3 of 4 weeks"),
+        ("LaGuardia Airport, weekdays 20:00–24:00", "zone_hours", LAGUARDIA, {"weeks_long": None}, "too few trips"),
+        ("First place in the list", "first_places", {"rule": uber_lyft.MAIN, "rank": 1},
+         {"zone_id": 132, "zone": "JFK Airport", "day_type": "weekend"}, "JFK Airport, weekends 20:00–24:00"),
+    ],
+)  # fmt: skip
+def test_answer_that_changes_is_the_only_one_that_is_not_the_same(published, again, question, table, rows, value, shown):
+    changed = [row for row in again[table] if all(row[key] == wanted for key, wanted in rows.items())]
+    assert changed
+    for row in changed:
+        row |= value
+    found = compared(published, again)
+    assert [name for name, (*_, same) in found.items() if same == "no"] == [question]
+    assert found[question][1] == shown
+    assert uber_lyft.repeat_line(published, again) == "12 of these 13 answers are the same in October 2026."
+
+
+def test_month_without_a_slow_place_has_no_first_one(published, again):
+    again["first_places"] = []
+    assert compared(published, again)["First place in the list"][1:] == ("none", "no")
+
+
+def test_combinations_that_are_slow_again_are_counted(published, again):
+    """Two of October's combinations are slow in the second month too, and another one is new."""
+    slow = {(86, "weekday", "06-10"), (138, "weekday", "20-24"), (138, "weekday", "06-10")}
+    for row in again["zone_hours"]:
+        row["weeks_long"] = 4 if (row["zone_id"], row["day_type"], row["hours"]) in slow else 0
+    assert uber_lyft.recurrent_again_line(published, again) == (
+        "Of the 25 combinations with long pickups in every week of October 2026, 2 have them in every week of October 2026 "
+        "too. October 2026 has 3 in all. The zones that come back are LaGuardia Airport and Far Rockaway."
+    )
+
+
+def test_no_combination_has_the_opposite_order_in_every_week(months):
+    """Both pages say so: Lyft ahead at the median and Uber at the 90th percentile in all four weeks."""
+    for tables in months.values():
+        found = [uber_lyft.stable_orders(tables, area)[0] for area in uber_lyft.AREAS[1:]]
+        assert [orders["Lyft at the median, Uber at P90"] for orders in found] == [0, 0]
+
+
+@pytest.mark.parametrize("month", uber_lyft.MONTHS)
+def test_command_recomputes_everything_from_the_cached_files(month, capsys):
+    """Every table, both pictures and what both pages say, from all the records of the month."""
+    if not (ROOT / "data" / f"fhvhv_tripdata_{month}.parquet").exists():
+        pytest.skip(f"Run python -m analysis.uber_lyft --month {month} to cache the high-volume file")
+    uber_lyft.main(["--month", month])
     said = capsys.readouterr().out
     assert "Every table and picture is the published one." in said
     assert "Every line matches uber_lyft.md and hvfhv-pilot.md." in said
