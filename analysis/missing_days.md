@@ -4,6 +4,8 @@
 
 **Every row was compared with the source, and the source was short.** From September 21, 2023 at 13:07 to the end of September 24, TLC's files have 200 yellow trips outside Flex Fare. About 392,000 are missing. Every check of this project passed, because each one takes the file as the truth.
 
+![Yellow and green taxi trips per day as a share of the usual level. In September 2023 only yellow falls to zero. In the blizzard of February 2026 both fall together.](../docs/missing-days.svg)
+
 Two terms come back on this page:
 
 - **Outside Flex Fare** is every yellow trip without the payment type of [Flex Fare](app_trips.md#what-flex-fare-is), a price agreed before the trip. A missing payment type is outside too. Providers 1 and 2 have 99% of these trips.

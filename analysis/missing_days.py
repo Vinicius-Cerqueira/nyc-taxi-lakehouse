@@ -2,7 +2,7 @@
 
 DuckDB reads the 47 yellow and the 47 green files in data/, downloads the ones that are not there and checks their
 SHA-256. It compares the trips of each provider and day with the weeks around, and writes the two small tables of
-docs/missing-days/. --open-data also asks NYC Open Data for the trips of four days. No Databricks account is needed."""
+docs/missing-days/ and the picture of the page. --open-data also asks NYC Open Data for the trips of four days. No Databricks account is needed."""
 
 import argparse
 import csv
@@ -41,6 +41,7 @@ CONFIGS = {"yellow": load_config(ROOT / "config/sdp.json"), "green": load_config
 PAGE = Path(__file__).with_suffix(".md")
 RESULTS = ROOT / "analysis/answers.md"
 TABLES = ROOT / "docs/missing-days"
+PICTURE = TABLES.with_suffix(".svg")
 QUERIES = load_queries(Path(__file__).with_suffix(".sql"))
 OPEN_DATA = "https://data.cityofnewyork.us/resource/4b4i-vvec.json"  # 2023 Yellow Taxi Trip Data
 OPEN_DATA_DAYS = [date(2023, 9, day) for day in (15, 22, 23, 26)]  # A day before, two inside and one after
@@ -60,6 +61,10 @@ LEVELS = {"street_level": "street"} | {f"{column}_level": channel for column, ch
 CHANNELS = ["Yellow, provider 1", "Yellow, provider 2", "Flex Fare", "Green taxis"]  # Names for COUNTS
 DAY_COLUMNS = ["day", *COUNTS, *LEVELS]
 MONTH_COLUMNS = ["service", "month", "records", "days", "per_day", "tlc_per_day", "difference"]
+# The picture shows 13 days around September 23, 2023 and around February 23, 2026, next to each other
+PANELS = ((date(2023, 9, 23), 72), (date(2026, 2, 23), 360))  # The day in the middle, and where the panel starts
+SPAN, WIDTH, TOP, ZERO, FULL = 6, 260, 150, 340, Decimal("1.25")  # Days on each side, and the scale in SVG units
+LINES = (("yellow", "street_level", "#c98500"), ("green", "green_level", "#3987e5"))
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven")
 Quiet = tuple[date, str, int]  # The day, the service and the provider
 
@@ -219,6 +224,69 @@ def published_years() -> tuple[dict, dict]:
         for number, year in enumerate(years)
     ]
     return rows[0], rows[-1]
+
+
+# The picture
+
+
+def picture(days: Iterable[dict]) -> str:
+    """Draw yellow outside Flex Fare and green in the two weeks, from the published days and with one scale."""
+    levels = {row["day"]: row for row in days}
+    title = "One of these is a blizzard. The other is missing data."
+    said = " ".join(
+        f"On {spoken_day(middle)}, yellow taxis outside Flex Fare were at {100 * levels[str(middle)]['street_level']:.0f}% "
+        f"of their usual level and green taxis at {100 * levels[str(middle)]['green_level']:.0f}%."
+        for middle, _ in PANELS
+    )
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="412" viewBox="0 0 640 412" role="img" '
+        'aria-labelledby="title desc">',
+        f'  <title id="title">{title}</title>',
+        f'  <desc id="desc">Trips per day as a share of the usual level. {said}</desc>',
+        '  <rect width="640" height="412" rx="16" fill="#0e1e2c"/>',
+        '  <g font-family="Segoe UI, Arial, sans-serif">',
+        words(24, 40, "One of these is a blizzard.", 24, bold=True),
+        words(24, 70, "The other is missing data.", 24, bold=True),
+        words(24, 100, "Trips per day, where 100% is a usual day", 18),
+    ]
+    for share in (Decimal(0), Decimal("0.5"), Decimal(1)):
+        y = height(share)
+        parts.append(words(62, y + 6, f"{100 * share:.0f}%", 16, anchor="end"))
+        for number, (_, left) in enumerate(PANELS):
+            name = ' id="zero"' if share == 0 and number == 0 else ""
+            parts.append(f'    <path{name} d="M{left} {y} H{left + WIDTH}" stroke="#c1ceda" stroke-opacity="0.25"/>')
+    for middle, left in PANELS:
+        shown = [middle + timedelta(days=step) for step in range(-SPAN, SPAN + 1)]
+        parts.append(words(left, 136, f"{middle:%B %Y}", 18, bold=True))
+        for line, column, colour in LINES:
+            values = [levels[str(day)][column] for day in shown]
+            points = " L".join(f"{left + number * WIDTH / (2 * SPAN):.1f} {height(value)}" for number, value in enumerate(values))
+            parts.append(
+                f'    <path id="{line}-{middle.year}" d="M{points}" fill="none" stroke="{colour}" stroke-width="2.5" '
+                f'stroke-linejoin="round" data-values="{" ".join(map(str, values))}"/>'
+            )
+        for day, x, anchor in ((shown[0], left, "start"), (middle, left + WIDTH // 2, "middle"), (shown[-1], left + WIDTH, "end")):
+            parts.append(words(x, 364, f"{day:%b} {day.day}", 16, anchor=anchor))
+    parts += [
+        words(202, 178, "Green taxis", 16, bold=True, anchor="middle"),
+        words(200, 322, "Yellow", 16, bold=True, anchor="middle"),
+        words(24, 394, "Yellow counts the taxi trips outside Flex Fare.", 16),
+        "  </g>",
+        "</svg>",
+    ]
+    return "\n".join(parts) + "\n"
+
+
+def height(share: Decimal) -> float:
+    return round(float(ZERO - share / FULL * (ZERO - TOP)), 1)
+
+
+def words(x: float, y: float, text: str, size: int, bold: bool = False, anchor: str = "start") -> str:
+    colour, weight = ("#f7fafc", 700) if bold else ("#c1ceda", 400)
+    return (
+        f'    <text x="{x}" y="{y:g}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" '
+        f'fill="{colour}">{text}</text>'
+    )
 
 
 # The tables of the page
@@ -588,9 +656,11 @@ def main(argv: list[str] | None = None) -> None:
         look_around(db, quiet)
         missing = estimate(db)
         check_declared(gap, quiet, missing)
-        before = {path.name: path.read_bytes() for path in TABLES.glob("*.csv")}
+        outputs = [TABLES / "days.csv", TABLES / "months.csv", PICTURE]
+        before = {path.name: path.read_bytes() for path in outputs if path.exists()}
         write_tables(TABLES, day_rows(db), month_rows(db, load_indicators(cfg.indicators)))
         days, months = (read_table(TABLES / f"{name}.csv") for name in ("days", "months"))
+        PICTURE.write_text(picture(days), encoding="utf-8", newline="\n")
         rides, years, trips, silence = published_rides(months), published_years(), other_fares(db), silence_of(db, *SMALL)
         tables = [day_table(days, gap), storm_table(days, gap), official_table(db, months, gap)]
         tables += [change_table(*years, missing, last_month), clue_table(trips, last_month), rule_table(db, gap)]
@@ -603,7 +673,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{sum(map(len, files.values()))} files read with DuckDB {duckdb.__version__}")
     for table in [*tables, *([line] for line in [*said, *compared])]:
         print("", *table, sep="\n")
-    changed = [path.name for path in sorted(TABLES.glob("*.csv")) if before.get(path.name) != path.read_bytes()]
+    changed = [path.name for path in outputs if before.get(path.name) != path.read_bytes()]
     print("\nEvery file is the published one." if not changed else f"\nChanged: {', '.join(changed)}")
     page = PAGE.read_text(encoding="utf-8")
     lines = page.splitlines()
