@@ -17,6 +17,8 @@ month,rule,rank,zone_id,zone,borough,day_type,hours,usable,over_10_min,days,per_
 2026-09,"No shared, wheelchair or MTA request",1,138,LaGuardia Airport,Queens,weekday,20-24,88829,43739,22,1988.1
 2026-09,"No shared, wheelchair or MTA request",2,132,JFK Airport,Queens,weekend,20-24,28755,10243,8,1280.4
 2026-09,"No shared, wheelchair or MTA request",3,117,Hammels/Arverne,Queens,weekday,06-10,5620,2306,22,104.8
+2026-09,No pickup at JFK or LaGuardia,1,117,Hammels/Arverne,Queens,weekday,06-10,5725,2338,22,106.3
+2026-09,No pickup at JFK or LaGuardia,2,86,Far Rockaway,Queens,weekday,06-10,8226,2334,22,106.1
 2026-09,Hours and days of the request,1,138,LaGuardia Airport,Queens,weekday,20-24,92087,47047,22,2138.5
 2026-09,Hours and days of the request,2,132,JFK Airport,Queens,weekend,20-24,29974,11109,8,1388.6
 2026-09,Hours and days of the request,3,92,Flushing,Queens,weekend,20-24,8391,2517,8,314.6

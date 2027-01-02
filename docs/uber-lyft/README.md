@@ -6,11 +6,11 @@ Five small files for each month, ready for a page or a chart. `python -m analysi
 
 | File | One row is | Rows in October 2026 | Rows in September 2026 |
 | --- | --- | ---: | ---: |
-| `areas` | A service in New York City, or in one of its parts, under one rule | [46](2026-10/areas.csv) | [46](2026-09/areas.csv) |
+| `areas` | A service in New York City, or in one of its parts, under one rule | [52](2026-10/areas.csv) | [52](2026-09/areas.csv) |
 | `zones` | A service in a pickup zone, for the whole month | [520](2026-10/zones.csv) | [519](2026-09/zones.csv) |
 | `zone_hours` | A service in a pickup zone, in some hours, on weekdays or weekends | [5,159](2026-10/zone_hours.csv) | [5,153](2026-09/zone_hours.csv) |
 | `recurrent_weeks` | A service in one of four weeks, where long pickups repeat in all of them. In September, also in the three places of October | [200](2026-10/recurrent_weeks.csv) | [104](2026-09/recurrent_weeks.csv) |
-| `first_places` | One of the first three places to look into, under one rule | [21](2026-10/first_places.csv) | [21](2026-09/first_places.csv) |
+| `first_places` | One of the first three places to look into, under one rule | [24](2026-10/first_places.csv) | [23](2026-09/first_places.csv) |
 
 ## Do not add or average
 
@@ -31,7 +31,7 @@ Five small files for each month, ready for a page or a chart. `python -m analysi
 | `usable` | `records` without these two. The percentiles and `over_10_min` are about them. `zero` is a part of it. |
 | `coverage` | `usable` divided by `records`. |
 | `p50_seconds`, `p90_seconds` | Seconds from request to pickup that half of the usable trips, and nine in ten, did not exceed. Empty when the row is not `compared`. |
-| `over_10_min` | Usable trips of more than 600 seconds. Divide by `usable`. |
+| `over_5_min`, `over_10_min` | Usable trips of more than 300 and of more than 600 seconds. Divide by `usable`. The first one is only in `areas.csv`. |
 | `compared` | `yes` when both services have enough trips: 1,000 usable ones in a zone, or 200 in each of the four weeks for a zone in some hours. |
 | `weeks_sooner_p50`, `weeks_sooner_p90` | In how many of the four weeks this service had the lower percentile. Equal weeks count for nobody. |
 | `weeks_long` | In how many of the four weeks at least one in five usable trips took more than ten minutes. |

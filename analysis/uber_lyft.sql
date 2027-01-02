@@ -66,6 +66,7 @@ SELECT {keys}, count(*)                                           AS records,
        count(*) FILTER (usable)                                   AS usable,
        quantile_cont(seconds, 0.5) FILTER (usable)                AS p50_seconds,
        quantile_cont(seconds, 0.9) FILTER (usable)                AS p90_seconds,
+       count(*) FILTER (usable AND seconds > getvariable('soon')) AS over_5_min,
        count(*) FILTER (usable AND seconds > getvariable('long')) AS over_10_min
 FROM trips
 WHERE {condition}
@@ -76,6 +77,7 @@ ORDER BY {keys};
 -- The percentiles of the city and of its two parts when another rule decides which trips count.
 SELECT service, if(grouping(area) = 1, 'New York City', area::VARCHAR) AS area, count(*) AS usable,
        quantile_cont(seconds, 0.5) AS p50_seconds, quantile_cont(seconds, 0.9) AS p90_seconds,
+       count(*) FILTER (seconds > getvariable('soon')) AS over_5_min,
        count(*) FILTER (seconds > getvariable('long')) AS over_10_min
 FROM trips
 WHERE {condition}
