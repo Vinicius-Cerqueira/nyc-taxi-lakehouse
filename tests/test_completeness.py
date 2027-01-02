@@ -133,7 +133,8 @@ def test_provider_that_closes_or_passes_its_taxis_on_is_named_too():
 def gap(service="yellow", providers=(1, 2), fare_type="other", last="2023-09-24 23:59") -> KnownGap:
     estimate = (1, 2, 3)
     first, last = datetime(2023, 9, 21, 13, 7), datetime.fromisoformat(last)
-    return KnownGap(service, fare_type, providers, first, last, estimate, estimate, estimate, "page.md", date(2027, 1, 2))
+    files = (("yellow_tripdata_2023-09.parquet", "a" * 64),)
+    return KnownGap(service, fare_type, providers, first, last, estimate, estimate, estimate, "page.md", date(2027, 1, 2), files)
 
 
 QUIET = [QuietDay(FRIDAY, "yellow", 1, level=0.001, control=0.971), QuietDay(FRIDAY, "yellow", 2, level=0.0, control=0.971)]

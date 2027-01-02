@@ -121,9 +121,11 @@ def reader(spark, lake):
 
 
 def declare(test_env, *gaps: dict) -> Path:
-    """Write the reviewed list of the days that the source lost."""
+    """Write the reviewed list of the days that the source lost, as somebody measured them in the file approved now."""
+    files = {entry.file_name: entry.sha256 for entry in load_manifest(str(test_env.manifest))} if gaps else {}
     numbers = dict.fromkeys(("missing_records", "missing_rides", "missing_with_passengers"), [1, 2, 3])
     common = {"service": "yellow", "fare_type": "other", "vendor_ids": [1], "evidence": "page.md", "observed_on": "2027-01-02"}
+    common["files"] = files
     path = test_env.base / "known_gaps.json"
     path.write_text(json.dumps({"gaps": [common | numbers | gap for gap in gaps]}), encoding="utf-8")
     return path
@@ -216,7 +218,9 @@ def test_the_same_files_again_confirm_the_publication_and_copy_nothing(spark, te
     details = json.loads((test_env.base / "publication.json").read_text(encoding="utf-8"))["details"]
     assert details["publication"] == {"number": 100, "copied": False, "trips": 2, "months": 1, "monthly_rows": 1}
     # The confirmation counts. A run that started before it and ends now is late.
-    assert run(150, refresh(B)) == ["this run is the newest approval"] and reader() == is_a
+    later = refresh(B)
+    declare(test_env)  # B has its own list. The gap was measured in the file of A.
+    assert run(150, later) == ["this run is the newest approval"] and reader() == is_a
 
 
 def days_with_gap(spark, view: str) -> list[tuple]:
@@ -235,16 +239,21 @@ def test_months_say_how_many_days_the_source_lost_in_every_publication(spark, te
     assert spark.table(cfg.public_monthly).schema["days_with_gap"].dataType.simpleString() == "bigint"
 
     # Another service lost a day too. Its gap does not belong here.
-    declare(test_env, TWO_DAYS, TWO_DAYS | {"service": "green", "last": "2023-04-20 23:59"})
-    assert run(200, refresh([*B, flex])) == []
+    short = refresh([*B, flex])
+    green = {"service": "green", "last": "2023-04-20 23:59", "files": {"green_tripdata_2023-04.parquet": "0" * 64}}
+    declare(test_env, TWO_DAYS, TWO_DAYS | green)
+    assert run(200, short) == []
     first, second = ([(number, "2023-04", "flex_fare", 0), (number, "2023-04", "other", 2)] for number in (100, 200))
     assert [days_with_gap(spark, view) for view in views] == [second, first + second]
     assert run(300, None, "--approve", "100") == []
     assert [days_with_gap(spark, view) for view in views] == [first, first + second]
 
-    # TLC restores the days, and somebody takes the gap off the list.
+    # TLC restores the days. Readers keep what they had until somebody looks at the list and takes the gap off.
+    whole = refresh([*B, flex, trip("2023-04-09 13:00:00", 10.0)])
+    assert run(400, whole) == ["every declared gap was measured in the approved files"]
+    assert [days_with_gap(spark, view) for view in views] == [first, first + second]
     declare(test_env)
-    assert run(400, refresh([*B, flex])) == []
+    assert run(400, whole) == []
     assert {row[-1] for view in views for row in days_with_gap(spark, view)} == {0}
 
 

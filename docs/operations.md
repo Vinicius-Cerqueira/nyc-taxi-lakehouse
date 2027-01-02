@@ -86,9 +86,10 @@ The green job is apart from everything above. It has its own schema, landing fol
 | Spark and DuckDB count a file differently | The same. The message names the file and the month, and the JSON in the green `results` Volume has the counts | Not touched |
 | `daily_volume` is older than Silver in one of the services | The same. The message names the month and both counts. Run the job of that service again | Not touched |
 | A provider went quiet on a day that nobody declared | The same. The message names [the day, the provider and both levels](#when-the-comparison-names-a-quiet-day) | Not touched |
+| A file with a declared gap was corrected, and nobody [measured the gap again](#correct-a-file-and-go-back) | The same. The message names the file | Not touched |
 | An older run ends after a newer one | The newer one. The older run fails and says so | Not touched |
 
-Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`.
+Most of the time goes to the last task, which reads the yellow files again, 2.9 GB. To repeat it alone, add `--only publish_comparison`. Its log also names the months whose trips per day moved more than 1.5 points away from TLC's [monthly report](https://www.nyc.gov/assets/tlc/downloads/csv/data_reports_monthly.csv). Somebody has to look at them, and nothing stops.
 
 A new month needs the same steps as for yellow taxis, with `python -m sdp.propose 2026-11 --service green` and the window in [green.json](../config/green.json). To go back, restore the earlier manifest entry with `"use_retained_copy": true` and run the job.
 
@@ -108,7 +109,7 @@ Never declare a gap only to make the run pass. Consumers read the list as what i
 
 When TLC replaces a file, its ETag changes. The next run downloads it, finds another hash, records the rejection in `rejection_log` and stops. Gold keeps the approved version.
 
-- **To accept the correction,** compare the rows and totals, then change the size, hash, rows and ETag in the manifest. Bronze keeps both versions, and Silver drops the replaced one.
+- **To accept the correction,** compare the rows and totals, then change the size, hash, rows and ETag in the manifest. If [known_gaps.json](../config/known_gaps.json) has a gap in that file, measure it again in the same change. A test fails until then. Bronze keeps both versions, and Silver drops the replaced one.
 - **To go back,** restore the earlier line and add `"use_retained_copy": true`, because the source no longer serves those bytes. Staging then verifies its own copy. Remove the flag when the source serves an approved version again. While it is set, changes to that file go unnoticed, and the report says so.
 
 A file can change a neighboring month, so look at the totals by pickup month.
@@ -141,6 +142,7 @@ The changed trip began on March 31, so March must move and April must not. The f
 | One Gold table refreshes and the other does not | One new and one previous table | Blocks, and the comparison fails |
 | The comparison with the files finds a difference | The new result, which is wrong. Direct queries can read it until the next run | Does not run. If `failure_emails` has an address, the job writes to it |
 | A provider went quiet on a day that nobody declared | The new result, which is equal to the files. This job does not see it. The green one [stops at that day](#when-the-comparison-names-a-quiet-day) and keeps the last comparison | Runs |
+| A file with a declared gap was corrected, and nobody [measured the gap again](#correct-a-file-and-go-back) | The new result. In `dev` the public views keep the last approved one, and the message names the file | Runs, without the old estimate |
 | The publication of Gold fails, in `dev` | The new result, which passed the comparison. The public views keep the last approved one | Runs |
 | The event log is late or incomplete | Possibly current | Blocks |
 
