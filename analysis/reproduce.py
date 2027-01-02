@@ -14,6 +14,7 @@ import duckdb
 
 from analysis.report import check_results, load_queries, render_answers
 from sdp.config import Config, ManifestEntry, approved_files, load_config, load_manifest
+from sdp.gaps import load_known_gaps
 from validation.reference import versions_digest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,7 +154,7 @@ def main(argv: list[str] | None = None) -> None:
     files = [local_file(entries[name], cache) for name in cfg.expected_files()]
     print(f"Verified {len(files)} Parquet files. Running DuckDB {duckdb.__version__}.")
     results = run_queries(files, cfg)
-    lines = render_answers(results)
+    lines = render_answers(results, load_known_gaps(cfg.known_gaps))
     print("", *lines, sep="\n")
     if args.references:
         approved = approved_files(cfg, list(entries.values()))

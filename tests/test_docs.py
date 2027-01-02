@@ -84,8 +84,9 @@ def numbers_of(page: str) -> tuple[set[str], set[str]]:
 def test_every_number_in_the_answers_comes_from_their_tables():
     known, said = numbers_of("analysis/answers.md")
     known |= {f"{REFERENCE['trips']:,}", second_records(), f"{REFERENCE['total_amount'] / 10**9:.1f}"}
-    # The study has the charges of the second records, in millions. 2.9 GB is the size of the files.
-    assert said - known <= {"2.9", "9.7"}
+    # The study has the charges of the second records, in millions. 2.9 GB is the size of the files. 392,000 is the
+    # estimate of config/known_gaps.json in three digits.
+    assert said - known <= {"2.9", "9.7", "392,000"}
 
 
 GREEN_RECORDS = sum(entry.rows for entry in load_manifest(load_config(ROOT / "config/green.json").manifest))

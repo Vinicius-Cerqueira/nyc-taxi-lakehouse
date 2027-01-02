@@ -25,6 +25,14 @@ The report job writes these tables from Gold, which holds 166,147,858 trip recor
 | Missing | 996,678 | 10,231,831 | +9,235,153 |
 | All trip records | 31,593,869 | 37,945,446 | **+6,351,577** |
 
+**The files of September 2023 are short.** About 392,000 records are missing. With an estimate in their place, the changes above are these ([how it is estimated](missing_days.md)):
+
+| January–October, 2023 to 2026 | Published | Gap filled | Lowest and highest |
+| --- | ---: | ---: | ---: |
+| Trip records | +20.1% | **+18.6%** | +18.5% to +19.0% |
+| Estimated rides | +19.3% | **+17.8%** | +17.7% to +18.2% |
+| Records with a passenger count above zero | −8.3% | **−9.5%** | −9.6% to −9.2% |
+
 ## What changed in the last year?
 
 **In the last year, estimated rides fell 5.6%.** From January–October 2025 to January–October 2026, Flex Fare rides rose 8.7% and the others fell 10.1%. These counts do not say why, or whether anyone moved from one to the other.
