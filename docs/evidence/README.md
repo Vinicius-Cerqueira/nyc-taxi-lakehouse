@@ -38,6 +38,22 @@ With a new month, the whole job takes about seven minutes. Half of that is the c
 
 These are single runs, so small differences mean little. Runs 13 and 14 changed the same rows of `gold_trips`, in 27 and 131 seconds.
 
+## What the runs used
+
+Databricks keeps the usage and the queries of each run in [system tables](https://docs.databricks.com/aws/en/admin/system-tables/). [What they say about January 1](usage.txt) answers two questions that the clock could not.
+
+**The first design read everything to add one month.** These counts do not depend on how busy the platform was.
+
+| Silver | Rows read | Read from storage | Rows written | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| April 2026, first design | 150,345,959 | 2,383 MB | 3,831,237 | 185 |
+| July 2026, present design | 7,064,312 | 59 MB | 3,530,108 | 10 |
+| Everything, 40 files | 142,679,382 | 2,320 MB | 139,279,608 | 52 |
+
+**Most of a run is the comparison with the files, and not the pipeline.** To add July, the pipeline used 0.63 DBU, the unit that Databricks bills, and the other tasks used 1.28. Run 6, with nothing new, used 0.12 and 1.54.
+
+**One run is not a price.** The same job on the same 47 files used from 0.52 to 2.14 DBU, in 333 to 419 seconds. Nothing in the project or in its settings explains the difference. Free Edition has no bill, so there is no amount in dollars.
+
 ## The correction and the way back
 
 Runs 7 and 8 are a [drill](../../validation/drill.py) on the real April 2023 file. A copy with one charge changed, from US$ 14.64 to US$ 16.64, was approved in a separate manifest. The trip began at 23:59:59 on March 31. Then the job ran with the original manifest again.
@@ -164,7 +180,7 @@ The logs come from the job and the pipeline event log, read through the Databric
 ## What these runs do not show
 
 - **The `prod` target in use**, or an account without admin rights. The CLI validates `prod` with `--strict`, and nothing was deployed there.
-- **Cost.** The times are single runs on shared serverless compute. No DBU was measured.
+- **A price.** Free Edition has no bill, and the DBU of the same job on the same files [varied](#what-the-runs-used). The runs of January 2 are not in that reading.
 - **A file that TLC replaced.** The corrected file is an altered copy. In these runs, no approved file had changed at the source.
 - **Two people at once.** One deployment and one manifest were used at a time.
 - **A correction of a green file.** Only the tests have one, and their files are synthetic.
