@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Results](answers.md) · [DuckDB query](app_trips.sql) · [Run it](#reproduce-the-counts) · [Tests](../tests/test_app_trips.py)
 
-From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it may be no growth at all: since July 13, 2026, one provider seems to send some Flex Fare rides twice. The estimated rides rose 19.3%.
+From January to October, New York's yellow taxis had 20.1% more trip records in 2026 than in 2023. All of the growth is in Flex Fare, a price agreed before the trip. Part of it may be no growth at all: since July 13, 2026, one provider seems to send some Flex Fare rides twice. The estimated rides rose 19.3%. The files of 2023 are short, and [the comparable growth of the records is about 18.6%](missing_days.md).
 
 ![Estimated New York yellow taxi rides, January to October 2026 against 2023. All rides rose 19.3%, from 31.3 to 37.4 million. Flex Fare rides went from 1.0 to 10.2 million. Rides outside Flex Fare fell 10.5%, from 30.3 to 27.2 million.](../docs/app-trips.svg)
 
@@ -18,7 +18,7 @@ This study checks the [lakehouse](answers.md) from outside. DuckDB reads the pub
 | 2026 | 37,945,493 | 10,231,831 | 27.0% | 27,713,662 | 27,599,610 |
 | **2023 to 2026** | **+20.1%** | **10.3x** | | **−9.4%** | **−8.3%** |
 
-Both years are compared on the same 304 days. In each of the ten months, 2026 had at least 16.0% more records than 2023 and at least 0.8% fewer outside Flex Fare. The path was not a straight line. 2025 had more records than 2026.
+Both years are compared on the same 304 days of the calendar, but [the files of 2023 miss three days and a half of September](missing_days.md). In each of the ten months, 2026 had at least 16.0% more records than 2023. Outside Flex Fare, September fell only 0.8% against its short base, and each of the other nine months fell at least 5.2%. The path was not a straight line. 2025 had more records than 2026.
 
 These are records, as the city's Taxi and Limousine Commission (TLC) publishes them. [The estimated rides](#is-any-ride-counted-twice) rose 19.3%, and the ones outside Flex Fare fell 10.5%.
 

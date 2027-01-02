@@ -52,6 +52,8 @@ These are the trips from January 1, 2023 on. Almost all of them are in the file 
 | 2025 | 48,722,584 | 11,611,894 | 260,062 | 36,850,628 | 9 |
 | 2026 | 37,945,476 | 10,231,831 | 114,052 | 27,599,593 | 9 |
 
+The 2023 row is short: [TLC's files miss three days and a half of that September](missing_days.md).
+
 The missing counts are exactly the Flex Fare trips, in every month. [The study](app_trips.md) explains them.
 
 **A zero is not a count either.** TLC's [provider specifications](https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) tell providers to send zero when the driver enters nothing. An [archived copy from 2022](https://web.archive.org/web/20220808183858id_/https://www.nyc.gov/assets/tlc/downloads/excel/tsp_data_reporting_specs.xlsx) says the same.

@@ -2,6 +2,8 @@
 
 **Did New York's yellow taxi trips grow or decline?** From January to October 2026, there were 20.1% more trip records than in the same months of 2023. A common cleaning rule, keeping only the rows with a passenger count above zero, turns that growth into an 8.3% fall. It drops every Flex Fare trip, a price agreed before the ride.
 
+The files of 2023 miss three days and a half of yellow trips. The comparable growth is about 18.6%, [as the study of the missing days shows](analysis/missing_days.md).
+
 This lakehouse on **Databricks** keeps the **166 million source records** and ties each one to the exact version of its file, so a wrong file can be corrected or rolled back. The rides behind them, an estimate, rose 19.3% since 2023 and fell 5.6% in the last year.
 
 [![Did New York's yellow taxis grow? January to October, 2026 against 2023. Count every record: +20.1%. Count estimated rides, without refunds and probable duplicates: +19.3%. Keep only the rows with a passenger count above zero, which Flex Fare trips never have: −8.3%.](docs/growth.svg)](analysis/answers.md)
@@ -15,10 +17,11 @@ This lakehouse on **Databricks** keeps the **166 million source records** and ti
 
 ## What changed in the data
 
-All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came from **Uber or Lyft**. The columns stayed the same and their meaning did not. The pipeline warns about three changes:
+All the growth is in Flex Fare. In October 2026, 28.3% of the trip records came from **Uber or Lyft**. The columns stayed the same and their meaning did not, and one month came short. The pipeline warns about each one:
 
 | Since | What changed | What it breaks |
 | --- | --- | --- |
+| September 2023 | TLC's files miss about three and a half days of yellow trips outside Flex Fare. | Growth since 2023 looks too high. |
 | March 2024 | The records without a passenger count passed 10%. In October 2026 they are three in ten. | A routine filter turns growth into a fall. |
 | December 2025 | The average charge of a Flex Fare trip went from US$ 15.03 to US$ 34.16 in one month. | Revenue is not comparable. |
 | July 2026 | One provider seems to send some Flex Fare rides twice, as two different trips. | 387,200 probable duplicates hold US$ 9.7 million. |
@@ -90,6 +93,7 @@ python -m pip install -r requirements.txt && python -m pytest -q -s tests/test_s
 - **It ran only in `dev`, on Databricks Free Edition, as a workspace admin.** The `prod` target is validated and was never deployed.
 - **Green taxis stop at Silver.** Their [comparison with yellow taxis](docs/evidence/README.md#green-taxis-and-the-comparison-of-both-services) is a candidate in `dev`.
 - **Uber and Lyft are a study of two months.** No table of the lakehouse has them, and the files have no request that got no car.
+- **A short file can still pass unseen.** [The rule for missing days](analysis/missing_days.md#what-stays-open) cannot see a few lost hours, a small provider, or a day that all services lose.
 - **Gold changes before the last comparison with the source.** [Public views behind an approval](docs/decisions.md#gold-is-public-before-the-last-comparison) close this gap in `dev`.
 - **No cost was measured.** The times are single runs on shared compute. For one static report, [DuckDB would be enough](docs/decisions.md#would-duckdb-be-enough).
 

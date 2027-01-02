@@ -219,7 +219,7 @@ def test_yellow_numbers_of_the_page_are_the_published_ones():
     answers = (ROOT / "analysis/answers.md").read_text(encoding="utf-8")
     for line in published("| January–October, both services |"):
         source = "Trip records" if line[0] == "Every record" else "Records with a passenger count above zero"
-        [years] = [row for row in answers.splitlines() if row.startswith(f"| {source} |")]
+        years = next(row for row in answers.splitlines() if row.startswith(f"| {source} |"))  # The first table with it
         cells = [cell.strip(" *").replace(",", "") for cell in years[1:-1].split("|")]
         assert line[1:3] == cells[3:5]
 
