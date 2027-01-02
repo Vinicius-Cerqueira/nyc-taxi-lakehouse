@@ -134,7 +134,7 @@ September has the same signs:
 
 ## Rules fixed before September was read
 
-The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d5c15ff) before any interval of September was read. Only its number of records and its first and last pickup times were known, from the footer of the file.
+The study began with one month. To see if its answers repeat, the same method reads September 2026. This list, and [the code that compares both months](../analysis/uber_lyft.py), were [committed](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/3a1892e) before any interval of September was read. Only its number of records and its first and last pickup times were known, from the footer of the file.
 
 - **The method does not change.** The interval, the hours, the weeks, the minimums and the parts of the city are the ones above. The line of central Manhattan came after a first look at October. For September it was fixed in advance.
 - **An answer is the same when both months name the same service.** A gap under 10 seconds names none, because each company sends its own times. This limit was chosen knowing October's gaps. It is a choice for reading the results, and not a measured error.

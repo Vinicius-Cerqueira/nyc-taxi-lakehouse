@@ -709,25 +709,3 @@ files = "yellow"
 repeat = "databricks bundle run sdp_workflow --profile <profile>"
 show = "money"
 also = ["amount"]
-
-# How it was built. These two wait for their page.
-
-[ai_commits]
-what = "Commits that name an AI assistant as co-author"
-kind = "measured"
-page = "docs/how-this-was-built.md#how-this-was-built"
-words = "commits, {} name one as co-author"
-waits_for = "docs/how-this-was-built.md"
-files = "none"
-repeat = "git log --format=%B c2bcb0e | grep -c 'Co-Authored-By: Claude'"
-show = "count"
-
-[first_commits]
-what = "The first commits of this repository, counted when the page was written"
-kind = "measured"
-page = "docs/how-this-was-built.md#how-this-was-built"
-words = "Of its first {} commits"
-waits_for = "docs/how-this-was-built.md"
-files = "none"
-repeat = "git rev-list --count c2bcb0e"
-show = "count"
