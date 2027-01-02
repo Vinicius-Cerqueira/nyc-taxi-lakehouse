@@ -10,6 +10,7 @@ import runpy
 import sys
 import types
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from functools import reduce
 from pathlib import Path
@@ -28,7 +29,7 @@ from sdp.services import GREEN
 
 ROOT = Path(__file__).resolve().parents[1]
 APPROVED, REPLACED_FILES = (f"lab.dev_ana_nyc_yellow_taxi.{t}" for t in ("approved_files", "replaced_files"))
-TABLES = {"bronze_trips", "silver_trips", "batch_validation", "gold_trips", "gold_monthly_trips"}
+TABLES = {"bronze_trips", "silver_trips", "batch_validation", "daily_volume", "gold_trips", "gold_monthly_trips"}
 WINDOW = ("2023-03-01", "2023-05-01")
 
 
@@ -179,10 +180,11 @@ def test_module_declares_one_flow_per_contract_and_the_checked_tables(declare, t
     # Without row tracking in its sources, a view has to read everything again.
     for source in ("bronze_trips", "silver_trips"):
         assert pipeline.tables[source]["table_properties"]["delta.enableRowTracking"] == "true"
-    for view in ("batch_validation", "gold_trips", "gold_monthly_trips"):
+    for view in ("batch_validation", "daily_volume", "gold_trips", "gold_monthly_trips"):
         assert pipeline.tables[view]["refresh_policy"] == "incremental"
 
-    # Only the validation view carries expectations. Both Gold tables fail inside their own query.
+    # Only the validation view carries expectations. Both Gold tables fail inside their own query. A day that the source
+    # lost must not stop the pipeline, because the source may never restore it.
     assert set(pipeline.expectations.pop("batch_validation")) == set(RULES)
     assert not any(pipeline.expectations.values())
 
@@ -213,7 +215,7 @@ def test_green_settings_declare_their_own_streams_and_no_gold(declare, tmp_path)
     env = Environment(tmp_path / "env", "default", "local")
     yellow, _ = declare(env, *stage_corrected_april(env))
     green, _ = declare(env, *stage_green_april(env), settings="green.json")
-    assert set(green.tables) == {"bronze_trips", "silver_trips", "batch_validation"}
+    assert set(green.tables) == {"bronze_trips", "silver_trips", "batch_validation", "daily_volume"}
     assert green.tables["bronze_trips"]["schema"] == bronze_schema_ddl(GREEN) != yellow.tables["bronze_trips"]["schema"]
     assert [name.rsplit("_", 1)[0] for name in green.flows] == [
         f"bronze_from_green_{contract.first_month.replace('-', '_')}" for contract in GREEN.contracts
@@ -228,6 +230,8 @@ def test_module_loads_green_files_up_to_the_validation(spark, test_env, declare)
     assert silver.where("lpep_pickup_datetime IS NOT NULL AND payment_type = 1").count() == 2
     checks = session.dataset("batch_validation").selectExpr(*pipeline.expectations["batch_validation"].values())
     assert [set(row) for row in checks.collect()] == [{True}, {True}]
+    days = [(date(2023, 3, 10), 2, "other", 1), (date(2023, 4, 10), 2, "other", 1)]
+    assert sorted(tuple(row) for row in session.dataset("daily_volume").collect()) == days
 
 
 @pytest.mark.spark
@@ -244,12 +248,17 @@ def test_module_connects_the_layers_and_publishes_the_correction(spark, test_env
     checks = session.dataset("batch_validation").selectExpr(*rules)
     assert [set(row) for row in checks.collect()] == [{True}, {True}]  # One row per approved version
     assert session.dataset("bronze_trips").count() == 5  # Both April versions stay in Bronze.
+    daily = session.dataset("daily_volume").collect()  # And only the corrected one counts.
+    assert sorted(tuple(row) for row in daily) == [
+        (day, 1, "other", 1) for day in (date(2023, 3, 10), date(2023, 3, 31), date(2023, 4, 10))
+    ]
     # Every source is a table, because Databricks refreshes everything when one of them is not. Gold reads the
     # verdict and not Bronze, which only the validation has to read.
     gold_sources = {"silver_trips", "batch_validation", APPROVED}
     assert session.sources == {
         "silver_trips": {"bronze_trips", REPLACED_FILES},  # A new month changes no row of the second table.
         "batch_validation": {"bronze_trips", "silver_trips", APPROVED},
+        "daily_volume": {"silver_trips"},
         "gold_trips": gold_sources,
         "gold_monthly_trips": gold_sources,
     }

@@ -1,6 +1,6 @@
-"""Declare the streaming Bronze table, Silver, validation and the two Gold views of one taxi service.
+"""Declare the streaming Bronze table, Silver, validation, the trips of each day and the two Gold views of one taxi service.
 
-The settings say which service. Green taxis have no public Gold yet, so their graph ends at the validation.
+The settings say which service. Green taxis have no public Gold yet, so their graph ends before it.
 
 The preceding job task stages the approved files and publishes their versions in a table. One Auto Loader
 flow per schema contract finds the new files. Both Gold tables check their own input against the validation,
@@ -21,6 +21,7 @@ if os.path.join(_ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(_ROOT, "src"))
 
 from sdp.bronze import RESCUED_COLUMN, bronze_schema_ddl, normalize
+from sdp.completeness import build_daily_volume
 from sdp.config import load_config
 from sdp.contracts import SourceContract
 from sdp.gold import build_gold, build_monthly_trips
@@ -79,7 +80,7 @@ def _register_flow(contract: SourceContract) -> None:
 for _contract in SERVICE.contracts:
     _register_flow(_contract)
 
-# Silver, file version checks and Gold
+# Silver, file version checks, the volume of each day and Gold
 
 
 @dp.materialized_view(
@@ -99,6 +100,15 @@ def silver_trips():
 @dp.expect_all_or_fail({name: f"NOT array_contains(reasons, '{name}')" for name in RULES})
 def batch_validation():
     return validate_batches(spark.read.table(BRONZE), spark.read.table(SILVER), _approvals(), CFG.start, SERVICE)
+
+
+@dp.materialized_view(
+    name="daily_volume",
+    comment="Trip records by local pickup day, provider and type of fare. A day that the source lost shows here.",
+    refresh_policy=CHANGED_ROWS_ONLY,
+)
+def daily_volume():
+    return build_daily_volume(spark.read.table(SILVER), SERVICE)
 
 
 def _gate():
