@@ -10,7 +10,7 @@ import json
 from dataclasses import dataclass
 
 import pyarrow.parquet as pq
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, Row, SparkSession
 from pyspark.sql import functions as F
 
 from sdp.config import Config, add_options, approved_files, config_from, load_manifest
@@ -108,8 +108,10 @@ def bronze_versions(bronze: DataFrame) -> dict[tuple[str, str], int]:
     return {(row["source_file"], row["sha256"]): row["count"] for row in rows}
 
 
-def check_counts(report: AcceptanceReport, published: Published, loaded: dict[tuple[str, str], int]) -> None:
-    """Follow the row counts from the Parquet footers to Gold."""
+def check_counts(
+    report: AcceptanceReport, published: Published, loaded: dict[tuple[str, str], int], verdicts: list[Row]
+) -> None:
+    """Follow the row counts from the Parquet footers to Gold. verdicts has the numbers of the validation."""
     footers = {
         version: pq.ParquetFile(path).metadata.num_rows
         for version, path in zip(published.approved, published.paths(), strict=True)
@@ -118,6 +120,12 @@ def check_counts(report: AcceptanceReport, published: Published, loaded: dict[tu
     different = [f"{name}: {loaded.get((name, sha), 0)}" for (name, sha), rows in footers.items()
                  if loaded.get((name, sha)) != rows]  # fmt: skip
     report.check("Bronze has the rows of every approved file", [], different)
+    counted = {(row["source_file"], row["sha256"]): row["silver_rows"] + row["rows_before_window"] for row in verdicts}
+    report.check(
+        "every row of the approved files is published or is from before the first published day",
+        [],
+        [f"{version[0]}: {counted[version]} of {rows}" for version, rows in footers.items() if counted[version] != rows],
+    )
     report.check_reference("rows in the approved files", "file_rows", sum(footers.values()))
     for layer, table in (("Silver", published.silver), ("Gold", published.gold)):
         trips = published.delivered(table).count()
@@ -204,8 +212,8 @@ def check_last_load(spark, report: AcceptanceReport, published: Published, updat
 def run_checks(spark, report: AcceptanceReport, cfg: Config) -> None:
     updates = sdp_updates(spark, cfg.publications)
     latest = check_latest_update(report, cfg, updates)
-    rows = spark.table(cfg.validation).orderBy("source_file", "sha256").collect()
-    report.detail("batch_validation", [r.asDict() for r in rows])
+    verdicts = spark.table(cfg.validation).orderBy("source_file", "sha256").collect()
+    report.detail("batch_validation", [r.asDict() for r in verdicts])
 
     approved = approved_files(cfg, load_manifest(cfg.manifest))
     report.guard(
@@ -215,7 +223,7 @@ def run_checks(spark, report: AcceptanceReport, cfg: Config) -> None:
     tables = (spark.table(name) for name in (cfg.bronze, cfg.silver, cfg.gold, cfg.gold_monthly))
     published = Published(cfg, approved, *tables)
     loaded = bronze_versions(published.bronze)
-    check_counts(report, published, loaded)
+    check_counts(report, published, loaded, verdicts)
     check_rows(spark, report, published)
     check_totals(report, published)
     check_lateness(report, published)

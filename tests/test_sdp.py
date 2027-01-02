@@ -175,6 +175,7 @@ BRONZE = [
 ]
 APPROVED = [(JAN, H1, 3), (FEB, H2, 1)]
 NO_PICKUP = (JAN, H1, 1, 1, 7.0, None, None, LOAD_TIME, 1, 1, 2, 1.5, None, 1)
+NO_CHARGE = _row(JAN, H1, "2023-01-07 12:00:00", None)
 
 
 def _window(rows):
@@ -231,7 +232,21 @@ VALIDATION_CASES = {
         BRONZE + [NO_PICKUP],
         _window(BRONZE) + [NO_PICKUP],
         [(JAN, H1, 4), APPROVED[1]],
-        {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum", "silver_in_window"]},
+        {(JAN, H1): ["bronze_silver_count", "bronze_silver_sum", "silver_in_window", "pickup_known"]},
+    ),
+    # Silver leaves the row out, as it does with the ones from before the window. No other number differs.
+    "row_without_pickup_lost_in_silver": (
+        BRONZE + [NO_PICKUP],
+        _window(BRONZE),
+        [(JAN, H1, 4), APPROVED[1]],
+        {(JAN, H1): ["pickup_known"]},
+    ),
+    # Both sums skip it, so they stay equal.
+    "missing_charge": (
+        BRONZE + [NO_CHARGE],
+        _window(BRONZE + [NO_CHARGE]),
+        [(JAN, H1, 4), APPROVED[1]],
+        {(JAN, H1): ["charge_known"]},
     ),
     # January retains the same number of rows.
     "silver_same_sum_date_outside": (
@@ -258,9 +273,13 @@ def test_batch_validation_and_gold_gate(spark, case):
     validation = validate_batches(bronze_df, silver_df, approvals, START)
     assert "silver_window_rows" not in validation.columns
 
-    reasons = {(r["source_file"], r["sha256"]): list(r["reasons"]) for r in validation.collect()}
+    verdicts = validation.collect()
+    reasons = {(r["source_file"], r["sha256"]): list(r["reasons"]) for r in verdicts}
     assert {k: v for k, v in reasons.items() if v} == failed
     assert all(v == [] for k, v in reasons.items() if k not in failed)
+    for r in verdicts:  # A row of Bronze is in Silver, or one of two numbers has it.
+        counted = r["silver_rows"] + r["rows_before_window"] + r["missing_pickups"]
+        assert (counted == r["bronze_rows"]) == ("bronze_silver_count" not in r["reasons"])
 
     gate = publication_gate(silver_df, validation, approvals)
     gold, monthly = build_gold(silver_df, gate), build_monthly_trips(silver_df, gate)
@@ -274,6 +293,15 @@ def test_batch_validation_and_gold_gate(spark, case):
         with pytest.raises(Exception, match="publication blocked") as error:
             table.collect()
         assert any(file_name in str(error.value) for file_name, _ in failed)
+
+
+def test_the_rows_that_silver_leaves_out_are_counted_by_reason(spark):
+    bronze = spark.createDataFrame(BRONZE + [NO_PICKUP, NO_PICKUP], BATCH_SCHEMA)
+    silver = spark.createDataFrame(_window(BRONZE), BATCH_SCHEMA)
+    approvals = spark.createDataFrame([(JAN, H1, 5), APPROVED[1]], ddl(APPROVALS))
+    numbers = ("bronze_rows", "silver_rows", "rows_before_window", "missing_pickups")
+    rows = validate_batches(bronze, silver, approvals, START).orderBy("source_file").select(*numbers).collect()
+    assert [tuple(row) for row in rows] == [(5, 2, 1, 2), (1, 1, 0, 0)]
 
 
 def test_the_checks_never_join(spark):
