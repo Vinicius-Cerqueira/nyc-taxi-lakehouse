@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import uuid
 from calendar import monthrange
 from dataclasses import replace
 from datetime import timedelta
@@ -38,6 +39,7 @@ class World:
 
     def __init__(self, spark, base: Path):
         self.spark, self.base = spark, base
+        self.run, self.environments = uuid.uuid4().hex[:6], []
         self.green = self.volumes("green", self.build("healthy-green", faults.healthy(), "green"))
         self.indicators = {}  # The healthy run makes them from its own months.
         self.healthy = self.observe(faults.Fault("healthy", "source", "", ""))
@@ -45,7 +47,10 @@ class World:
     # The steps of the pipeline, as test_scenarios.py runs them, with a place for the fault between them
 
     def environment(self, name: str) -> Environment:
-        return Environment(self.base / name, "default", name.replace("-", "_"))
+        """A rejection is written to a table of the shared schema. Its name is new in every run, as in test_env."""
+        env = Environment(self.base / name, "default", f"{name.replace('-', '_')}_{self.run}")
+        self.environments.append(env)
+        return env
 
     def deliver(self, env, files: dict, fault, service: str) -> dict[str, Path]:
         paths = {month: env.source(month, rows, service=service) for month, rows in files[service].items()}
@@ -246,6 +251,8 @@ def world(spark, tmp_path_factory):
         spark.conf.set(name, value)
     built = World(spark, tmp_path_factory.mktemp("world"))
     yield built
+    for table in (table for env in built.environments for table in env.created_tables):
+        spark.sql(f"DROP TABLE IF EXISTS {table}")
     for name, value in before.items():
         spark.conf.unset(name) if value is None else spark.conf.set(name, value)
     observed = built.__dict__.get("observed", {})
