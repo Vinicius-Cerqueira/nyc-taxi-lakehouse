@@ -14,6 +14,11 @@ const years = [2023, 2024, 2025, 2026].map((year) => {
   return { year, first, days: trips.length, path: `M0 1000${steps}V1000z` };
 });
 
+// Without this, the days of 2027 would be left out and nobody would notice. The layouts below split four years.
+if (years.reduce((sum, { days }) => sum + days, 0) !== days.trips.length) {
+  throw new Error('The strip does not have every day of days.json');
+}
+
 // The strip wraps like a line of text, so that a day is never thinner than a pixel and the gap stays visible.
 const layouts = [1, 2, 4].map((rows) => {
   const size = years.length / rows;
