@@ -105,6 +105,12 @@ def week_totals(db: duckdb.DuckDBPyConnection) -> list[tuple[int, int, int, int]
     return db.execute(QUERIES["missing"]).fetchall()
 
 
+def studied_gap(gaps: Sequence[KnownGap]) -> KnownGap:
+    """Return the gap of this page. The list can declare others, such as one of a smaller provider."""
+    [gap] = [gap for gap in gaps if (gap.service, f"{gap.first:%Y-%m}") == ("yellow", "2023-09")]
+    return gap
+
+
 def check_declared(gap: KnownGap, quiet: Sequence[Quiet], missing: dict[str, Estimate]) -> None:
     """The reviewed list has to say what the files say. The report and the public tables believe it."""
     declared = [(day, gap.service, provider) for day in gap.days() for provider in gap.vendor_ids]
@@ -648,7 +654,7 @@ def main(argv: list[str] | None = None) -> None:
     cache, cfg = ROOT / "data", CONFIGS["yellow"]
     cache.mkdir(exist_ok=True)
     files = {service: source_files(service, cache) for service in CONFIGS}
-    [gap] = [gap for gap in load_known_gaps(cfg.known_gaps) if gap.evidence == f"analysis/{PAGE.name}"]
+    gap = studied_gap(load_known_gaps(cfg.known_gaps))
     last_month = cfg.months()[-1]
     with duckdb.connect() as db:
         study(db, files, cfg.start, cfg.end)

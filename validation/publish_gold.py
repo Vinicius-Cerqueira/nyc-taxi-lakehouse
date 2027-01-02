@@ -22,7 +22,7 @@ from pyspark.sql import SparkSession
 
 from sdp import publication
 from sdp.config import Config, add_options, approved_files, config_from, load_manifest
-from sdp.gaps import load_known_gaps
+from sdp.gaps import load_known_gaps, split_by_version
 from sdp.identity import print_code_identity
 from validation.acceptance import AcceptanceReport, ChecksStopped, month_signatures, source_details
 from validation.reference import versions_digest
@@ -66,8 +66,12 @@ def publish(spark: SparkSession, report: AcceptanceReport, cfg: Config, evidence
     compared = [tuple(version) for version in details["approved_versions"]]
     report.require("the comparison was about the approved files", [], different(versions, compared))
 
+    # Another version of the file may have the trips, and the public months would still call themselves short.
+    gaps, changed = split_by_version(load_known_gaps(cfg.known_gaps), versions)
+    report.require("every declared gap was measured in the approved files", [], [n for gap in changed for n, _ in gap.files])
+
     publication.prepare(spark, cfg)
-    publication.publish_gaps(spark, cfg, load_known_gaps(cfg.known_gaps))
+    publication.publish_gaps(spark, cfg, gaps)
     digest, last = versions_digest(versions), publication.last_approval(spark, cfg)
     public = check_copies(spark, cfg, last["publication"], details) if last and last["versions"] == digest else None
     if public and not any(public.wrong.values()):

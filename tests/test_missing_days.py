@@ -193,6 +193,7 @@ def a_gap(first: str, last: str, vendors: tuple[int, ...] = (1, 2)) -> KnownGap:
         missing_with_passengers=(4, 8, 13),
         evidence="analysis/missing_days.md",
         observed_on=date(2027, 1, 2),
+        files=(("yellow_tripdata_2023-09.parquet", "a" * 64),),
     )
 
 
@@ -467,7 +468,7 @@ def test_without_network_the_command_says_that_nothing_was_compared(study, monke
 # What is published. These checks need no TLC file.
 
 
-[DECLARED] = load_known_gaps(ROOT / "config/known_gaps.json")
+DECLARED = missing_days.studied_gap(load_known_gaps(ROOT / "config/known_gaps.json"))
 DAYS, MONTHS = (missing_days.read_table(missing_days.TABLES / f"{name}.csv") for name in ("days", "months"))
 LAST_MONTH = MONTHS[-1]["month"]
 

@@ -1,6 +1,6 @@
 # NYC Taxi Lakehouse
 
-**Did New York's yellow taxi trips grow or decline?** From January to October 2026, there were 20.1% more trip records than in the same months of 2023. One cleaning rule, keeping only the rows with a passenger count above zero, turns that growth into an 8.3% fall. It drops every Flex Fare trip, a price agreed before the ride. [Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the New York taxi files.
+**Did New York's yellow taxi trips grow or decline?** From January to October 2026, there were 20.1% more trip records than in the same months of 2023. One cleaning rule, keeping only the rows with a passenger count above zero, turns that growth into an 8.3% fall. It drops every Flex Fare trip, a price agreed before the ride. [Microsoft's tutorial](https://github.com/MicrosoftDocs/azure-docs/blob/main/articles/synapse-analytics/get-started-analyze-spark.md) and the [Data Engineering Zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp/blob/main/cohorts/2024/02-workflow-orchestration/homework.md) teach that filter on the New York taxi files, next to a distance above zero.
 
 The files of 2023 miss three days and a half of yellow trips. The comparable growth is about 18.6%, [as the study of the missing days shows](analysis/missing_days.md).
 

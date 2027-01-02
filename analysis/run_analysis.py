@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pyspark.sql import SparkSession
 
 from analysis.report import (
+    changed_gap_note,
     charge_note,
     check_results,
     coverage_note,
@@ -17,7 +18,7 @@ from analysis.report import (
     twice_note,
 )
 from sdp.config import PublicationBlocked, add_options, approved_files, config_from, load_manifest
-from sdp.gaps import load_indicators, load_known_gaps
+from sdp.gaps import load_indicators, load_known_gaps, split_by_version
 from sdp.identity import print_code_identity
 from sdp.monitoring import pending_versions, require_approved_versions, require_completed_update
 from sdp.propose import unlisted_month
@@ -86,7 +87,7 @@ def main(argv=None) -> None:
     retained = [e.file_name for e in manifest if e.use_retained_copy and (e.file_name, e.sha256) in approved]
     months = cfg.months()
     new_month = unlisted_month(cfg.end, manifest)
-    gaps = load_known_gaps(cfg.known_gaps)
+    gaps, changed_gaps = split_by_version(load_known_gaps(cfg.known_gaps), approved)
     md = [
         f"# New York yellow taxis, {months[0]} to {months[-1]}",
         "",
@@ -97,6 +98,7 @@ def main(argv=None) -> None:
         *([f"- **New file**: TLC has published {new_month}, and the manifest does not list it."] if new_month else []),
         *source_notes(pending, retained),
         *gap_note(gaps, results["months"]),
+        *changed_gap_note(changed_gaps),
         *indicator_note(results["months"], load_indicators(cfg.indicators), "yellow"),
         *coverage_note(results["months"], cfg.min_passenger_coverage),
         *charge_note(results["months"], cfg.max_charge_change),
