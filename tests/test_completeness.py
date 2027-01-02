@@ -115,6 +115,18 @@ def test_long_silence_is_found_at_its_ends():
     assert [day for day, _, _ in days] == [str(day) for day in (*silent[:7], *silent[-7:])]
 
 
+def test_provider_that_closes_or_passes_its_taxis_on_is_named_too():
+    """This records another limit. No trip is missing here, and only a person can know that. See docs/operations.md.
+
+    To ask for normal weeks on both sides would leave these days out, and also a provider that is lost for a month."""
+    before, after = days_from(FIRST, FRIDAY - timedelta(days=1)), days_from(FRIDAY, LAST)
+    closes = series("yellow", 1, 10_000, dict.fromkeys(after, 0))
+    takes_over = series("yellow", 7, 10_000, dict.fromkeys(before, 0))
+    first_week = [(str(day), "yellow", 1) for day in after[:7]]
+    assert found(closes, GREEN) == first_week
+    assert found(closes, takes_over, GREEN) == [*((str(day), "yellow", 7) for day in before[-7:]), *first_week]
+
+
 # What the reviewed list declares
 
 

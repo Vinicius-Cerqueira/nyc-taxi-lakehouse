@@ -49,6 +49,8 @@ The pipeline earns its cost when several of these hold: consumers query a govern
 
 **What it cannot see:** a loss of a few hours, a provider with fewer than 1,000 trips a day, and a day that both services lost.
 
+**What it names by mistake:** a large provider that closes, starts or passes its taxis on from one day to the next. None did in these files. To ask for normal weeks on both sides would spare those days, and it would also miss a provider that is lost for a month. [What to do then](operations.md#when-the-comparison-names-a-quiet-day).
+
 ## Gold is public before the last comparison
 
 The pipeline checks the count and the total of every file before it replaces Gold. The comparison of every row with the files is another task, and it runs later. A lost trip passes the first check when another one with the same charge is there twice. [A test records the gap](../tests/test_scenarios.py): a direct query of Gold reads the wrong rows before and after the comparison fails.
