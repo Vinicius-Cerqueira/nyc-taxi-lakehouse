@@ -20,7 +20,7 @@ These times come from other months and other conditions. They show what led to t
 
 **A wrong file blocked the way back.** Silver raised an error for a passenger count that is not a whole number. A test on Databricks approved such a file by mistake and then restored the right one. Silver kept failing on the wrong file, although its query leaves replaced files out.
 
-**The same test on two commits showed what had rejected June.** They differ only in the validation. [With the joins](evidence/join-test-fails.txt), the step that adds a month failed on 51 synthetic rows, with the same rules broken and the same empty Bronze. [With one aggregate](evidence/join-test-passes.txt), it passed. The likely mechanism is that an incremental refresh computes the change of a join in parts, and runs the check on rows that the finished query does not have.
+**The same test on two commits showed what had rejected June.** They differ only in the validation. [With the joins](evidence/join-test-fails.txt), the step that adds a month failed on 51 synthetic rows, with the same rules broken and the same empty Bronze. [With one aggregate](evidence/join-test-passes.txt), it passed. The likely mechanism is that an incremental refresh computes the change of a join in parts, and runs the check on rows that the finished query does not have. [Three tiny tables are enough to repeat it](false-expectation/README.md), without the rest of this project.
 
 Silver therefore raises no error any more. The [validation is one aggregate](../src/sdp/quality.py) over the union of the tables, and each file version gets one result with all its numbers. Both failures were safe: Gold kept its previous rows.
 

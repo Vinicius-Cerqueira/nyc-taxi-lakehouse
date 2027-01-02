@@ -1,0 +1,114 @@
+# The reproduction from a clean start, and the other queries that were tried before it
+
+Databricks Free Edition on AWS, serverless compute, January 2, 2027. Databricks CLI v1.34.0. Times are in UTC.
+<user> replaces what identifies the account, and web addresses were left out.
+
+## This folder
+
+$ databricks bundle deploy
+Bundle "false-expectation" path: /Workspace/Users/<user>/.bundle/false-expectation/dev
+Uploading bundle files to /Workspace/Users/<user>/.bundle/false-expectation/dev/files...
+Created schemas.own_schema
+Created pipelines.false_expectation
+Files: 3 uploaded, 0 deleted
+Resources: 2 created, 0 changed, 0 deleted, 0 unchanged
+
+$ python steps.py
+1. First load: january with 3 rows and february with 2
+update COMPLETED, 2027-01-02T05:56:13Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  verdict_with_joins          COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  verdict_with_one_aggregate  COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+
+2. One more file: march with 4 rows. Before the update, the query of verdict_with_joins in batch:
+  file           expected_rows  loaded_rows    copied_rows
+  february       2              2              2
+  january        3              3              3
+  march          4              4              4
+update FAILED, 2027-01-02T05:57:05Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  verdict_with_joins          FAILED     ROW_BASED           failed records: 1
+  verdict_with_one_aggregate  COMPLETED  GROUP_AGGREGATE     failed records: 0
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.verdict_with_joins' failed to meet the expectation. Violated expectations: 'every_row_is_loaded'. Input data: '{}'. Output record: '{"file":"march","expected_rows":4,"loaded_rows":null,"copied_rows":4}'. Missing input data: false
+
+3. Full refresh of verdict_with_joins. The tables did not change
+update COMPLETED, 2027-01-02T05:57:33Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  verdict_with_joins          COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+
+## The same tables after the three updates
+
+rows that only one of the two queries returns (EXCEPT ALL, both ways): 0
+last change of files   version 2, 2027-01-02T05:56:57Z
+last change of loaded  version 2, 2027-01-02T05:57:00Z
+last change of copied  version 2, 2027-01-02T05:57:02Z
+
+## Other queries with the same two checks
+
+These updates ran before, on the same three tables, with another pipeline.py. The checks had other names, and
+coalesce in place of <=>, which gives the same answer for these rows.
+Every view has expect_all_or_fail and asks for incremental refreshes, unless the list says something else.
+
+  verdict_with_joins     WITH_JOINS. The name full_then_left means the same query
+  one_left               files LEFT JOIN the summary of loaded
+  two_left               files LEFT JOIN the summary of copied LEFT JOIN the summary of loaded
+  one_full               files FULL JOIN the summary of loaded
+  two_inner              files JOIN the summary of copied JOIN the summary of loaded
+  warn_                  expect_all
+  drop_                  expect_all_or_drop
+  fail_automatic_policy  WITH_JOINS without refresh_policy
+  unchecked_joins        WITH_JOINS without checks
+  checked_afterwards     SELECT * FROM unchecked_joins, with the checks
+
+march arrives in the three tables, with 4 rows
+update FAILED, 2027-01-02T05:46:58Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  drop_full_then_left         COMPLETED  ROW_BASED           failed records: 0
+  verdict_with_joins          FAILED     ROW_BASED           failed records: 1
+  verdict_with_one_aggregate  COMPLETED  GROUP_AGGREGATE     failed records: 0
+  warn_full_then_left         COMPLETED  ROW_BASED           failed records: 0
+  warn_one_aggregate          COMPLETED  GROUP_AGGREGATE     failed records: 0
+  warn_one_full               COMPLETED  ROW_BASED           failed records: 0
+  warn_one_left               COMPLETED  ROW_BASED           failed records: 0
+  warn_two_inner              COMPLETED  ROW_BASED           failed records: 0
+  warn_two_left               COMPLETED  ROW_BASED           failed records: 0
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.verdict_with_joins' failed to meet the expectation. Violated expectations: 'every_row_was_loaded'. Input data: '{}'. Output record: '{"file":"march","expected_rows":4,"loaded_rows":null,"copied_rows":4}'. Missing input data: false
+
+No new data. The views that start with fail_, and the last two of the list, are new
+update FAILED, 2027-01-02T05:49:26Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  checked_afterwards          COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_automatic_policy       COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_one_full               COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_one_left               COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_two_inner              COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_two_left               COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  unchecked_joins             COMPLETED  COMPLETE_RECOMPUTE  failed records: no check
+  verdict_with_joins          FAILED     ROW_BASED           failed records: 1
+  verdict_with_one_aggregate  COMPLETED  NO_OP               failed records: 0
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.verdict_with_joins' failed to meet the expectation. Violated expectations: 'every_row_was_loaded'. Input data: '{}'. Output record: '{"file":"march","expected_rows":4,"loaded_rows":null,"copied_rows":4}'. Missing input data: false
+
+april arrives in the three tables, with 5 rows
+update FAILED, 2027-01-02T05:50:14Z, channel CURRENT, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  checked_afterwards          COMPLETED  APPEND_ONLY         failed records: 0
+  fail_automatic_policy       COMPLETED  COMPLETE_RECOMPUTE  failed records: 0
+  fail_one_full               COMPLETED  ROW_BASED           failed records: 0
+  fail_one_left               FAILED     ROW_BASED           failed records: 1
+  fail_two_inner              COMPLETED  ROW_BASED           failed records: 0
+  fail_two_left               FAILED     ROW_BASED           failed records: 1
+  unchecked_joins             COMPLETED  ROW_BASED           failed records: no check
+  verdict_with_joins          FAILED     ROW_BASED           failed records: 1
+  verdict_with_one_aggregate  COMPLETED  GROUP_AGGREGATE     failed records: 0
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.fail_one_left' failed to meet the expectation. Violated expectations: 'every_row_was_loaded, every_row_was_copied'. Input data: '{}'. Output record: '{"file":"april","expected_rows":5,"loaded_rows":null,"copied_rows":null}'. Missing input data: false
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.fail_two_left' failed to meet the expectation. Violated expectations: 'every_row_was_loaded, every_row_was_copied'. Input data: '{}'. Output record: '{"file":"april","expected_rows":5,"loaded_rows":null,"copied_rows":null}'. Missing input data: false
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.verdict_with_joins' failed to meet the expectation. Violated expectations: 'every_row_was_loaded'. Input data: '{}'. Output record: '{"file":"april","expected_rows":5,"loaded_rows":null,"copied_rows":5}'. Missing input data: false
+
+No new data, with channel: PREVIEW
+update FAILED, 2027-01-02T05:51:44Z, channel PREVIEW, dlt:19.18.4-delta-pipelines-aarch64-photon-dlt-release-dp-20261211-rc1-commit-9b03175-image-615e5f2
+  checked_afterwards          COMPLETED  NO_OP               failed records: 0
+  fail_automatic_policy       COMPLETED  NO_OP               failed records: 0
+  fail_one_full               COMPLETED  NO_OP               failed records: 0
+  fail_one_left               FAILED     ROW_BASED           failed records: 1
+  fail_two_inner              COMPLETED  NO_OP               failed records: 0
+  fail_two_left               FAILED     ROW_BASED           failed records: 1
+  unchecked_joins             COMPLETED  NO_OP               failed records: no check
+  verdict_with_joins          FAILED     ROW_BASED           failed records: 1
+  verdict_with_one_aggregate  COMPLETED  NO_OP               failed records: 0
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.fail_one_left' failed to meet the expectation. Violated expectations: 'every_row_was_loaded, every_row_was_copied'. Input data: '{}'. Output record: '{"file":"april","expected_rows":5,"loaded_rows":null,"copied_rows":null}'. Missing input data: false
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.fail_two_left' failed to meet the expectation. Violated expectations: 'every_row_was_loaded, every_row_was_copied'. Input data: '{}'. Output record: '{"file":"april","expected_rows":5,"loaded_rows":null,"copied_rows":null}'. Missing input data: false
+  [EXPECTATION_VIOLATION.VERBOSITY_ALL] Flow 'workspace.dev_<user>_false_expectation.verdict_with_joins' failed to meet the expectation. Violated expectations: 'every_row_was_loaded'. Input data: '{}'. Output record: '{"file":"march","expected_rows":4,"loaded_rows":null,"copied_rows":4}'. Missing input data: false
