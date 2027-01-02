@@ -14,22 +14,22 @@ The picture was drawn from the job run and the pipeline event log. It is not a s
 
 | Run | Commit | Bronze wrote | Silver | `gold_trips` | Pipeline |
 | --- | --- | ---: | ---: | ---: | ---: |
-| [1. First load, 40 files](1-first-load.txt) | `b9a6d50` | 142,679,303 | everything, 52 s | everything, 40 s | 235 s |
-| [2. April 2026, first design](2-april-2026.txt) | `b9a6d50` | 3,831,240 | new rows, **184 s** | everything, 43 s | 293 s |
-| [3. June 2026, new schema](3-june-2026.txt) | `d573af4` | 3,837,248 | new rows, 12 s | not published | [failed](#what-went-wrong-on-the-way) |
-| [4. July 2026](4-july-2026.txt) | `f1be24a` | 3,530,109 | new rows, 10 s | changed rows, 18 s | 123 s |
-| [5. August to October 2026](5-august-to-october-2026.txt) | `96d679c` | 11,578,854 | new rows, 17 s | changed rows, 42 s | 152 s |
-| [6. The same 47 files again](6-same-files.txt) | `96d679c` | none | skipped | skipped | 55 s |
-| [7. April 2023 corrected](7-correction.txt) | `96d679c` | 3,288,250 | changed rows, 25 s | changed rows, 45 s | 166 s |
-| [8. April 2023 restored](8-rollback.txt) | `96d679c` | none | changed rows, 23 s | changed rows, 42 s | 145 s |
-| [9. The final checks, on the same files](9-final-checks.txt) | `2814193` | none | everything, 58 s | every row as a change, 169 s | 347 s |
-| [10. The same files again](10-same-files.txt) | `294d937` | none | skipped | skipped | 54 s |
+| [1. First load, 40 files](1-first-load.txt) | `a77676c` | 142,679,303 | everything, 52 s | everything, 40 s | 235 s |
+| [2. April 2026, first design](2-april-2026.txt) | `a77676c` | 3,831,240 | new rows, **184 s** | everything, 43 s | 293 s |
+| [3. June 2026, new schema](3-june-2026.txt) | `11c06fb` | 3,837,248 | new rows, 12 s | not published | [failed](#what-went-wrong-on-the-way) |
+| [4. July 2026](4-july-2026.txt) | `820bffc` | 3,530,109 | new rows, 10 s | changed rows, 18 s | 123 s |
+| [5. August to October 2026](5-august-to-october-2026.txt) | `abde5a0` | 11,578,854 | new rows, 17 s | changed rows, 42 s | 152 s |
+| [6. The same 47 files again](6-same-files.txt) | `abde5a0` | none | skipped | skipped | 55 s |
+| [7. April 2023 corrected](7-correction.txt) | `abde5a0` | 3,288,250 | changed rows, 25 s | changed rows, 45 s | 166 s |
+| [8. April 2023 restored](8-rollback.txt) | `abde5a0` | none | changed rows, 23 s | changed rows, 42 s | 145 s |
+| [9. The final checks, on the same files](9-final-checks.txt) | `e368aab` | none | everything, 58 s | every row as a change, 169 s | 347 s |
+| [10. The same files again](10-same-files.txt) | `9336ed1` | none | skipped | skipped | 54 s |
 | [11. The same files, and Gold published](11-publication.txt) | [not committed](#check-the-code-yourself) | none | skipped | skipped | 57 s |
-| [12. The same files again](12-same-files.txt) | `336e323` | none | skipped | skipped | 58 s |
-| [13. April 2023 corrected again, and published](13-correction-published.txt) | `336e323` | none | changed rows, 23 s | changed rows, 27 s | 218 s |
-| [14. April 2023 restored again](14-restored.txt) | `336e323` | none | changed rows, 23 s | changed rows, 131 s | 232 s |
-| [15. The same files, with the declared gap](15-declared-gap.txt) | `5e4acf0` | none | skipped | changed rows, 15 s | 100 s |
-| [16. The same files, with the gap tied to its file](16-gap-of-one-file.txt) | `dde22ae` | none | skipped | skipped | 56 s |
+| [12. The same files again](12-same-files.txt) | `b289d9d` | none | skipped | skipped | 58 s |
+| [13. April 2023 corrected again, and published](13-correction-published.txt) | `b289d9d` | none | changed rows, 23 s | changed rows, 27 s | 218 s |
+| [14. April 2023 restored again](14-restored.txt) | `b289d9d` | none | changed rows, 23 s | changed rows, 131 s | 232 s |
+| [15. The same files, with the declared gap](15-declared-gap.txt) | `5528ed0` | none | skipped | changed rows, 15 s | 100 s |
+| [16. The same files, with the gap tied to its file](16-gap-of-one-file.txt) | `c803af7` | none | skipped | skipped | 56 s |
 
 With a new month, the whole job takes about seven minutes. Half of that is the comparison with the source files, which reads all of them in every run.
 
@@ -146,40 +146,40 @@ The other 92 rows of the view have 0. In `service_months`, yellow taxis have 2,8
 
 | Test | Commit | Result |
 | --- | --- | --- |
-| [A month is added, with joins in the validation](join-test-fails.txt) | `d573af4` | Failed as in run 3, on 51 rows |
-| [The same test, with one aggregate](join-test-passes.txt). Nothing else changed | `de5515f` | Passed |
-| [All the tests](tests-find-blocked-rollback.txt) | `6dd6f45` | 177 passed and 3 failed. One had found the blocked way back |
-| [All the tests, with the fix](tests.txt) | `294d937` | 191 passed |
+| [A month is added, with joins in the validation](join-test-fails.txt) | `11c06fb` | Failed as in run 3, on 51 rows |
+| [The same test, with one aggregate](join-test-passes.txt). Nothing else changed | `1819f4f` | Passed |
+| [All the tests](tests-find-blocked-rollback.txt) | `cba5b52` | 177 passed and 3 failed. One had found the blocked way back |
+| [All the tests, with the fix](tests.txt) | `9336ed1` | 191 passed |
 | [All the tests, with the publication of Gold](tests-find-empty-delete.txt) | [not committed](#check-the-code-yourself) | 322 passed and 1 failed. It had found the empty commit |
 | [All the tests, with the code of the last runs](tests-publication.txt) | `336e324` | 324 passed |
-| [All the tests, with unfinished pages](tests-find-unfinished-pages.txt) | `5e4acf0`, with two pages half written | 502 passed and 3 failed |
-| [All the tests, on the commit of run 15](tests-completeness.txt) | `5e4acf0` | 505 passed |
-| [All the tests, on the commit of run 16](tests-gap-of-one-file.txt) | `dde22ae` | 514 passed |
+| [All the tests, with unfinished pages](tests-find-unfinished-pages.txt) | `5528ed0`, with two pages half written | 502 passed and 3 failed |
+| [All the tests, on the commit of run 15](tests-completeness.txt) | `5528ed0` | 505 passed |
+| [All the tests, on the commit of run 16](tests-gap-of-one-file.txt) | `c803af7` | 514 passed |
 
-They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs the downloaded files or open-source Spark, and until `294d937` also DuckDB. It passes on Linux.
+They run on serverless compute, and the two end-to-end tests refresh a pipeline of their own with the same code. What they skip needs the downloaded files or open-source Spark, and until `9336ed1` also DuckDB. It passes on Linux.
 
-Two other runs failed before the one of `294d937`, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
+Two other runs failed before the one of `9336ed1`, and both faults were in the tests. One test looked for a name that only open-source Spark gives to an aggregate. Later the schema was full. Free Edition allows 100 tables, and the tests had left theirs behind. The test pipeline [now drops them](../operations.md#local-tests).
 
 The tests of run 15 ran twice. The first time, the deployment had unfinished changes in `README.md` and `docs/decisions.md`: two links to a section that was not written yet, and two numbers that no page had. The three checks of the pages that failed found them. The code was the code of run 15. For the second time, only the committed files were deployed.
 
 ## Check the code yourself
 
-Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git. The commits were split by subject after the runs. Each one in this table has exactly the code that ran. Each commit also has its own definition of the identity, so these values stay true although later commits leave the studies and the tests out of it.
+Every task prints a code identity, computed from the files that Databricks received. Check out the commit and run [this command](../operations.md#run-and-inspect) to get the same value from Git. The commits were split by subject after the runs. Each one in this table has exactly the code that ran. The commit messages were edited on January 2, 2027, after these runs. That gave the commits new names and changed no file, so the identities are the same. Each commit also has its own definition of the identity, so these values stay true although later commits leave the studies and the tests out of it.
 
 | Commit | Code identity | Runs |
 | --- | --- | --- |
-| [`b9a6d50`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/b9a6d50) | `9e2462123e3ad8d86e4f16ec6c8a9afea3ab0e84aab119493376f75600bf28a5` | 1 and 2 |
-| [`00f12fe`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/00f12fe) | `0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584` | May 2026, and the stored file that was not approved |
-| [`d573af4`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/d573af4) | `ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558` | 3 and the test with joins |
-| [`de5515f`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/de5515f) | `d5527eba8e7a04804c4de61bc563978d8363f56647d1fe6e66592d1959b8e068` | The test without joins |
-| [`f1be24a`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/f1be24a) | `f5ac1ac8df7e38ef248556db53ba6d55ac5c8f56b74f33160874201b3cb5c895` | 4, and the full refresh until June 2026 |
-| [`96d679c`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/96d679c) | `4df5314ca27046596547910a7b392307fd585b06e2a879259b712403e358c25a` | 5 to 8 |
-| [`6dd6f45`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/6dd6f45) | `f29f86d4d8c5f6e8a2d64341ace016784cb47636ebb24bf1ee5c4084c64cd054` | The tests that found the blocked way back |
-| [`2814193`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/2814193) | `8da6c5b3bb5cd773abeeda565c83de22dcb1e7e16b5e6c7878881f9dd42098db` | 9 |
-| [`294d937`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/294d937) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and its tests |
-| [`336e323`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/336e323) | `ec12a664abf612a834843f12df348a68f58bca91b92b92e03a61ca21ceeeb38b` | 12 to 14, the green runs after the first one, and the tests |
-| [`5e4acf0`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/5e4acf0) | `9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50` | 15, the green runs around it and their tests |
-| [`dde22ae`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/dde22ae) | `fafb981080206b5f6e53ec825292b12ff27da84358d7a2e9ffd0ebf1a2a4e5bf` | 16, the green run after it and the tests |
+| [`a77676c`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/a77676c) | `9e2462123e3ad8d86e4f16ec6c8a9afea3ab0e84aab119493376f75600bf28a5` | 1 and 2 |
+| [`186019d`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/186019d) | `0a00955996556f3d6f66237941db9830847dd59d52d396e1c15caf974da7e584` | May 2026, and the stored file that was not approved |
+| [`11c06fb`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/11c06fb) | `ceff95d0589d6becdadbe5c1f3c1dd2f00891a4a66253a92be5b157bfcfb7558` | 3 and the test with joins |
+| [`1819f4f`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/1819f4f) | `d5527eba8e7a04804c4de61bc563978d8363f56647d1fe6e66592d1959b8e068` | The test without joins |
+| [`820bffc`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/820bffc) | `f5ac1ac8df7e38ef248556db53ba6d55ac5c8f56b74f33160874201b3cb5c895` | 4, and the full refresh until June 2026 |
+| [`abde5a0`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/abde5a0) | `4df5314ca27046596547910a7b392307fd585b06e2a879259b712403e358c25a` | 5 to 8 |
+| [`cba5b52`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/cba5b52) | `f29f86d4d8c5f6e8a2d64341ace016784cb47636ebb24bf1ee5c4084c64cd054` | The tests that found the blocked way back |
+| [`e368aab`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/e368aab) | `8da6c5b3bb5cd773abeeda565c83de22dcb1e7e16b5e6c7878881f9dd42098db` | 9 |
+| [`9336ed1`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/9336ed1) | `290289674ef92b4fbab12ead56dbcb1a1c6bef9f45d1caa8def1e522c6bb4ea7` | 10 and its tests |
+| [`b289d9d`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/b289d9d) | `ec12a664abf612a834843f12df348a68f58bca91b92b92e03a61ca21ceeeb38b` | 12 to 14, the green runs after the first one, and the tests |
+| [`5528ed0`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/5528ed0) | `9b28c27a4aa15578bfd53c1815d9fb1366098057ad8ca601041b85eff78c9d50` | 15, the green runs around it and their tests |
+| [`c803af7`](https://github.com/Vinicius-Cerqueira/nyc-taxi-lakehouse/commit/c803af7) | `fafb981080206b5f6e53ec825292b12ff27da84358d7a2e9ffd0ebf1a2a4e5bf` | 16, the green run after it and the tests |
 
 Three versions in between were not committed. The tests that found the empty commit ran `b08a6e47`, without the fix. Run 11 had `33e07c6e`, with another text in the log of approvals. For both, the green files were still pending. The first load of green taxis had `c0c8a905`, which let DuckDB draw a progress bar in the log. The refused comparison of January 2 had `bf964e10`, with an empty list of gaps.
 
