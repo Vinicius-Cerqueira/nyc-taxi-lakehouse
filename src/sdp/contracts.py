@@ -131,10 +131,10 @@ GREEN_CONTRACTS = (
 )
 _BY_SERVICE = {"yellow": CONTRACTS, "green": GREEN_CONTRACTS}
 
-# The file of Uber and Lyft rides, as a study observed it in one month. It has no fare of a taximeter and no provider.
-# contract_for() does not know it on purpose. Nobody approved a file with these columns, so the lakehouse refuses them.
+# The files of Uber and Lyft rides, as a study observed them in two months. They have no fare of a taximeter and no provider.
+# contract_for() does not know them on purpose. Nobody approved a file with these columns, so the lakehouse refuses them.
 HVFHV_OBSERVED = SourceContract(
-    "2026-10",
+    "2026-09",
     {
         "hvfhs_license_num": "STRING",
         "dispatching_base_num": "STRING",
