@@ -1,0 +1,23 @@
+name: A number looks wrong
+description: Something on a page does not agree with the data, or with another page.
+title: "A number looks wrong: "
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where is it?
+      description: The page and the sentence or the row of the table.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you find instead?
+      description: The value, and how you got it. A query, a file name or another page is enough.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version did you read?
+      description: The commit or the date, if you have it. TLC sometimes replaces a file.
