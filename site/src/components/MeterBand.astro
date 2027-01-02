@@ -1,0 +1,41 @@
+---
+import Reading from './Reading.astro';
+---
+
+<div class="inner">
+  <dl>
+    <div>
+      <dt>March 2023 in US$, April file from TLC</dt>
+      <dd><Reading id="march_total" before="march_total" /></dd>
+    </div>
+    <div>
+      <dt>March 2023 in US$, April file altered</dt>
+      <dd><Reading id="march_altered" before="march_total" /></dd>
+    </div>
+  </dl>
+</div>
+
+<style>
+  dl {
+    display: grid;
+    gap: clamp(1.25rem, 2.5vw, 2rem);
+    container-type: inline-size;
+    padding-bottom: clamp(2rem, 4vw, 3.5rem);
+  }
+
+  dt {
+    color: var(--chalk-quiet);
+    font-size: 1rem;
+  }
+
+  /* Thirteen characters fill the line, whatever its width. */
+  dd {
+    font: 700 calc(100cqw / 13 / 0.616) / 1.05 var(--mono);
+    white-space: nowrap;
+  }
+
+  dd :global(.number) {
+    text-decoration-thickness: 0.03em;
+    text-underline-offset: 0.16em;
+  }
+</style>

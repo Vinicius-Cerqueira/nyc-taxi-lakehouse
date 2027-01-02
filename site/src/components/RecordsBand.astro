@@ -1,0 +1,96 @@
+---
+import records from '../data/records.json';
+import { monthOf } from '../lib/dates';
+import { count } from '../lib/format';
+import { fileLink } from '../lib/repository';
+
+const top = Math.max(...records.map(({ all }) => all));
+const size = (value: number) => `${((100 * value) / top).toFixed(2)}%`;
+---
+
+<figure>
+  <div
+    class="plot"
+    role="img"
+    aria-label={`${records.length} monthly bars. The part without a passenger count grows from a thin edge to almost a third.`}
+  >
+    {
+      records.map(({ month, all, counted }) => (
+        <span class="month">
+          <i style={`height:${size(all)}`}>
+            <b style={`height:${((100 * counted) / all).toFixed(2)}%`} />
+          </i>
+          {month.endsWith('-01') && <em>{month.slice(0, 4)}</em>}
+        </span>
+      ))
+    }
+  </div>
+  <div class="inner under">
+    <figcaption>Yellow taxi records by month. The hollow part is what the filter removes.</figcaption>
+    <details>
+      <summary>The values</summary>
+      <table data-series>
+        <thead>
+          <tr>
+            <th scope="col">File</th><th scope="col">Records</th><th scope="col">Count above zero</th><th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            records.map(({ month, all, counted, coverage }) => (
+              <tr>
+                <th scope="row">{monthOf(month)}</th>
+                <td>{count(all)}</td>
+                <td>{count(counted)}</td>
+                <td>{coverage.toFixed(1)}%</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+      <p><a href={fileLink('analysis/app_trips.md', 'monthly-counts')}>The page with these counts</a></p>
+    </details>
+  </div>
+</figure>
+
+<style>
+  .plot {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: end;
+    height: clamp(7.75rem, calc(21vh + 1.75rem), 14.75rem);
+    padding-bottom: 1.75rem;
+  }
+
+  .month {
+    position: relative;
+    height: 100%;
+    display: grid;
+    align-items: end;
+    justify-items: center;
+  }
+
+  i {
+    display: flex;
+    align-items: end;
+    width: 64%;
+    border: 1.5px solid var(--yellow);
+    border-bottom: 0;
+  }
+
+  b {
+    width: 100%;
+    background: var(--yellow);
+  }
+
+  em {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    padding: 0.3rem 0 0 0.5rem;
+    border-left: 1px solid var(--chalk-quiet);
+    color: var(--chalk-quiet);
+    font: 400 0.875rem/1.4 var(--mono);
+  }
+</style>

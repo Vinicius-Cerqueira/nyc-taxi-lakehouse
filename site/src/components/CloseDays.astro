@@ -1,0 +1,196 @@
+---
+import days from '../data/days.json';
+import { dayAfter, longDay, monthOf } from '../lib/dates';
+import { share } from '../lib/format';
+import Chart from './Chart.astro';
+
+const TOP = 1.1;
+const size = (level: number) => `--size:${(level / TOP).toFixed(4)}`;
+const panels = Object.values(days.close).map(({ first, yellow, green, lost }) => {
+  const dates = yellow.map((_, n) => dayAfter(first, n));
+  const lowest = Math.min(...yellow);
+  return {
+    month: monthOf(first.slice(0, 7)),
+    days: dates.map((date, n) => ({
+      date,
+      yellow: yellow[n]!,
+      green: green[n]!,
+      lost: lost.some((day) => day === n),
+      // The empty days and the blizzard carry their values. The table has the others.
+      labelled: lost.length ? yellow[n]! < 0.01 : yellow[n] === lowest,
+    })),
+  };
+});
+---
+
+<Chart
+  finding="In September 2023 one service disappears. In February 2026 both fall."
+  note="Each bar is the share of a usual day, for yellow taxis outside Flex Fare and for green taxis."
+  values={{
+    head: ['Day', 'Yellow', 'Green'],
+    rows: panels.flatMap((panel) => panel.days.map((day) => [longDay(day.date), share(day.yellow), share(day.green)])),
+  }}
+  source={{ path: 'docs/missing-days/days.csv' }}
+>
+  <p class="key" aria-hidden="true"><span class="yellow">Yellow taxis</span> <span class="green">Green taxis</span></p>
+  <div class="panels" aria-hidden="true">
+    {
+      panels.map(({ month, days }) => (
+        <div>
+          <div class="plot">
+            <span class="usual" style={`bottom:${(100 / TOP).toFixed(2)}%`}>
+              <i>a </i>usual day
+            </span>
+            {days.map(({ yellow, green, lost, labelled }) => (
+              <div class="day">
+                <span class="bar yellow" style={size(yellow)}>
+                  {labelled && <b>{share(yellow)}</b>}
+                </span>
+                {lost && <span class="lost" style={`${size(yellow)};--full:${(1 / TOP).toFixed(4)}`} />}
+                <span class="bar green" style={size(green)}>
+                  {labelled && <b>{share(green)}</b>}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div class="dates">
+            {days.map(({ date }) => (
+              <span>{date.getUTCDate()}</span>
+            ))}
+          </div>
+          <p class="month">{month}</p>
+        </div>
+      ))
+    }
+  </div>
+</Chart>
+
+<style>
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-bottom: 1.5rem;
+    font: 400 0.875rem/1.2 var(--mono);
+
+    & span {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      background: none;
+    }
+
+    & span::before {
+      width: 1.1rem;
+      height: 0.8rem;
+      background: var(--yellow);
+      content: "";
+    }
+
+    & .green::before {
+      background: var(--green);
+    }
+  }
+
+  /* Two panels side by side only where six pairs of bars and their values fit. */
+  .panels {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 2.5rem clamp(1.5rem, 3vw, 3rem);
+    font: 400 0.875rem/1 var(--mono);
+  }
+
+  .plot {
+    --bar: min(1.25rem, 35%);
+    container-type: inline-size;
+    position: relative;
+    display: grid;
+    height: clamp(12rem, 22vw, 17rem);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    border-bottom: 1px solid var(--chalk-quiet);
+  }
+
+  .usual {
+    position: absolute;
+    inset-inline: 0;
+    padding-bottom: 0.3rem;
+    border-bottom: 1px solid rgb(169 178 186 / 0.45);
+    color: var(--chalk-quiet);
+    text-align: right;
+  }
+
+  .usual i {
+    font-style: normal;
+  }
+
+  .day {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, var(--bar));
+    gap: 2px;
+    align-items: end;
+    justify-content: center;
+    height: 100%;
+  }
+
+  .bar {
+    position: relative;
+    height: calc(100% * var(--size));
+
+    /* Two values side by side grow away from each other, so they never touch. */
+    & b {
+      position: absolute;
+      bottom: calc(100% + 0.35rem);
+      z-index: 1;
+      font-weight: 400;
+    }
+
+    &.yellow b {
+      right: 0;
+    }
+
+    &.green b {
+      left: 0;
+      padding-right: 0.2rem;
+      background: var(--asphalt);
+    }
+  }
+
+  .bar.yellow {
+    background: var(--yellow);
+  }
+
+  .bar.green {
+    background: var(--green);
+  }
+
+  /* What the files lost: from the height that they have to a usual day */
+  .lost {
+    position: absolute;
+    bottom: calc(100% * var(--size));
+    right: calc(50% + 1px);
+    width: var(--bar);
+    height: calc(100% * (var(--full) - var(--size)));
+    border: 2px solid var(--missing);
+  }
+
+  .dates {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding-block: 0.6rem 0.5rem;
+    text-align: center;
+    color: var(--chalk-quiet);
+  }
+
+  .month {
+    color: var(--chalk);
+    font: 700 1rem/1.4 var(--sans);
+  }
+
+  /* In a narrow panel the longer name would touch the values of the green bars. */
+  @container (max-width: 360px) {
+    .usual i {
+      display: none;
+    }
+  }
+</style>
